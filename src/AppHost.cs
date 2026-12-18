@@ -452,13 +452,14 @@ public sealed class AppHost : IDisposable
         {
             _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
-            if (Volatile.Read(ref _deathHold) == 0)
+            // Minimized or covered, the buffer stays on the game. It stops once that game has exited.
+            if (Volatile.Read(ref _deathHold) == 0 && _games?.IsGameRunning() != true)
                 _capture?.Stop();
         }
         UpdateTip();
     }
 
-    private void TryStart()
+    private void TryStart(uint gameProcessId = 0)
     {
         if (_capture == null)
             return;
@@ -494,7 +495,8 @@ public sealed class AppHost : IDisposable
             }
         }
 
-        if (_capture.Start(_ffmpeg, _settings, _encoder, mic, _games?.ForegroundId() ?? 0))
+        var pid = gameProcessId != 0 ? gameProcessId : _games?.ForegroundId() ?? 0;
+        if (_capture.Start(_ffmpeg, _settings, _encoder, mic, pid))
         {
             _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
@@ -560,7 +562,7 @@ public sealed class AppHost : IDisposable
             Interlocked.Exchange(ref _deathHold, 0);
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
-                if (!_focused && !_paused)
+                if (!_focused && !_paused && _games?.IsGameRunning() != true)
                     _capture?.Stop();
             });
             Interlocked.Exchange(ref _deathBusy, 0);
@@ -688,17 +690,19 @@ public sealed class AppHost : IDisposable
     {
         if (_tray == null)
             return;
-        if (_focused && !_paused && Volatile.Read(ref _saving) == 0)
+        var gameOpen = _focused || _games?.IsGameRunning() == true;
+        if (gameOpen && !_paused && Volatile.Read(ref _saving) == 0)
         {
             if (_capture?.IsRunning == true)
             {
                 if (_capture.SourceChanged(_settings))
                 {
+                    var pid = _capture.GameProcessId;
                     _capture.Stop();
-                    TryStart();
+                    TryStart(pid);
                 }
             }
-            else
+            else if (_focused)
                 TryStart();
         }
 

@@ -105,7 +105,7 @@
 
                         <TextBlock Text="Games" Margin="0,4,0,4"/>
                         <TextBox x:Name="ProcessBox" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto"/>
-                        <TextBlock Style="{StaticResource MutedText}" Text="Recording runs while one of these is the window in front, and stops a few seconds after you leave it. One program name per line, such as PathOfExile_x64.exe."/>
+                        <TextBlock Style="{StaticResource MutedText}" Text="Recording keeps going while the game is open, even if you minimize it or another window is in front. The picture stays that game window. One program name per line, such as PathOfExile_x64.exe."/>
 
                         <TextBlock Text="Only this character" Margin="0,4,0,4"/>
                         <TextBox x:Name="CharacterBox"/>

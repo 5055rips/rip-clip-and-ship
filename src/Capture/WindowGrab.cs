@@ -33,6 +33,32 @@ public static class WindowGrab
         return Math.Abs(width - monitorWidth) <= 8 && Math.Abs(height - monitorHeight) <= 8;
     }
 
+    public static bool TryRegion(
+        int windowLeft,
+        int windowTop,
+        int windowWidth,
+        int windowHeight,
+        int monitorLeft,
+        int monitorTop,
+        int monitorWidth,
+        int monitorHeight,
+        out GrabRect region)
+    {
+        region = default;
+        if (windowWidth < 2 || windowHeight < 2 || monitorWidth < 2 || monitorHeight < 2)
+            return false;
+        var left = Math.Max(windowLeft, monitorLeft);
+        var top = Math.Max(windowTop, monitorTop);
+        var right = Math.Min(windowLeft + windowWidth, monitorLeft + monitorWidth);
+        var bottom = Math.Min(windowTop + windowHeight, monitorTop + monitorHeight);
+        var width = right - left;
+        var height = bottom - top;
+        if (width < 64 || height < 64)
+            return false;
+        region = new GrabRect(left - monitorLeft, top - monitorTop, width, height);
+        return true;
+    }
+
     public static bool TryCrop(
         int windowLeft,
         int windowTop,
@@ -45,21 +71,12 @@ public static class WindowGrab
         out GrabRect crop)
     {
         crop = default;
-        if (windowWidth < 2 || windowHeight < 2 || monitorWidth < 2 || monitorHeight < 2)
+        if (!TryRegion(windowLeft, windowTop, windowWidth, windowHeight, monitorLeft, monitorTop, monitorWidth, monitorHeight, out var region))
             return false;
-        var left = Math.Max(windowLeft, monitorLeft);
-        var top = Math.Max(windowTop, monitorTop);
-        var right = Math.Min(windowLeft + windowWidth, monitorLeft + monitorWidth);
-        var bottom = Math.Min(windowTop + windowHeight, monitorTop + monitorHeight);
-        if (right - left < 64 || bottom - top < 64)
-            return false;
-
-        var x = left - monitorLeft;
-        var y = top - monitorTop;
-        var xEven = x & ~1;
-        var yEven = y & ~1;
-        var width = ((right - monitorLeft) - xEven) & ~1;
-        var height = ((bottom - monitorTop) - yEven) & ~1;
+        var xEven = region.OffsetX & ~1;
+        var yEven = region.OffsetY & ~1;
+        var width = (region.OffsetX + region.Width - xEven) & ~1;
+        var height = (region.OffsetY + region.Height - yEven) & ~1;
         if (width < 64 || height < 64)
             return false;
         if (xEven <= 8 && yEven <= 8 && xEven + width >= monitorWidth - 8 && yEven + height >= monitorHeight - 8)
@@ -67,6 +84,16 @@ public static class WindowGrab
 
         crop = new GrabRect(xEven, yEven, width, height);
         return true;
+    }
+
+    // Another window counts as covering the game when a real patch of it sits on the game.
+    public static bool Overlaps(int left, int top, int width, int height, int otherLeft, int otherTop, int otherWidth, int otherHeight)
+    {
+        var x0 = Math.Max(left, otherLeft);
+        var y0 = Math.Max(top, otherTop);
+        var x1 = Math.Min(left + width, otherLeft + otherWidth);
+        var y1 = Math.Min(top + height, otherTop + otherHeight);
+        return x1 - x0 >= 32 && y1 - y0 >= 32;
     }
 
     private static long Overlap(int left, int top, int width, int height, MonitorSpan monitor)

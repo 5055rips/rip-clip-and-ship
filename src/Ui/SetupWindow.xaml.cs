@@ -101,7 +101,7 @@ public partial class SetupWindow : ToolWindow
         var hints = new[]
         {
             "This saves the buffer and opens the editor.",
-            "The buffer runs while one of these games is the window in front. The program name is enough for that, on any drive. A Steam library on another drive is filled in with its full path.",
+            "The buffer keeps running while the game is open, even if you minimize it or use another window. The picture stays that game window. The program name is enough, on any drive.",
             "1080p, 60 fps, and Medium is the usual choice. Native keeps the game window's size.",
             "The microphone and Discord stay off unless you turn them on.",
             "Clips stay in this folder. Nothing is uploaded.",

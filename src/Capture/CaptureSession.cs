@@ -18,6 +18,15 @@ public sealed class CaptureSession : IDisposable
     public TsRing Ring { get; private set; } = new(300, Bitrate.BufferBytes(12_000_000, 300));
     public string? LastError { get; private set; }
 
+    public uint GameProcessId
+    {
+        get
+        {
+            lock (_gate)
+                return _grab.ProcessId;
+        }
+    }
+
     public bool IsRunning
     {
         get

@@ -42,7 +42,8 @@ public static class GameWindow
     private static bool TryMatch(IntPtr hwnd, IEnumerable<string> processNames, out int x, out int y, out int width, out int height)
     {
         x = y = width = height = 0;
-        if (hwnd == IntPtr.Zero || !User32.IsWindowVisible(hwnd) || User32.IsIconic(hwnd))
+        // A minimized game is still that window. Recording stays on it instead of whatever is now in front.
+        if (hwnd == IntPtr.Zero || !User32.IsWindowVisible(hwnd))
             return false;
         User32.GetWindowThreadProcessId(hwnd, out var pid);
         if (pid == 0)

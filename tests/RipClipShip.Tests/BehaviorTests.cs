@@ -52,6 +52,21 @@ public class BitrateTests
     }
 }
 
+public class StudioBlackTests
+{
+    [Fact]
+    public void FlatBlackIsBlankAndALitFrameIsNot()
+    {
+        var frame = new byte[64 * 64 * 3 / 2];
+        WindowCapture.FillStudioBlack(frame, 64, 64);
+        Assert.True(WindowCapture.IsStudioBlack(frame, 64, 64));
+        Array.Clear(frame);
+        Assert.True(WindowCapture.IsStudioBlack(frame, 64, 64));
+        Array.Fill(frame, (byte)80, 0, 64 * 64);
+        Assert.False(WindowCapture.IsStudioBlack(frame, 64, 64));
+    }
+}
+
 public class FrameSizeTests
 {
     [Theory]
@@ -93,10 +108,20 @@ public class WindowGrabTests
     {
         Assert.False(WindowGrab.TryCrop(0, 0, 3440, 1440, 0, 0, 3440, 1440, out _));
         Assert.False(WindowGrab.TryCrop(2, 2, 3436, 1436, 0, 0, 3440, 1440, out _));
+        Assert.True(WindowGrab.TryRegion(0, 0, 3440, 1440, 0, 0, 3440, 1440, out var region));
+        Assert.Equal(new GrabRect(0, 0, 3440, 1440), region);
         Assert.True(WindowGrab.FillsMonitor(3440, 1440, 3440, 1440));
         Assert.True(WindowGrab.FillsMonitor(3432, 1432, 3440, 1440));
         Assert.False(WindowGrab.FillsMonitor(1920, 1000, 1920, 1080));
         Assert.False(WindowGrab.FillsMonitor(1280, 720, 3440, 1440));
+    }
+
+    [Fact]
+    public void OverlapIgnoresAWindowThatMissesTheGame()
+    {
+        Assert.True(WindowGrab.Overlaps(0, 0, 1920, 1080, 100, 100, 400, 300));
+        Assert.False(WindowGrab.Overlaps(0, 0, 1920, 1080, 2000, 0, 400, 300));
+        Assert.False(WindowGrab.Overlaps(0, 0, 1920, 1080, 1900, 0, 40, 20));
     }
 
     [Fact]

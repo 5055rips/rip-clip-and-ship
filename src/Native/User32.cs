@@ -25,6 +25,46 @@ public static class User32
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr hwnd);
 
+    public static bool TryExtendedFrame(IntPtr hwnd, out Rect rect)
+    {
+        rect = default;
+        if (hwnd == IntPtr.Zero)
+            return false;
+        if (DwmGetWindowAttribute(hwnd, ExtendedFrameBounds, out rect, System.Runtime.InteropServices.Marshal.SizeOf<Rect>()) >= 0
+            && rect.Right - rect.Left >= 2
+            && rect.Bottom - rect.Top >= 2)
+            return true;
+        return GetWindowRect(hwnd, out rect)
+            && rect.Right - rect.Left >= 2
+            && rect.Bottom - rect.Top >= 2;
+    }
+
+    private const int ExtendedFrameBounds = 9;
+
+    public static bool TryWindowRect(IntPtr hwnd, out Rect rect)
+    {
+        rect = default;
+        return hwnd != IntPtr.Zero && GetWindowRect(hwnd, out rect) && rect.Right - rect.Left >= 2 && rect.Bottom - rect.Top >= 2;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+
+    public static bool IsCloaked(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+            return false;
+        return DwmGetWindowAttribute(hwnd, Cloaked, out int cloaked, sizeof(int)) >= 0 && cloaked != 0;
+    }
+
+    private const int Cloaked = 14;
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Rect rect, int size);
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
     public const uint MonitorDefaultToNearest = 2;
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
