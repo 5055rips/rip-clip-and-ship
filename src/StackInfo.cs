@@ -11,7 +11,7 @@ public static class StackInfo
         "C# and WPF on .NET 8. The window is native. There is no web view.",
         "FFmpeg " + FfmpegPin.Version + " and FFprobe, LGPL shared build, started as their own process. This program does not link FFmpeg.",
         "Hardware H.264 only: h264_nvenc, h264_amf, or h264_qsv. No libx264.",
-        "Desktop Duplication through FFmpeg ddagrab. WASAPI loopback for system audio. RegisterHotKey for the shortcut. A file drop on the clipboard for Discord.",
+        "Desktop Duplication through FFmpeg ddagrab, cropped to the game window. WASAPI loopback for system audio. RegisterHotKey for the shortcut. A file drop on the clipboard for Discord.",
         "The microphone stays off unless you turn it on. It is its own track, with its own volume.",
         "Discord, if you turn it on, is the Discord process via Windows process loopback. Everyone in the call stays one mix. Discord does not offer a separate stream per person.",
         "Clips stay in the folder you pick. No admin install. The first launch downloads the pinned FFmpeg build if it is not already beside the app, and checks its hash. After that, the only network use is GitHub Releases: a newer version is offered, and downloaded only if you accept it.",

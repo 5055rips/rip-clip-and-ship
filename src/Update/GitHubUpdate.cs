@@ -166,6 +166,26 @@ public static class UpdateCheck
     }
 }
 
+public readonly record struct DownloadProgress(long Received, long? Total, double BytesPerSecond)
+{
+    public double Fraction => Total is > 0 ? Math.Clamp((double)Received / Total.Value, 0, 1) : 0;
+
+    public string Text
+    {
+        get
+        {
+            var speed = BytesPerSecond >= 1024 * 1024
+                ? Bitrate.FormatMegabytes((long)BytesPerSecond) + "/s"
+                : (BytesPerSecond / 1024d).ToString("0") + " KB/s";
+            var got = Bitrate.FormatMegabytes(Received);
+            if (Total is not > 0)
+                return got + " · " + speed;
+            var pct = (int)Math.Clamp(Received * 100 / Total.Value, 0, 100);
+            return got + " of " + Bitrate.FormatMegabytes(Total.Value) + " (" + pct + "%) · " + speed;
+        }
+    }
+}
+
 public static class UpdateClient
 {
     public const long MaxBytes = 300L * 1024 * 1024;
@@ -182,7 +202,7 @@ public static class UpdateClient
         return UpdateCheck.Parse(json);
     }
 
-    public static async Task Install(ReleaseInfo release, Action<string> status, CancellationToken cancel)
+    public static async Task Install(ReleaseInfo release, Action<string> status, Action<DownloadProgress>? progress, CancellationToken cancel)
     {
         if (!UpdateCheck.IsReleaseAsset(release.AssetUrl))
             throw new InvalidOperationException("The download link is not this repo's GitHub release.");
@@ -191,7 +211,8 @@ public static class UpdateClient
 
         status("Downloading " + release.Version + "...");
         var zip = Path.Combine(Path.GetTempPath(), "RipClipShip-" + release.Version + ".zip");
-        await Download(release.AssetUrl, zip, cancel);
+        await Download(release.AssetUrl, zip, progress, cancel);
+        status("Checking the download...");
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zip)));
         if (!hash.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The download hash does not match the release.");
@@ -246,7 +267,7 @@ public static class UpdateClient
             + "start \"\" \"" + exe + "\"\r\n";
     }
 
-    private static async Task Download(string url, string dest, CancellationToken cancel)
+    private static async Task Download(string url, string dest, Action<DownloadProgress>? progress, CancellationToken cancel)
     {
         using var http = NewClient(allowRedirect: false);
         using var response = await Send(http, HttpMethod.Get, url, cancel);
@@ -259,6 +280,10 @@ public static class UpdateClient
         await using var output = File.Create(dest);
         var buffer = new byte[81920];
         long total = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long markedBytes = 0;
+        long markedMs = 0;
+        double speed = 0;
         while (true)
         {
             var read = await input.ReadAsync(buffer, cancel);
@@ -268,7 +293,19 @@ public static class UpdateClient
             if (total > MaxBytes)
                 throw new InvalidOperationException("The release is larger than expected.");
             await output.WriteAsync(buffer.AsMemory(0, read), cancel);
+            var elapsed = clock.ElapsedMilliseconds;
+            if (progress != null && elapsed - markedMs >= 200)
+            {
+                var dt = (elapsed - markedMs) / 1000d;
+                if (dt > 0)
+                    speed = (total - markedBytes) / dt;
+                markedBytes = total;
+                markedMs = elapsed;
+                progress(new DownloadProgress(total, length, speed));
+            }
         }
+
+        progress?.Invoke(new DownloadProgress(total, length, speed));
     }
 
     private static async Task<HttpResponseMessage> Send(HttpClient http, HttpMethod method, string url, CancellationToken cancel)
@@ -295,7 +332,7 @@ public static class UpdateClient
     private static HttpClient NewClient(bool allowRedirect)
     {
         var handler = new HttpClientHandler { AllowAutoRedirect = allowRedirect };
-        var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(2) };
+        var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("RipClipShip/" + StackInfo.Version);
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         http.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");

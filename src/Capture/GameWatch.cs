@@ -22,6 +22,8 @@ public sealed class GameWatch : IDisposable
     public event Action<bool>? FocusChanged;
     public event Action? Left;
 
+    public bool IsInFront() => IsWatchedForeground();
+
     public bool IsGameRunning()
     {
         HashSet<string> names;
@@ -131,6 +133,9 @@ public sealed class GameWatch : IDisposable
             return false;
         }
     }
+
+    public static bool Matches(string processName, IEnumerable<string> configured) =>
+        Normalize(configured).Contains(processName);
 
     private static HashSet<string> Normalize(IEnumerable<string> processNames)
     {

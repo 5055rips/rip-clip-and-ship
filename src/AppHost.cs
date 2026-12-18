@@ -24,6 +24,7 @@ public sealed class AppHost : IDisposable
     private bool _paused;
     private bool _focused;
     private int _deathBusy;
+    private int _deathHold;
     private int _saving;
     private static System.Drawing.Bitmap? _iconBitmap;
     private static System.Drawing.Icon? _icon;
@@ -200,6 +201,7 @@ public sealed class AppHost : IDisposable
             UpdateTip();
         };
         menu.Items.Add(pause);
+        menu.Items.Add("Clips", null, (_, _) => OpenClips());
         menu.Items.Add("Setup", null, (_, _) => OpenSetup());
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
         menu.Items.Add("Check for updates", null, (_, _) => _ = CheckForUpdate(manual: true));
@@ -365,6 +367,56 @@ public sealed class AppHost : IDisposable
         }
     }
 
+    private void OpenClips()
+    {
+        var window = _editor ?? _pending;
+        if (window != null)
+        {
+            ShowEditor(window);
+            window.ShowPicker();
+            return;
+        }
+
+        window = CreateEditor();
+        foreach (var file in SavedClips(_settings.SaveFolder))
+        {
+            var thumb = Path.ChangeExtension(file, ".jpg");
+            window.AddClip(file, File.Exists(thumb) ? thumb : null, 1);
+        }
+
+        window.ShowLibrary();
+        ShowEditor(window);
+    }
+
+    private static IEnumerable<string> SavedClips(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            yield break;
+        foreach (var file in Directory.EnumerateFiles(folder, "*.mp4")
+                     .Where(path => !Path.GetFileNameWithoutExtension(path).EndsWith("-discord", StringComparison.OrdinalIgnoreCase))
+                     .OrderByDescending(File.GetLastWriteTimeUtc))
+            yield return file;
+    }
+
+    private EditorWindow CreateEditor()
+    {
+        var ffmpeg = _ffmpeg ?? "";
+        var window = new EditorWindow(
+            ffmpeg,
+            ffmpeg.Length == 0 ? null : FfmpegLocator.ProbeBeside(ffmpeg),
+            _encoder,
+            _settings.DiscordMegabytes,
+            _settings.SaveFolder);
+        window.Closed += (_, _) =>
+        {
+            if (_editor == window)
+                _editor = null;
+            if (_pending == window)
+                _pending = null;
+        };
+        return window;
+    }
+
     private void RevealEditor()
     {
         if (_pending == null)
@@ -390,7 +442,7 @@ public sealed class AppHost : IDisposable
             return;
         if (focused)
             TryStart();
-        else
+        else if (Volatile.Read(ref _deathHold) == 0)
             _capture?.Stop();
         UpdateTip();
     }
@@ -452,15 +504,24 @@ public sealed class AppHost : IDisposable
 
     private async Task ClipAfterDeath(string name)
     {
-        var left = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnLeft() => left.TrySetResult();
+        void OnLeft() => System.Windows.Application.Current?.Dispatcher.BeginInvoke(ShowDeathProcessing);
+        Interlocked.Exchange(ref _deathHold, 1);
         try
         {
             var seconds = Math.Clamp(_settings.DeathPostRollSeconds, 0, 15);
-            if (_focused && seconds > 0 && _games != null)
+            if (seconds > 0 && _games != null)
             {
                 _games.Left += OnLeft;
-                await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(seconds)), left.Task);
+                try
+                {
+                    if (!_games.IsInFront())
+                        await System.Windows.Application.Current.Dispatcher.InvokeAsync(ShowDeathProcessing);
+                    await Task.Delay(TimeSpan.FromSeconds(seconds));
+                }
+                finally
+                {
+                    _games.Left -= OnLeft;
+                }
             }
 
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => SaveClip(name));
@@ -468,19 +529,34 @@ public sealed class AppHost : IDisposable
         catch (Exception ex)
         {
             Log(ex.Message);
+            System.Windows.Application.Current?.Dispatcher.BeginInvoke(ClearDeathProcessing);
         }
         finally
         {
-            if (_games != null)
-                _games.Left -= OnLeft;
+            Interlocked.Exchange(ref _deathHold, 0);
+            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                if (!_focused && !_paused)
+                    _capture?.Stop();
+            });
             Interlocked.Exchange(ref _deathBusy, 0);
         }
     }
+
+    private void ShowDeathProcessing()
+    {
+        var window = _editor ?? _pending ?? CreateEditor();
+        window.ShowProcessing();
+        ShowEditor(window);
+    }
+
+    private void ClearDeathProcessing() => (_editor ?? _pending)?.ClearProcessing();
 
     private async void SaveClip(string? character)
     {
         if (Interlocked.Exchange(ref _saving, 1) == 1)
         {
+            ClearDeathProcessing();
             Balloon("Still saving the last clip.");
             return;
         }
@@ -488,6 +564,7 @@ public sealed class AppHost : IDisposable
         {
             if (_capture == null || _ffmpeg == null)
             {
+                ClearDeathProcessing();
                 Balloon("The recorder didn't download. Open the app again when you're online.");
                 return;
             }
@@ -496,6 +573,7 @@ public sealed class AppHost : IDisposable
             var duration = _capture.Ring.DurationSeconds;
             if (bytes.Length < TsRing.PacketSize * 20)
             {
+                ClearDeathProcessing();
                 var why = _games?.IsGameRunning() == true
                     ? "Nothing recorded yet. Click the game so it is in front, then press the hotkey."
                     : "Nothing recorded yet. The game has to be running and in front.";
@@ -506,16 +584,14 @@ public sealed class AppHost : IDisposable
             Directory.CreateDirectory(_settings.SaveFolder);
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff");
             var master = Path.Combine(_settings.SaveFolder, stamp + ".mp4");
-            var encoder = _encoder;
             var ffmpeg = _ffmpeg;
-            var megabytes = _settings.DiscordMegabytes;
-            var folder = _settings.SaveFolder;
             try
             {
                 await Task.Run(() => ClipExport.Remux(ffmpeg, bytes, master));
             }
             catch (Exception ex)
             {
+                ClearDeathProcessing();
                 Balloon(ex.Message);
                 Log(ex.Message);
                 return;
@@ -536,19 +612,8 @@ public sealed class AppHost : IDisposable
             }
 
             var seconds = Math.Max(1, duration);
-            var window = _editor ?? _pending;
-            if (window == null)
-            {
-                window = new EditorWindow(ffmpeg, FfmpegLocator.ProbeBeside(ffmpeg), encoder, megabytes, folder);
-                window.Closed += (_, _) =>
-                {
-                    if (_editor == window)
-                        _editor = null;
-                    if (_pending == window)
-                        _pending = null;
-                };
-            }
-
+            var window = _editor ?? _pending ?? CreateEditor();
+            window.ClearProcessing();
             window.AddClip(master, thumb, seconds);
             var count = window.ClipCount;
             var saved = count == 1 ? "Clip saved." : count + " clips saved.";

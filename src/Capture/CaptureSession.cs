@@ -36,8 +36,8 @@ public sealed class CaptureSession : IDisposable
                 return false;
             }
 
-            var screen = FrameSize.Screen(settings.MonitorIndex);
-            if (!FrameSize.TryFit(screen.Width, screen.Height, settings.MaxHeight, out var width, out var height))
+            var source = GrabSource(settings);
+            if (!FrameSize.TryFit(source.Width, source.Height, settings.MaxHeight, out var width, out var height))
             {
                 LastError = "Could not size the capture.";
                 return false;
@@ -82,8 +82,8 @@ public sealed class CaptureSession : IDisposable
                 micPipe = _micFeed.ClientPath;
             }
 
-            var gpuScale = CaptureArguments.GpuScaleWorks(ffmpeg, encoder, settings.MonitorIndex, width, height);
-            var args = CaptureArguments.Record(settings, encoder, width, height, micPipe, gamePipe, discordPipe, gpuScale);
+            var gpuScale = CaptureArguments.GpuScaleWorks(ffmpeg, encoder, source.Monitor, width, height);
+            var args = CaptureArguments.Record(settings, encoder, width, height, micPipe, gamePipe, discordPipe, gpuScale, source.Monitor, source.Crop);
             try
             {
                 _stderr.Clear();
@@ -148,6 +148,30 @@ public sealed class CaptureSession : IDisposable
     }
 
     public void Dispose() => Stop();
+
+    private readonly record struct GrabSourceSize(int Monitor, int Width, int Height, GrabRect? Crop);
+
+    private static GrabSourceSize GrabSource(AppSettings settings)
+    {
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        var monitor = settings.MonitorIndex >= 0 && settings.MonitorIndex < screens.Length ? settings.MonitorIndex : 0;
+        var screen = FrameSize.Screen(screens.Length == 0 ? settings.MonitorIndex : monitor);
+        if (screens.Length == 0 || !GameWindow.TryClient(settings.WatchedProcesses, out var x, out var y, out var w, out var h))
+            return new GrabSourceSize(monitor, screen.Width, screen.Height, null);
+
+        var spans = new MonitorSpan[screens.Length];
+        for (var i = 0; i < screens.Length; i++)
+        {
+            var bounds = screens[i].Bounds;
+            spans[i] = new MonitorSpan(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        }
+
+        monitor = WindowGrab.MonitorFor(x, y, w, h, spans, monitor);
+        var mon = spans[monitor];
+        if (!WindowGrab.TryCrop(x, y, w, h, mon.X, mon.Y, mon.Width, mon.Height, out var crop))
+            return new GrabSourceSize(monitor, mon.Width, mon.Height, null);
+        return new GrabSourceSize(monitor, crop.Width, crop.Height, crop);
+    }
 
     private void PumpStdout(Process process, CancellationToken token)
     {

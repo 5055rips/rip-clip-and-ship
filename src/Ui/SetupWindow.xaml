@@ -42,7 +42,7 @@
                     <TextBox x:Name="CharacterBox"/>
                     <TextBlock Text="Seconds to keep after that line"/>
                     <TextBox x:Name="PostRollBox"/>
-                    <TextBlock Style="{StaticResource MutedText}" Text="Keeps recording this long after the death, usually 10 seconds. Leaving the game sooner saves the clip then. Chat is ignored. You have died N times is the login counter, not a death. Leave the name blank to match every character in the log."/>
+                    <TextBlock Style="{StaticResource MutedText}" Text="Keeps recording this long after the death, usually 10 seconds, even if you minimize. The clip list shows Processing until that finishes. Chat is ignored. You have died N times is the login counter, not a death. Leave the name blank to match every character in the log."/>
                 </StackPanel>
                 <StackPanel x:Name="PagePicture">
                     <TextBlock Text="Resolution"/>

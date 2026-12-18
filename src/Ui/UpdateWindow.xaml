@@ -15,7 +15,12 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <TextBlock x:Name="Heading" Grid.Row="0" FontSize="18" TextWrapping="Wrap" Margin="0,0,0,8"/>
-        <TextBlock x:Name="Status" Grid.Row="1" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+        <StackPanel Grid.Row="1" Margin="0,0,0,12">
+            <TextBlock x:Name="Status" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+            <Border x:Name="ProgressTrack" Height="6" Margin="0,8,0,0" Background="#232323" CornerRadius="3" Visibility="Collapsed" SizeChanged="OnProgressSize">
+                <Border x:Name="ProgressFill" Background="#D7A15F" CornerRadius="3" HorizontalAlignment="Left" Width="0"/>
+            </Border>
+        </StackPanel>
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <TextBlock x:Name="Notes" TextWrapping="Wrap"/>
         </ScrollViewer>

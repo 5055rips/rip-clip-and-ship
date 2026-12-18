@@ -102,7 +102,7 @@ public partial class SetupWindow : ToolWindow
         {
             "This saves the buffer and opens the editor.",
             "The buffer runs while one of these games is the window in front. The program name is enough for that, on any drive. A Steam library on another drive is filled in with its full path.",
-            "1080p, 60 fps, and Medium is the usual choice. Native keeps the monitor size.",
+            "1080p, 60 fps, and Medium is the usual choice. Native keeps the game window's size.",
             "The microphone and Discord stay off unless you turn them on.",
             "Clips stay in this folder. Nothing is uploaded.",
         };

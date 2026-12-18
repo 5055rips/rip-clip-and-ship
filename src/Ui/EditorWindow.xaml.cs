@@ -26,6 +26,8 @@ public partial class EditorWindow : ToolWindow
     private bool _playing;
     private bool _rewinding;
     private bool _durationReady;
+    private string? _pendingDelete;
+    private Border? _processing;
 
     public int ClipCount => _clips.Count;
 
@@ -45,6 +47,10 @@ public partial class EditorWindow : ToolWindow
 
     public void AddClip(string masterPath, string? thumbPath, double fallbackSeconds)
     {
+        var trash = TrashButton();
+        var layer = new Grid();
+        layer.Children.Add(Thumbnail(thumbPath, masterPath));
+        layer.Children.Add(trash);
         var frame = new Border
         {
             Width = 240,
@@ -56,12 +62,173 @@ public partial class EditorWindow : ToolWindow
             Cursor = System.Windows.Input.Cursors.Hand,
             Tag = masterPath,
             ToolTip = Path.GetFileNameWithoutExtension(masterPath),
-            Child = Thumbnail(thumbPath, masterPath),
+            Child = layer,
         };
-        frame.MouseLeftButtonDown += (_, _) => OpenClip(frame, Math.Max(1, fallbackSeconds));
+        trash.Click += (_, e) =>
+        {
+            e.Handled = true;
+            AskDelete(masterPath);
+        };
+        frame.MouseEnter += (_, _) => trash.Visibility = Visibility.Visible;
+        frame.MouseLeave += (_, _) => trash.Visibility = Visibility.Collapsed;
+        frame.MouseLeftButtonDown += (_, _) =>
+        {
+            if (trash.IsMouseOver)
+                return;
+            OpenClip(frame, Math.Max(1, fallbackSeconds));
+        };
         _clips.Add(frame);
         ClipStrip.Children.Add(frame);
+        EmptyText.Visibility = Visibility.Collapsed;
         ShowPicker();
+    }
+
+    private static Button TrashButton()
+    {
+        var icon = new Viewbox
+        {
+            Width = 14,
+            Height = 14,
+            Child = new System.Windows.Shapes.Path
+            {
+                Stroke = Brushes.White,
+                StrokeThickness = 1.3,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Stretch = Stretch.Uniform,
+                Data = Geometry.Parse("M 2.2 4.4 H 13.8 M 6 4.4 V 2.8 H 10 V 4.4 M 4 5.6 L 4.9 13.2 H 11.1 L 12 5.6 M 6.5 7.2 V 11.4 M 9.5 7.2 V 11.4"),
+            },
+        };
+        return new Button
+        {
+            Width = 32,
+            Height = 32,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 8, 8, 0),
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+            VerticalAlignment = System.Windows.VerticalAlignment.Top,
+            Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x14, 0x14, 0x14)),
+            Visibility = Visibility.Collapsed,
+            ToolTip = "Delete",
+            Content = icon,
+        };
+    }
+
+    private void AskDelete(string masterPath)
+    {
+        _pendingDelete = masterPath;
+        ConfirmName.Text = Caption(masterPath);
+        ConfirmError.Text = "";
+        ConfirmError.Visibility = Visibility.Collapsed;
+        Confirm.Visibility = Visibility.Visible;
+    }
+
+    private void OnDeleteBackdrop(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource == Confirm)
+            CancelDelete();
+    }
+
+    private void OnDeleteCancel(object sender, RoutedEventArgs e) => CancelDelete();
+
+    private void CancelDelete()
+    {
+        _pendingDelete = null;
+        Confirm.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnDeleteConfirm(object sender, RoutedEventArgs e)
+    {
+        var path = _pendingDelete;
+        if (string.IsNullOrEmpty(path))
+        {
+            CancelDelete();
+            return;
+        }
+
+        try
+        {
+            if (string.Equals(_master, path, StringComparison.OrdinalIgnoreCase))
+            {
+                StopPlayback();
+                _master = "";
+            }
+
+            DeleteFile(path);
+            DeleteFile(Path.ChangeExtension(path, ".jpg"));
+            DeleteFile(Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetFileNameWithoutExtension(path) + "-discord.mp4"));
+        }
+        catch (Exception ex)
+        {
+            ConfirmError.Text = ex.Message;
+            ConfirmError.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var frame = _clips.FirstOrDefault(clip => string.Equals(clip.Tag as string, path, StringComparison.OrdinalIgnoreCase));
+        if (frame != null)
+        {
+            _clips.Remove(frame);
+            ClipStrip.Children.Remove(frame);
+        }
+
+        _pendingDelete = null;
+        Confirm.Visibility = Visibility.Collapsed;
+        EmptyText.Visibility = _clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void ShowProcessing()
+    {
+        if (_processing != null)
+        {
+            ShowPicker();
+            return;
+        }
+
+        var label = new TextBlock
+        {
+            Text = "Processing",
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)),
+        };
+        var plate = new Grid { Height = 135 };
+        plate.Children.Add(label);
+        _processing = new Border
+        {
+            Width = 240,
+            Margin = new Thickness(0, 0, 12, 12),
+            BorderThickness = new Thickness(2),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)),
+            Background = new SolidColorBrush(Color.FromRgb(0x23, 0x23, 0x23)),
+            Child = plate,
+            ToolTip = "Still recording the death clip.",
+        };
+        ClipStrip.Children.Add(_processing);
+        EmptyText.Visibility = Visibility.Collapsed;
+        ShowPicker();
+    }
+
+    public void ClearProcessing()
+    {
+        if (_processing == null)
+            return;
+        ClipStrip.Children.Remove(_processing);
+        _processing = null;
+        EmptyText.Visibility = _clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void ShowLibrary()
+    {
+        EmptyText.Visibility = _clips.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowPicker();
+    }
+
+    private static void DeleteFile(string path)
+    {
+        if (File.Exists(path))
+            File.Delete(path);
     }
 
     private void OnBack(object sender, RoutedEventArgs e) => ShowPicker();
@@ -224,6 +391,13 @@ public partial class EditorWindow : ToolWindow
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if (Confirm.Visibility == Visibility.Visible && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CancelDelete();
+            return;
+        }
+
         if (Editor.Visibility != Visibility.Visible || e.Key != Key.Space)
             return;
         e.Handled = true;

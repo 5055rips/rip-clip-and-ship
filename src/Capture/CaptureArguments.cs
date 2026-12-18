@@ -10,12 +10,14 @@ public static class CaptureArguments
         string? microphone,
         string? gamePipe = null,
         string? discordPipe = null,
-        bool gpuScale = true)
+        bool gpuScale = true,
+        int monitorIndex = -1,
+        GrabRect? crop = null)
     {
         var fps = settings.FrameRate;
         var kbps = settings.EffectiveMbps * 1000;
-        var graph =
-            $"ddagrab=output_idx={settings.MonitorIndex}:framerate={fps}:draw_mouse=0,{VideoScale(encoder, width, height, gpuScale)}[v]";
+        var monitor = monitorIndex >= 0 ? monitorIndex : settings.MonitorIndex;
+        var graph = Grab(monitor, fps, crop) + "," + VideoScale(encoder, width, height, gpuScale) + "[v]";
         var args = new List<string>
         {
             "-hide_banner",
@@ -221,6 +223,14 @@ public static class CaptureArguments
         }
 
         return works;
+    }
+
+    public static string Grab(int monitor, int fps, GrabRect? crop)
+    {
+        var text = $"ddagrab=output_idx={monitor}:framerate={fps}:draw_mouse=0";
+        if (crop is { } area)
+            text += $":offset_x={area.OffsetX}:offset_y={area.OffsetY}:video_size={area.Width}x{area.Height}";
+        return text;
     }
 
     public static string VideoScale(EncoderKind encoder, int width, int height, bool gpu)

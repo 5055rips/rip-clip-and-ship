@@ -121,13 +121,27 @@ public sealed class LoopbackFeed : IDisposable
 
             client.Start();
             var silence = new byte[48000 / 50 * blockAlign];
+            var clock = Stopwatch.StartNew();
+            long sentFrames = 0;
             while (!_cancel.IsCancellationRequested)
             {
                 capture.GetNextPacketSize(out var frames);
                 if (frames == 0)
                 {
-                    _pipe.Write(silence, 0, silence.Length);
-                    Thread.Sleep(20);
+                    // An empty read means the next packet is not ready yet. Padding there chops the sound.
+                    var expected = clock.ElapsedTicks * 48000 / Stopwatch.Frequency;
+                    var behind = expected - sentFrames;
+                    if (behind >= 48000 / 50)
+                    {
+                        var padFrames = (int)Math.Min(behind, 48000 / 50);
+                        _pipe.Write(silence, 0, padFrames * blockAlign);
+                        sentFrames += padFrames;
+                    }
+                    else
+                    {
+                        Thread.Sleep(2);
+                    }
+
                     continue;
                 }
 
@@ -135,7 +149,13 @@ public sealed class LoopbackFeed : IDisposable
                 var bytes = frames * blockAlign;
                 if ((flags & 2) != 0 || data == IntPtr.Zero)
                 {
-                    _pipe.Write(silence, 0, Math.Min(silence.Length, bytes));
+                    var left = bytes;
+                    while (left > 0)
+                    {
+                        var n = Math.Min(left, silence.Length);
+                        _pipe.Write(silence, 0, n);
+                        left -= n;
+                    }
                 }
                 else
                 {
@@ -146,6 +166,7 @@ public sealed class LoopbackFeed : IDisposable
                 }
 
                 capture.ReleaseBuffer(frames);
+                sentFrames += frames;
             }
 
             client.Stop();

@@ -38,6 +38,9 @@ public class BitrateTests
         var cpu = CaptureArguments.Record(settings, EncoderKind.Amf, 1920, 1080, null, @"\\.\pipe\game", null, gpuScale: false);
         Assert.Contains(cpu, arg => arg.Contains("hwdownload", StringComparison.Ordinal));
         Assert.Contains(cpu, arg => arg.Contains("h264_amf", StringComparison.Ordinal));
+        Assert.DoesNotContain(args, arg => arg.Contains("offset_x", StringComparison.Ordinal));
+        var windowed = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1280, 720, null, @"\\.\pipe\game", null, gpuScale: false, monitorIndex: 1, crop: new GrabRect(120, 40, 1600, 900));
+        Assert.Contains(windowed, arg => arg.Contains("output_idx=1:framerate=", StringComparison.Ordinal) && arg.Contains("offset_x=120:offset_y=40:video_size=1600x900", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -61,6 +64,43 @@ public class FrameSizeTests
         Assert.True(FrameSize.TryFit(sw, sh, max, out var w, out var h));
         Assert.Equal(ew, w);
         Assert.Equal(eh, h);
+    }
+}
+
+public class DownloadProgressTests
+{
+    [Fact]
+    public void ShowsReceivedTotalAndSpeed()
+    {
+        var text = new DownloadProgress(42_000_000, 150_000_000, 8_000_000).Text;
+        Assert.Equal("40 MB of 143 MB (28%) · 7.6 MB/s", text);
+        Assert.Equal(0.28, new DownloadProgress(42_000_000, 150_000_000, 0).Fraction, 2);
+    }
+}
+
+public class WindowGrabTests
+{
+    [Fact]
+    public void CropsAWindowedGameAndLeavesTheRestOfTheMonitorOut()
+    {
+        Assert.True(WindowGrab.TryCrop(80, 60, 1601, 901, 0, 0, 3440, 1440, out var crop));
+        Assert.Equal(new GrabRect(80, 60, 1600, 900), crop);
+    }
+
+    [Fact]
+    public void FullscreenGameStaysTheWholeMonitor()
+    {
+        Assert.False(WindowGrab.TryCrop(0, 0, 3440, 1440, 0, 0, 3440, 1440, out _));
+        Assert.False(WindowGrab.TryCrop(2, 2, 3436, 1436, 0, 0, 3440, 1440, out _));
+    }
+
+    [Fact]
+    public void FollowsTheMonitorTheGameIsOn()
+    {
+        MonitorSpan[] monitors = [new(0, 0, 3440, 1440), new(3440, 0, 1920, 1080)];
+        Assert.Equal(1, WindowGrab.MonitorFor(3600, 100, 1280, 720, monitors, 0));
+        Assert.True(WindowGrab.TryCrop(3600, 101, 1280, 720, 3440, 0, 1920, 1080, out var crop));
+        Assert.Equal(new GrabRect(160, 100, 1280, 720), crop);
     }
 }
 

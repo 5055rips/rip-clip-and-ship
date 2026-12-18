@@ -113,7 +113,7 @@
 
                         <TextBlock Text="Seconds to keep after a death" Margin="0,4,0,4"/>
                         <TextBox x:Name="PostRollBox"/>
-                        <TextBlock Style="{StaticResource MutedText}" Text="Keeps recording this long after the death line. 10 is the usual wait. If you leave the game sooner, the clip is saved then."/>
+                        <TextBlock Style="{StaticResource MutedText}" Text="Keeps recording this long after the death line, even if you minimize. 10 is the usual wait. The clip list shows Processing until that finishes."/>
 
                         <TextBlock Text="Game log" Margin="0,4,0,4"/>
                         <Grid Margin="0,0,0,8">
