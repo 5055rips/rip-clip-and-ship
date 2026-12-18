@@ -80,8 +80,6 @@ The app also checks for updates about every six hours, and it downloads an updat
 - A graphics card with hardware video encoding from NVIDIA, AMD, or Intel
 - The .NET 8 SDK, if you want to build from source
 
-The download already includes what it needs to run, so you do not need to install .NET.
-
 ## Install
 
 Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases), unzip it, and run `RipClipShip.exe`.
