@@ -8,7 +8,7 @@
 
 ## Why
 
-A light way to record gameplay. Common recording software adds a watermark and comes with a lot of extra parts. This keeps the useful pieces and leaves the rest out.
+Rip Clip &amp; Ship is a small recorder for gameplay. It keeps the last few minutes, lets you trim what you want, and makes a file you can paste into Discord. Common recording software adds a watermark and a lot of extra features. This one stays focused on recording, trimming, and sharing.
 
 ## Settings
 
@@ -16,11 +16,11 @@ A light way to record gameplay. Common recording software adds a watermark and c
 <tr>
 <td valign="top">
 
-Resolution, frame rate, quality, and codec are one picture. The line under the clip length says what that combination uses: size on disk, memory for the buffer, and how this screen is recorded. 300 seconds keeps the last 5 minutes.
+Settings is where you choose the picture: resolution, frame rate, quality, and codec. The summary under clip length estimates the file size and how much memory the buffer uses. The default clip length is 5 minutes.
 
-While a watched game is open, the app keeps that buffer. Recording continues if you minimize the game or put another window in front. The picture stays that game window. A fullscreen game records the monitor. The hotkey saves the buffer and opens the editor. Ctrl+Alt+F9 is the usual shortcut.
+Recording runs while a watched game is open, including when the game is minimized or another window is in front. It records that game window, or the whole monitor when the game is fullscreen. Press the hotkey to save the buffer and open the editor. The default shortcut is Ctrl+Alt+F9.
 
-Further down are the save folder, the Discord file size, the hotkey, game volume, and optional microphone and Discord tracks. Discord is everyone in the call as one mix. People cannot be split apart. Finished clips stay in the save folder. Nothing is uploaded.
+You can also set the save folder, the Discord size limit, the hotkey, game volume, and optional microphone and Discord audio. Discord audio is the whole call mixed together. Clips stay on your computer.
 
 </td>
 <td valign="top" width="340">
@@ -37,23 +37,23 @@ Further down are the save folder, the Discord file size, the hotkey, game volume
   <img src="docs/clips.png" alt="Clips saved in this session" width="860">
 </p>
 
-One hotkey saves a clip. Clips from the same session stay in one list. A card shows a thumbnail, the time, and the length. Hover a card and the trash icon deletes it. The video is removed from the save folder.
+Press the hotkey and the clip is added to this list. Each clip shows a thumbnail, when it was saved, and how long it is. You can delete a clip from the list, which also removes the file from the save folder.
 
 <p align="center">
   <img src="docs/editor.png" alt="The editor, with a piece of the clip selected" width="860">
 </p>
 
-Open a card to play it. Drag either end of the bar to choose the piece. The times under the bar are the start, the length, and the end.
+Open a clip to play it, then drag the ends of the timeline to trim it. The editor shows the start time, the length of the selection, and the end time.
 
-Each audio track in the file is a checkbox, on by default. Uncheck one to leave it out of the copy. A recording can include the game, the microphone, and Discord as separate tracks.
+If the recording has more than one audio track, you can leave a track out of the copy. The game, the microphone, and Discord can each be recorded as their own track.
 
 ## Discord
 
-The buttons under the preview set the largest file Discord will take. 20 MB is free, 50 is Nitro Basic, and 100 is a level 3 boosted server. The box on the right takes another size.
+Choose a size limit that matches Discord. 20 MB is the free limit, 50 MB is Nitro Basic, and 100 MB is a level 3 boosted server. You can type a different size if you need one.
 
-A shorter selection stays smaller than that limit. In the picture, the eight second piece stays about 7.4 MB, and 20 MB is only the ceiling. A selection that would come out larger is encoded down so the copy still fits.
+If the trimmed clip is already under that size, the copy keeps the recording as it is. The example above is about 7.4 MB, so it stays under the 20 MB limit. If the selection is larger than the limit, the copy is compressed to fit.
 
-Copy for Discord puts the video on the clipboard. Click the Discord message box and press Ctrl+V.
+Copy for Discord puts the file on the clipboard. Paste it into the Discord message box with Ctrl+V.
 
 ## Updates
 
@@ -66,9 +66,9 @@ Copy for Discord puts the video on the clipboard. Click the Discord message box 
 </td>
 <td valign="top">
 
-Check for updates reads the latest GitHub Release. The window names the new version, the version you have, and the release notes. Download and install checks the zip, then replaces the program. Later skips that version.
+Check for updates looks at the latest GitHub release and shows the version and the release notes. You can download and install it, or choose Later to skip that version. The download is checked before anything is replaced.
 
-The app also looks on its own, about every six hours. Nothing is downloaded until you accept it.
+The app also checks about every six hours. It only downloads an update after you accept it.
 
 </td>
 </tr>
@@ -80,15 +80,15 @@ The app also looks on its own, about every six hours. Nothing is downloaded unti
 - A GPU with a hardware H.264 encoder: NVIDIA NVENC, AMD AMF, or Intel Quick Sync
 - The .NET 8 SDK, to build from source
 
-A downloaded release already contains the runtime. It does not ask you to install .NET.
+A downloaded release already includes the runtime, so you do not need to install .NET.
 
-AMD and Intel CPUs are fine. The app reads the GPU and uses that card's encoder. If the GPU resizer is missing, it resizes on the CPU and still encodes on the GPU. A machine with no hardware encoder does not record.
+AMD and Intel CPUs are fine. The app uses the GPU's hardware encoder. If the GPU cannot resize the picture, it resizes on the CPU and still encodes on the GPU. Recording stays off on a machine with no hardware encoder.
 
 ## Install
 
-Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases), unzip it, and run `RipClipShip.exe`. The zip is that program plus an `ffmpeg` folder.
+Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases), unzip it, and run `RipClipShip.exe`. The zip contains that program and an `ffmpeg` folder.
 
-Clips go to `Videos\Rips`. Settings and the capture log are in `%AppData%\RipClipShip`.
+Clips are saved to `Videos\Rips`. Settings and the capture log are in `%AppData%\RipClipShip`.
 
 ## Check the download
 
@@ -106,17 +106,17 @@ The executable is not code-signed, so Windows SmartScreen warns the first time.
 
 The source in this repository is the whole application, under the [MIT license](LICENSE). To report a security problem, use the [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new). Details are in [SECURITY.md](SECURITY.md).
 
-FFmpeg is a separate program, LGPL-2.1-or-later. This app starts `ffmpeg.exe`. It does not link FFmpeg. [THIRD_PARTY.md](THIRD_PARTY.md) records the build, the SHA-256, the license, and the source. The first launch downloads that build and refuses it when the hash does not match.
+FFmpeg is a separate program, LGPL-2.1-or-later. This app starts `ffmpeg.exe` and does not link FFmpeg. [THIRD_PARTY.md](THIRD_PARTY.md) records the build, the SHA-256, the license, and the source. The first launch downloads that build and checks the hash before using it.
 
-Clips, settings, and the game log stay on the computer. The app does not upload them. It downloads the pinned FFmpeg build, and it checks GitHub Releases. An update is downloaded only after you accept it.
+Clips, settings, and the game log stay on the computer. The app downloads the pinned FFmpeg build and checks GitHub Releases. It downloads an update only after you accept it.
 
 ## Tech stack
 
 - C# and WPF on .NET 8
-- FFmpeg and FFprobe, run as their own process
-- Hardware H.264, or AV1 when Settings has it selected: `h264_nvenc` / `av1_nvenc`, `h264_amf` / `av1_amf`, or `h264_qsv` / `av1_qsv`
+- FFmpeg and FFprobe, started as separate programs
+- Hardware H.264, or AV1 when it is selected in Settings: `h264_nvenc` / `av1_nvenc`, `h264_amf` / `av1_amf`, or `h264_qsv` / `av1_qsv`
 - The watched game window, or the whole monitor when that game is fullscreen
-- That game's audio, the microphone, and Discord through WASAPI
+- Game audio, the microphone, and Discord, captured through WASAPI
 
 ## What this does not do
 
@@ -125,15 +125,15 @@ Clips, settings, and the game log stay on the computer. The app does not upload 
 - It does not send clips, settings, or an account anywhere.
 - It does not split a Discord call into one file per person. Discord does not provide that.
 
-A clip records the game window. The app's own windows show up in a normal screenshot or screen share, so you can record a tutorial.
+A clip records the game window. The app's own windows still show up in a normal screenshot or screen share, so you can record a tutorial.
 
 ## Defaults
 
-1080p, 60 fps, Medium, Discord file at 20 MB, hotkey Ctrl+Alt+F9. The microphone and the Discord track stay off until you turn them on. A death in the log saves a clip. The buffer is about 450 MB of RAM.
+The defaults are 1080p, 60 fps, Medium quality, a 20 MB Discord file, and the hotkey Ctrl+Alt+F9. The microphone and the Discord track stay off until you turn them on. A death in the log saves a clip. At these settings the buffer uses about 450 MB of RAM.
 
 ## Death clip
 
-The app watches the `Client.txt` paths you listed and reads only lines appended after launch. A death looks like one of these:
+The app watches the `Client.txt` paths you listed and reads lines written after it starts. A death looks like one of these:
 
 ```
 [INFO Client 101948] : Name has been slain.
@@ -160,7 +160,7 @@ The release zip is self-contained. [`.github/workflows/release.yml`](.github/wor
 dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained true -o publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false
 ```
 
-`tools/fetch-ffmpeg.ps1` downloads the pinned FFmpeg build and refuses it when the hash does not match. The publish folder is `RipClipShip.exe` plus an `ffmpeg` folder. A normal first launch downloads FFmpeg itself when that folder is missing. A local publish matches this source and these flags. The zip on GitHub also includes the build machine's timestamps, so its file hash will differ.
+`tools/fetch-ffmpeg.ps1` downloads the pinned FFmpeg build and checks the hash before using it. The publish folder is `RipClipShip.exe` plus an `ffmpeg` folder. A normal first launch downloads FFmpeg itself when that folder is missing. A local publish matches this source and these flags. The zip on GitHub also includes the build machine's timestamps, so its file hash will differ.
 
 ## License
 
