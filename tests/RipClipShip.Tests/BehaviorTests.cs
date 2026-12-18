@@ -92,6 +92,10 @@ public class WindowGrabTests
     {
         Assert.False(WindowGrab.TryCrop(0, 0, 3440, 1440, 0, 0, 3440, 1440, out _));
         Assert.False(WindowGrab.TryCrop(2, 2, 3436, 1436, 0, 0, 3440, 1440, out _));
+        Assert.True(WindowGrab.FillsMonitor(3440, 1440, 3440, 1440));
+        Assert.True(WindowGrab.FillsMonitor(3432, 1432, 3440, 1440));
+        Assert.False(WindowGrab.FillsMonitor(1920, 1000, 1920, 1080));
+        Assert.False(WindowGrab.FillsMonitor(1280, 720, 3440, 1440));
     }
 
     [Fact]

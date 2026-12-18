@@ -25,6 +25,14 @@ public static class WindowGrab
         return fallback >= 0 && fallback < monitors.Count ? fallback : 0;
     }
 
+    // Exclusive fullscreen reports a window the size of its monitor. A title bar is larger than this gap.
+    public static bool FillsMonitor(int width, int height, int monitorWidth, int monitorHeight)
+    {
+        if (width < 64 || height < 64 || monitorWidth < 64 || monitorHeight < 64)
+            return false;
+        return Math.Abs(width - monitorWidth) <= 8 && Math.Abs(height - monitorHeight) <= 8;
+    }
+
     public static bool TryCrop(
         int windowLeft,
         int windowTop,

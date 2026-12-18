@@ -25,6 +25,17 @@ public static class User32
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr hwnd);
 
+    public const uint MonitorDefaultToNearest = 2;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromPoint(Point point, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", ExactSpelling = true)]
+    public static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
 
@@ -44,5 +55,14 @@ public static class User32
     {
         public int X;
         public int Y;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    public struct MonitorInfo
+    {
+        public int Size;
+        public Rect Monitor;
+        public Rect Work;
+        public uint Flags;
     }
 }

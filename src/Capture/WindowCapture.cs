@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using RipClipShip.Native;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -8,8 +9,8 @@ using Windows.Graphics.DirectX.Direct3D11;
 
 namespace RipClipShip.Capture;
 
-// Windows Graphics Capture of one game window. Frames are converted on the GPU
-// from full-range sRGB to BT.709 studio NV12, which is what a normal player expands.
+// One game picture, converted on the GPU from full-range sRGB to BT.709 studio NV12.
+// A windowed game is that window. Fullscreen takes the monitor, so the picture is the monitor.
 public sealed class WindowCapture : IDisposable
 {
     public const int JitterMilliseconds = 150;
@@ -33,6 +34,11 @@ public sealed class WindowCapture : IDisposable
     private GraphicsCaptureItem? _item;
     private Direct3D11CaptureFramePool? _pool;
     private GraphicsCaptureSession? _session;
+    private IDXGIOutput1? _displayOutput;
+    private IDXGIOutputDuplication? _duplication;
+    private ID3D11Texture2D? _screen;
+    private Thread? _pump;
+    private volatile bool _stop;
     private int _inputWidth;
     private int _inputHeight;
     private int _needsRestart;
@@ -42,6 +48,8 @@ public sealed class WindowCapture : IDisposable
     private string? _fault;
 
     public string? Fault => _fault;
+
+    public bool UsesDisplay { get; private set; }
 
     public int Width => _outputWidth;
     public int Height => _outputHeight;
@@ -61,6 +69,64 @@ public sealed class WindowCapture : IDisposable
     {
         if (hwnd == IntPtr.Zero)
             throw new InvalidOperationException("The game window is not open.");
+        if (TryFullscreenMonitor(hwnd, out var monitor))
+        {
+            try
+            {
+                return StartDisplay(monitor, maxHeight);
+            }
+            catch (Exception displayError)
+            {
+                try
+                {
+                    return StartWindow(hwnd, maxHeight);
+                }
+                catch
+                {
+                    throw new InvalidOperationException(displayError.Message);
+                }
+            }
+        }
+
+        return StartWindow(hwnd, maxHeight);
+    }
+
+    public static WindowCapture StartDisplay(IntPtr monitor, int maxHeight)
+    {
+        if (monitor == IntPtr.Zero)
+            throw new InvalidOperationException("The game's monitor is not available.");
+        if (!TryBindOutput(monitor, out var output, out var adapter))
+            throw new InvalidOperationException("The game's monitor is not available.");
+        try
+        {
+            var bounds = output.Description.DesktopCoordinates;
+            var width = (bounds.Right - bounds.Left) & ~1;
+            var height = (bounds.Bottom - bounds.Top) & ~1;
+            if (!FrameSize.TryFit(width, height, maxHeight, out var outWidth, out var outHeight))
+                throw new InvalidOperationException("Could not size the capture.");
+            var capture = new WindowCapture(outWidth, outHeight);
+            var owned = output;
+            output = null!;
+            try
+            {
+                capture.OpenDisplay(adapter, owned, width, height);
+                return capture;
+            }
+            catch
+            {
+                capture.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            output?.Dispose();
+            adapter.Dispose();
+        }
+    }
+
+    private static WindowCapture StartWindow(IntPtr hwnd, int maxHeight)
+    {
         var item = CreateItem(hwnd);
         var size = item.Size;
         if (size.Width < 64 || size.Height < 64)
@@ -104,7 +170,17 @@ public sealed class WindowCapture : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _stop = true;
         Volatile.Write(ref _needsRestart, 1);
+        try
+        {
+            _pump?.Join(2000);
+        }
+        catch
+        {
+            // The grab thread already left.
+        }
+
         try
         {
             if (_pool != null)
@@ -125,6 +201,17 @@ public sealed class WindowCapture : IDisposable
         _outputView?.Dispose();
         _output?.Dispose();
         _staging?.Dispose();
+        _screen?.Dispose();
+        try
+        {
+            _duplication?.Dispose();
+        }
+        catch
+        {
+            // Already released with the device.
+        }
+
+        _displayOutput?.Dispose();
         _processor?.Dispose();
         _enumerator?.Dispose();
         _videoContext?.Dispose();
@@ -138,20 +225,8 @@ public sealed class WindowCapture : IDisposable
         _item = item;
         _inputWidth = inputWidth;
         _inputHeight = inputHeight;
-        FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0];
-        D3D11.D3D11CreateDevice(
-            IntPtr.Zero,
-            DriverType.Hardware,
-            DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport,
-            levels,
-            out _device,
-            out _context).CheckError();
-        using (var multithread = _device.QueryInterface<ID3D11Multithread>())
-            multithread.SetMultithreadProtected(true);
-
-        _videoDevice = _device.QueryInterface<ID3D11VideoDevice>();
-        _videoContext = _context.QueryInterface<ID3D11VideoContext>();
-        BuildProcessor(inputWidth, inputHeight);
+        CreateDevice(IntPtr.Zero, DriverType.Hardware);
+        BuildProcessor(inputWidth, inputHeight, ColorSpaceType.RgbFullG22NoneP709);
         _winrtDevice = WrapDevice(_device);
 
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
@@ -167,7 +242,143 @@ public sealed class WindowCapture : IDisposable
         _session.StartCapture();
     }
 
-    private void BuildProcessor(int inputWidth, int inputHeight)
+    private void OpenDisplay(IDXGIAdapter1 adapter, IDXGIOutput1 output, int width, int height)
+    {
+        UsesDisplay = true;
+        _inputWidth = width;
+        _inputHeight = height;
+        _displayOutput = output;
+        CreateDevice(adapter.NativePointer, DriverType.Unknown);
+        if (!TryDuplicate())
+            throw new InvalidOperationException(_fault ?? "Couldn't capture that fullscreen game.");
+        var mode = _duplication!.Description.ModeDescription;
+        if (mode.Width != (uint)width || mode.Height != (uint)height)
+            throw new InvalidOperationException("The monitor size changed.");
+        if (mode.Format is not (Format.B8G8R8A8_UNorm or Format.B8G8R8A8_UNorm_SRgb))
+            throw new InvalidOperationException("The monitor format is not supported.");
+        BuildProcessor(width, height, ColorSpaceType.RgbFullG22NoneP709);
+        _screen = CreateColor(width, height, mode.Format);
+        _stop = false;
+        _pump = new Thread(Pump) { IsBackground = true, Name = "RipClipShip display" };
+        _pump.Start();
+    }
+
+    private void CreateDevice(IntPtr adapter, DriverType driver)
+    {
+        FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0];
+        D3D11.D3D11CreateDevice(
+            adapter,
+            driver,
+            DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport,
+            levels,
+            out _device,
+            out _context).CheckError();
+        using var multithread = _device.QueryInterface<ID3D11Multithread>();
+        multithread.SetMultithreadProtected(true);
+        _videoDevice = _device.QueryInterface<ID3D11VideoDevice>();
+        _videoContext = _context.QueryInterface<ID3D11VideoContext>();
+    }
+
+    private bool TryDuplicate()
+    {
+        try
+        {
+            _duplication?.Dispose();
+            _duplication = _displayOutput!.DuplicateOutput(_device!);
+            return _duplication != null;
+        }
+        catch (Exception ex)
+        {
+            _fault = ex.Message;
+            _duplication = null;
+            return false;
+        }
+    }
+
+    private void Pump()
+    {
+        while (!_stop && !NeedsRestart)
+        {
+            if (_duplication == null)
+            {
+                if (!TryDuplicate() || _stop)
+                {
+                    Thread.Sleep(200);
+                    continue;
+                }
+
+                var mode = _duplication!.Description.ModeDescription;
+                if (mode.Width != (uint)_inputWidth || mode.Height != (uint)_inputHeight)
+                {
+                    Volatile.Write(ref _needsRestart, 1);
+                    return;
+                }
+            }
+
+            GrabFrame();
+        }
+    }
+
+    private void GrabFrame()
+    {
+        IDXGIResource? resource = null;
+        var held = false;
+        try
+        {
+            var result = _duplication!.AcquireNextFrame(100, out var info, out resource);
+            if (result.Code == Vortice.DXGI.ResultCode.WaitTimeout.Code)
+                return;
+            if (result.Code == Vortice.DXGI.ResultCode.AccessLost.Code)
+            {
+                _duplication.Dispose();
+                _duplication = null;
+                return;
+            }
+
+            if (result.Failure)
+            {
+                _fault = result.ToString();
+                Thread.Sleep(100);
+                return;
+            }
+
+            held = true;
+            if (info.AccumulatedFrames == 0 || resource == null || _screen == null)
+                return;
+            using var texture = resource.QueryInterface<ID3D11Texture2D>();
+            var desc = texture.Description;
+            if (desc.Width != (uint)_inputWidth || desc.Height != (uint)_inputHeight || desc.Format != _screen.Description.Format)
+            {
+                Volatile.Write(ref _needsRestart, 1);
+                return;
+            }
+
+            _context!.CopyResource(_screen, texture);
+            Blit(_screen);
+        }
+        catch (Exception ex)
+        {
+            _fault = ex.Message;
+        }
+        finally
+        {
+            resource?.Dispose();
+            if (held)
+            {
+                try
+                {
+                    _duplication?.ReleaseFrame();
+                }
+                catch
+                {
+                    _duplication?.Dispose();
+                    _duplication = null;
+                }
+            }
+        }
+    }
+
+    private void BuildProcessor(int inputWidth, int inputHeight, ColorSpaceType inputColor)
     {
         var content = new VideoProcessorContentDescription
         {
@@ -183,7 +394,7 @@ public sealed class WindowCapture : IDisposable
         _videoDevice!.CreateVideoProcessorEnumerator(ref content, out _enumerator).CheckError();
         _videoDevice.CreateVideoProcessor(_enumerator, 0, out _processor).CheckError();
         using var context1 = _videoContext!.QueryInterface<ID3D11VideoContext1>();
-        context1.VideoProcessorSetStreamColorSpace1(_processor, 0, ColorSpaceType.RgbFullG22NoneP709);
+        context1.VideoProcessorSetStreamColorSpace1(_processor, 0, inputColor);
         context1.VideoProcessorSetOutputColorSpace1(_processor, ColorSpaceType.YcbcrStudioG22LeftP709);
         _videoContext.VideoProcessorSetStreamFrameFormat(_processor, 0, VideoFrameFormat.Progressive);
 
@@ -212,6 +423,72 @@ public sealed class WindowCapture : IDisposable
             CPUAccessFlags = cpu,
         };
         return _device!.CreateTexture2D(desc);
+    }
+
+    private ID3D11Texture2D CreateColor(int width, int height, Format format)
+    {
+        var desc = new Texture2DDescription
+        {
+            Width = (uint)width,
+            Height = (uint)height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = format,
+            SampleDescription = new SampleDescription(1, 0),
+            Usage = ResourceUsage.Default,
+            BindFlags = BindFlags.RenderTarget,
+            CPUAccessFlags = CpuAccessFlags.None,
+        };
+        return _device!.CreateTexture2D(desc);
+    }
+
+    private static bool TryFullscreenMonitor(IntPtr hwnd, out IntPtr monitor)
+    {
+        monitor = IntPtr.Zero;
+        var nearest = User32.MonitorFromWindow(hwnd, User32.MonitorDefaultToNearest);
+        if (nearest == IntPtr.Zero)
+            return false;
+        var info = new User32.MonitorInfo { Size = Marshal.SizeOf<User32.MonitorInfo>() };
+        if (!User32.GetMonitorInfo(nearest, ref info))
+            return false;
+        if (!User32.GetClientRect(hwnd, out var rect))
+            return false;
+        var width = rect.Right - rect.Left;
+        var height = rect.Bottom - rect.Top;
+        var monitorWidth = info.Monitor.Right - info.Monitor.Left;
+        var monitorHeight = info.Monitor.Bottom - info.Monitor.Top;
+        if (!WindowGrab.FillsMonitor(width, height, monitorWidth, monitorHeight))
+            return false;
+        monitor = nearest;
+        return true;
+    }
+
+    private static bool TryBindOutput(IntPtr monitor, out IDXGIOutput1 output, out IDXGIAdapter1 adapter)
+    {
+        output = null!;
+        adapter = null!;
+        using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+        for (uint i = 0; factory.EnumAdapters1(i, out var candidate).Success; i++)
+        {
+            IDXGIOutput1? found = null;
+            for (uint j = 0; candidate.EnumOutputs(j, out var raw).Success; j++)
+            {
+                if (found == null && raw.Description.Monitor == monitor)
+                    found = raw.QueryInterface<IDXGIOutput1>();
+                raw.Dispose();
+            }
+
+            if (found != null)
+            {
+                output = found;
+                adapter = candidate;
+                return true;
+            }
+
+            candidate.Dispose();
+        }
+
+        return false;
     }
 
     private void OnFrame(Direct3D11CaptureFramePool sender, object args)
