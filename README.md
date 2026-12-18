@@ -1,3 +1,5 @@
+![Rip Clip & Ship](docs/banner.webp)
+
 # Rip Clip & Ship
 
 Rip Clip & Ship keeps the last few minutes of a game, trims them, and copies a file small enough to paste into Discord.
