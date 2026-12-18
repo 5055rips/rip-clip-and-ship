@@ -49,7 +49,7 @@ If you recorded more than one audio track, you can leave any of them out of the 
 
 ## Discord
 
-Pick a size that Discord will accept. 20 MB is the free limit, 50 MB is Nitro Basic, and 100 MB is a level 3 boosted server. You can enter a different size if you need to.
+Pick a size that Discord will accept. 20 MB is the Discord free limit (no Nitro), 50 MB is Nitro Basic, and 100 MB is a level 3 boosted server. You can enter a different size if you need to.
 
 If your trim is already under that limit, the copy stays at the original quality. The clip in the screenshot is about 7.4 MB, so it fits under 20 MB. If the selection is larger than the limit, it is compressed to fit.
 
