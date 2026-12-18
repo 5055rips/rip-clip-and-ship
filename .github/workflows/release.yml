@@ -19,13 +19,74 @@ jobs:
         shell: pwsh
         run: ./tools/fetch-ffmpeg.ps1
       - name: Publish
+        id: publish
         shell: pwsh
         run: |
           $ver = "${{ github.event.release.tag_name }}".TrimStart('v','V')
           dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\ripclipship" -p:Version=$ver -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false
-          Compress-Archive -Path "$env:RUNNER_TEMP\ripclipship\*" -DestinationPath "$env:RUNNER_TEMP\RipClipShip-win-x64.zip"
+          $zip = Join-Path $env:RUNNER_TEMP "RipClipShip-win-x64.zip"
+          Compress-Archive -Path "$env:RUNNER_TEMP\ripclipship\*" -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -notmatch '^[a-f0-9]{64}$') { throw "Unexpected SHA-256." }
+          [System.IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP "SHA256SUMS.txt"), "$hash  RipClipShip-win-x64.zip`n")
+          "hash=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
       - name: Attach the zip
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "$env:RUNNER_TEMP\RipClipShip-win-x64.zip" --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" "$env:RUNNER_TEMP\RipClipShip-win-x64.zip" "$env:RUNNER_TEMP\SHA256SUMS.txt" --clobber
+      - name: Record the hash
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          HASH: ${{ steps.publish.outputs.hash }}
+        run: |
+          if ($env:HASH -notmatch '^[a-f0-9]{64}$') { throw "The publish step did not produce a SHA-256." }
+          $raw = & gh release view $env:TAG --json body
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the release notes." }
+          if ($raw -is [System.Array]) { $raw = $raw -join "`n" }
+          $existing = [string](($raw | ConvertFrom-Json).body)
+          $block = @(
+            '<!-- verify -->'
+            '## Verify'
+            ''
+            ('SHA-256 of `RipClipShip-win-x64.zip`: `{0}`' -f $env:HASH)
+            ''
+            'The same line is in `SHA256SUMS.txt` on this release.'
+            ''
+            '```'
+            'Get-FileHash .\RipClipShip-win-x64.zip -Algorithm SHA256'
+            '```'
+            ''
+            ("VirusTotal: https://www.virustotal.com/gui/file/{0}" -f $env:HASH)
+            '<!-- /verify -->'
+          ) -join "`n"
+          $pattern = [regex]::new('(?s)<!-- verify -->.*?<!-- /verify -->')
+          if ($pattern.IsMatch($existing)) {
+            $notes = $pattern.Replace($existing, { param($m) $block })
+          } elseif ([string]::IsNullOrWhiteSpace($existing)) {
+            $notes = $block
+          } else {
+            $notes = $existing.TrimEnd() + "`n`n" + $block
+          }
+          $path = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          [System.IO.File]::WriteAllText($path, $notes.Trim() + "`n")
+          & gh release edit $env:TAG --notes-file $path
+          if ($LASTEXITCODE -ne 0) { throw "Could not update the release notes." }
+      - name: Submit to VirusTotal
+        shell: pwsh
+        env:
+          VT_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:VT_API_KEY)) {
+            Write-Host "VIRUSTOTAL_API_KEY is not set. The release notes still link the hash."
+            exit 0
+          }
+          $headers = @{ "x-apikey" = $env:VT_API_KEY }
+          $upload = Invoke-RestMethod -Method Get -Uri "https://www.virustotal.com/api/v3/files/upload_url" -Headers $headers
+          if ([string]::IsNullOrWhiteSpace($upload.data)) { throw "VirusTotal did not return an upload URL." }
+          $zip = Join-Path $env:RUNNER_TEMP "RipClipShip-win-x64.zip"
+          & curl.exe -sS -f -X POST -H "x-apikey: $($env:VT_API_KEY)" -F "file=@$zip" $upload.data
+          if ($LASTEXITCODE -ne 0) { throw "VirusTotal upload failed." }
+          Write-Host "Submitted the zip to VirusTotal."

@@ -14,7 +14,7 @@ public static class StackInfo
         "Windows Graphics Capture of the watched game window, converted on the GPU to BT.709. WASAPI process loopback for that game's audio. RegisterHotKey for the shortcut. A file drop on the clipboard for Discord.",
         "The microphone stays off unless you turn it on. It is its own track, with its own volume.",
         "Discord, if you turn it on, is the Discord process via Windows process loopback. Everyone in the call stays one mix. Discord does not offer a separate stream per person.",
-        "Clips stay in the folder you pick. No admin install. The first launch downloads the pinned FFmpeg build if it is not already beside the app, and checks its hash. After that, the only network use is GitHub Releases: a newer version is offered, and downloaded only if you accept it.",
+        "Clips stay in the folder you pick. No admin install. The first launch downloads the pinned FFmpeg build if it is not already beside the app, and checks its hash. After that, the only network use is GitHub Releases: a newer version is offered, and downloaded only if you accept it. The zip is checked against the SHA-256 GitHub records for that release.",
     ];
 
     public static readonly string[] DoesNot =

@@ -26,13 +26,25 @@ AMD and Intel CPUs are fine. The app reads the GPU and uses that card's encoder.
 
 ## Install
 
-Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases), unzip it, and run `RipClipShip.exe`. The zip is that program plus an `ffmpeg` folder. The build is not signed, so Windows SmartScreen warns the first time.
+Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases), unzip it, and run `RipClipShip.exe`. The zip is that program plus an `ffmpeg` folder.
 
 Clips go to `Videos\Rips`. Settings and the capture log are in `%AppData%\RipClipShip`.
 
+## Check the download
+
+Each release lists the SHA-256 of `RipClipShip-win-x64.zip`. The same line is in `SHA256SUMS.txt` on that release.
+
+```
+Get-FileHash .\RipClipShip-win-x64.zip -Algorithm SHA256
+```
+
+The hash should match the release page. The release notes also link that hash on VirusTotal. The updater reads the digest GitHub stores on the zip and refuses a file that does not match.
+
+The executable is not code-signed, so Windows SmartScreen warns the first time.
+
 ## Open source
 
-The source in this repository is the whole application, under the [MIT license](LICENSE).
+The source in this repository is the whole application, under the [MIT license](LICENSE). To report a security problem, use the [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new). Details are in [SECURITY.md](SECURITY.md).
 
 FFmpeg is a separate program, LGPL-2.1-or-later. This app starts `ffmpeg.exe`. It does not link FFmpeg. [THIRD_PARTY.md](THIRD_PARTY.md) records the build, the SHA-256, the license, and the source. The first launch downloads that build and refuses it when the hash does not match.
 
@@ -75,14 +87,23 @@ Chat is ignored. `You have died N times.` is the login counter, not a death. A c
 
 ## Build
 
+Install the .NET 8 SDK. From this repository:
+
 ```
 dotnet test tests/RipClipShip.Tests/RipClipShip.Tests.csproj -c Release
 dotnet build src/RipClipShip.csproj -c Release
 ```
 
-The executable is `src/bin/Release/net8.0-windows/RipClipShip.exe`.
+The executable is `src/bin/Release/net8.0-windows/RipClipShip.exe`. That build uses the .NET 8 runtime already installed on the machine.
 
-`tools/fetch-ffmpeg.ps1` downloads the pinned FFmpeg build and checks the hash. A normal first launch does that itself.
+The release zip is self-contained. [`.github/workflows/release.yml`](.github/workflows/release.yml) is the script that produces it. The same steps locally:
+
+```
+./tools/fetch-ffmpeg.ps1
+dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained true -o publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false
+```
+
+`tools/fetch-ffmpeg.ps1` downloads the pinned FFmpeg build and refuses it when the hash does not match. The publish folder is `RipClipShip.exe` plus an `ffmpeg` folder. A normal first launch downloads FFmpeg itself when that folder is missing. A local publish matches this source and these flags. The zip on GitHub also includes the build machine's timestamps, so its file hash will differ.
 
 ## License
 
