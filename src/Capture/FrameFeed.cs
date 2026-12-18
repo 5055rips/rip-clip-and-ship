@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 
 namespace RipClipShip.Capture;
 
@@ -59,51 +60,87 @@ public sealed class FrameFeed : IDisposable
             return;
         }
 
-        var ticksPerFrame = Math.Max(1, Stopwatch.Frequency / _fps);
-        var next = Stopwatch.GetTimestamp();
-        var write = 0;
-        var read = 0;
-        var count = 0;
-        var seen = false;
-        var delay = _slots.Length - 2;
-        while (!_cancel.IsCancellationRequested)
+        // The default Windows timer wakes in ~15ms steps. At 60 and 120 fps that
+        // makes frames late, and the recording then plays fast. 1ms resolution
+        // keeps 30, 60, and 120 on the clock.
+        timeBeginPeriod(1);
+        try
         {
-            if (_capture.CopyInto(_frame))
-                seen = true;
-            else if (!seen)
-                Buffer.BlockCopy(_black, 0, _frame, 0, _frame.Length);
-            Buffer.BlockCopy(_frame, 0, _slots[write], 0, _frame.Length);
-            write = (write + 1) % _slots.Length;
-            if (count < _slots.Length)
-                count++;
-            var ready = count > delay;
-            var picture = ready ? _slots[read] : _black;
-            if (ready)
+            var ticksPerFrame = Math.Max(1, Stopwatch.Frequency / _fps);
+            var next = Stopwatch.GetTimestamp();
+            var write = 0;
+            var read = 0;
+            var count = 0;
+            var seen = false;
+            var delay = _slots.Length - 2;
+            while (!_cancel.IsCancellationRequested)
             {
-                read = (read + 1) % _slots.Length;
-                count--;
-            }
-
-            // The first frames only fill the same short cushion the audio uses.
-            // Writing them now would start the picture late and leave the sound ahead.
-            if (ready || !seen)
-            {
-                try
+                if (_capture.CopyInto(_frame))
+                    seen = true;
+                else if (!seen)
+                    Buffer.BlockCopy(_black, 0, _frame, 0, _frame.Length);
+                Buffer.BlockCopy(_frame, 0, _slots[write], 0, _frame.Length);
+                write = (write + 1) % _slots.Length;
+                if (count < _slots.Length)
+                    count++;
+                var ready = count > delay;
+                var picture = ready ? _slots[read] : _black;
+                if (ready)
                 {
-                    _pipe.Write(picture, 0, picture.Length);
+                    read = (read + 1) % _slots.Length;
+                    count--;
                 }
-                catch
-                {
-                    return;
-                }
-            }
 
-            next += ticksPerFrame;
-            var waitTicks = next - Stopwatch.GetTimestamp();
-            if (waitTicks > 0)
-                Thread.Sleep((int)Math.Min(1000, waitTicks * 1000 / Stopwatch.Frequency));
-            else if (waitTicks < -ticksPerFrame * 4)
-                next = Stopwatch.GetTimestamp();
+                // The first frames only fill the same short cushion the audio uses.
+                // Writing them now would start the picture late and leave the sound ahead.
+                if (ready || !seen)
+                {
+                    try
+                    {
+                        _pipe.Write(picture, 0, picture.Length);
+                    }
+                    catch
+                    {
+                        return;
+                    }
+                }
+
+                next += ticksPerFrame;
+                // Stay on the frame grid. Waiting out a whole extra slot here
+                // showed one picture twice and skipped the next, which looked choppy.
+                // If the encoder was stuck for several frames, rejoin the clock
+                // instead of bursting a backlog. Same at 30, 60, and 120.
+                var now = Stopwatch.GetTimestamp();
+                if (now - next > ticksPerFrame * 3)
+                    next = now;
+                if (next > now)
+                    WaitUntil(next);
+            }
+        }
+        finally
+        {
+            timeEndPeriod(1);
         }
     }
+
+    private static void WaitUntil(long deadline)
+    {
+        while (true)
+        {
+            var left = deadline - Stopwatch.GetTimestamp();
+            if (left <= 0)
+                return;
+            var milliseconds = left * 1000 / Stopwatch.Frequency;
+            if (milliseconds > 2)
+                Thread.Sleep((int)Math.Min(1000, milliseconds - 1));
+            else
+                Thread.SpinWait(80);
+        }
+    }
+
+    [DllImport("winmm.dll")]
+    private static extern uint timeBeginPeriod(uint period);
+
+    [DllImport("winmm.dll")]
+    private static extern uint timeEndPeriod(uint period);
 }

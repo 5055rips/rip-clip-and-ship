@@ -61,6 +61,9 @@ public class BitrateTests
         Assert.Contains("rawvideo", args);
         Assert.Contains("nv12", args);
         Assert.Contains("cfr", args);
+        Assert.Contains("0:v:0", args);
+        Assert.DoesNotContain("-use_wallclock_as_timestamps", args);
+        Assert.DoesNotContain(args, arg => arg.Contains("fps=60", StringComparison.Ordinal));
         Assert.Contains("12000k", args);
         Assert.Contains("ll", args);
         Assert.Contains("h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0", args);
@@ -72,7 +75,9 @@ public class BitrateTests
         settings.Codec = "AV1";
         var av1 = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1920, 1080, @"\\.\pipe\frame", null, @"\\.\pipe\game", null);
         Assert.Contains(av1, arg => arg.Contains("av1_nvenc", StringComparison.Ordinal));
-        Assert.Contains("frag_keyframe+empty_moov+default_base_moof", av1);
+        Assert.Contains("frag_every_frame+empty_moov+default_base_moof", av1);
+        Assert.Contains("-flush_packets", av1);
+        Assert.Contains("-delay", av1);
         Assert.Contains("7000k", av1);
         Assert.Contains("hq", av1);
         Assert.Contains("-spatial-aq", av1);
@@ -260,6 +265,95 @@ public class Mp4RingTests
         Assert.Equal("ftyp", Name(snap, 0));
         Assert.Equal(3, Count(snap, "moof"));
         Assert.InRange(ring.DurationSeconds, 2, 3);
+    }
+
+    [Fact]
+    public void KeepsTheLatestSecondsWhenEveryFrameIsAFragment()
+    {
+        var ring = new Mp4Ring(2, 50_000_000);
+        ring.Append(Movie(1000, 1));
+        for (var second = 0; second <= 3; second++)
+            ring.Append(Frame(1, second * 1000));
+
+        Assert.Equal(3, Count(ring.Snapshot(), "moof"));
+        Assert.InRange(ring.DurationSeconds, 1.9, 2.05);
+    }
+
+    [Fact]
+    public void SnapshotLeavesOutAFrameThatHasNotFinished()
+    {
+        var ring = new Mp4Ring(5, 50_000_000);
+        ring.Append(Box("ftyp", 8));
+        ring.Append(Box("moov", 16));
+        ring.Append(Box("moof", 8));
+        ring.Append(Box("mdat", 16));
+        ring.Append(Box("moof", 8));
+        Assert.Equal(1, Count(ring.Snapshot(), "moof"));
+    }
+
+    private static byte[] Movie(int timescale, int trackId) =>
+        Wrap("moov",
+            Wrap("trak",
+                Payload("tkhd", 24, 12, trackId),
+                Wrap("mdia",
+                    Payload("mdhd", 20, 12, timescale),
+                    Payload("hdlr", 12, 8, "vide"))));
+
+    private static byte[] Frame(int trackId, int time)
+    {
+        var moof = Wrap("moof",
+            Wrap("traf",
+                Payload("tfhd", 8, 4, trackId),
+                Payload("tfdt", 8, 4, time)));
+        var mdat = Box("mdat", 16);
+        var both = new byte[moof.Length + mdat.Length];
+        Buffer.BlockCopy(moof, 0, both, 0, moof.Length);
+        Buffer.BlockCopy(mdat, 0, both, moof.Length, mdat.Length);
+        return both;
+    }
+
+    private static byte[] Wrap(string type, params byte[][] children)
+    {
+        var size = 8;
+        foreach (var child in children)
+            size += child.Length;
+        var box = new byte[size];
+        Be(box, 0, size);
+        System.Text.Encoding.ASCII.GetBytes(type).CopyTo(box, 4);
+        var at = 8;
+        foreach (var child in children)
+        {
+            Buffer.BlockCopy(child, 0, box, at, child.Length);
+            at += child.Length;
+        }
+
+        return box;
+    }
+
+    private static byte[] Payload(string type, int body, int valueAt, int value)
+    {
+        var box = new byte[8 + body];
+        Be(box, 0, box.Length);
+        System.Text.Encoding.ASCII.GetBytes(type).CopyTo(box, 4);
+        Be(box, 8 + valueAt, value);
+        return box;
+    }
+
+    private static byte[] Payload(string type, int body, int valueAt, string value)
+    {
+        var box = new byte[8 + body];
+        Be(box, 0, box.Length);
+        System.Text.Encoding.ASCII.GetBytes(type).CopyTo(box, 4);
+        System.Text.Encoding.ASCII.GetBytes(value).CopyTo(box, 8 + valueAt);
+        return box;
+    }
+
+    private static void Be(byte[] data, int offset, int value)
+    {
+        data[offset] = (byte)(value >> 24);
+        data[offset + 1] = (byte)(value >> 16);
+        data[offset + 2] = (byte)(value >> 8);
+        data[offset + 3] = (byte)value;
     }
 
     private static byte[] Box(string type, int size)

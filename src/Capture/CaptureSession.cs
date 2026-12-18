@@ -57,7 +57,7 @@ public sealed class CaptureSession : IDisposable
             WindowCapture window;
             try
             {
-                window = WindowCapture.Start(source.Window, settings.MaxHeight);
+                window = WindowCapture.Start(source.Window, settings.MaxHeight, settings.FrameRate);
             }
             catch (Exception ex)
             {

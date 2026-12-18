@@ -29,7 +29,7 @@ public static class CaptureArguments
             "-color_trc", "bt709",
             "-probesize", "32",
             "-analyzeduration", "0",
-            "-thread_queue_size", "8",
+            "-thread_queue_size", "1",
             "-i", framePipe,
         };
         var chains = new List<string>();
@@ -92,15 +92,20 @@ public static class CaptureArguments
         args.Add(fps.ToString());
         args.Add("-bf");
         args.Add("0");
+        args.Add("-r");
+        args.Add(fps.ToString(System.Globalization.CultureInfo.InvariantCulture));
         args.Add("-fps_mode");
         args.Add("cfr");
         if (settings.Codec == "AV1")
         {
-            // MPEG-TS from this FFmpeg build does not carry AV1. A fragment is one keyframe.
+            // MPEG-TS from this FFmpeg build does not carry AV1.
+            // A keyframe fragment stays inside ffmpeg until the next keyframe, so the
+            // clip ends up to a second before the button. One fragment per frame
+            // writes the picture as soon as it is encoded. Same at 30, 60, and 120.
             args.Add("-f");
             args.Add("mp4");
             args.Add("-movflags");
-            args.Add("frag_keyframe+empty_moov+default_base_moof");
+            args.Add("frag_every_frame+empty_moov+default_base_moof");
         }
         else
         {
@@ -112,6 +117,8 @@ public static class CaptureArguments
             args.Add("0");
         }
 
+        args.Add("-flush_packets");
+        args.Add("1");
         args.Add("pipe:1");
         return args;
     }
@@ -365,6 +372,10 @@ public static class CaptureArguments
 
                 if (!discord)
                 {
+                    // hq holds frames for lookahead. The clip has to include the frame
+                    // that was on screen when the button was pressed.
+                    yield return "-delay";
+                    yield return "0";
                     yield return "-forced-idr";
                     yield return "1";
                 }

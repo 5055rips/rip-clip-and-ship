@@ -21,6 +21,7 @@ public sealed class WindowCapture : IDisposable
     private readonly object _draw = new();
     private readonly int _outputWidth;
     private readonly int _outputHeight;
+    private readonly int _fps;
     private readonly byte[] _latest;
     private readonly byte[] _scratch;
     private readonly Dictionary<IntPtr, ID3D11VideoProcessorInputView> _views = new();
@@ -68,22 +69,23 @@ public sealed class WindowCapture : IDisposable
     public int FrameBytes => _outputWidth * _outputHeight * 3 / 2;
     public bool NeedsRestart => Volatile.Read(ref _needsRestart) != 0;
 
-    private WindowCapture(int outputWidth, int outputHeight)
+    private WindowCapture(int outputWidth, int outputHeight, int fps)
     {
         _outputWidth = outputWidth;
         _outputHeight = outputHeight;
+        _fps = Math.Clamp(fps, 1, 240);
         _latest = new byte[FrameBytes];
         _scratch = new byte[FrameBytes];
         FillStudioBlack(_latest, outputWidth, outputHeight);
     }
 
-    public static WindowCapture Start(IntPtr hwnd, int maxHeight)
+    public static WindowCapture Start(IntPtr hwnd, int maxHeight, int fps = 60)
     {
         if (hwnd == IntPtr.Zero)
             throw new InvalidOperationException("The game window is not open.");
         try
         {
-            return StartWindow(hwnd, maxHeight);
+            return StartWindow(hwnd, maxHeight, fps);
         }
         catch (Exception windowError)
         {
@@ -91,7 +93,7 @@ public sealed class WindowCapture : IDisposable
                 throw;
             try
             {
-                return StartDisplay(monitor, maxHeight, hwnd);
+                return StartDisplay(monitor, maxHeight, hwnd, fps);
             }
             catch
             {
@@ -100,7 +102,7 @@ public sealed class WindowCapture : IDisposable
         }
     }
 
-    public static WindowCapture StartDisplay(IntPtr monitor, int maxHeight, IntPtr hwnd = default)
+    public static WindowCapture StartDisplay(IntPtr monitor, int maxHeight, IntPtr hwnd = default, int fps = 60)
     {
         if (monitor == IntPtr.Zero)
             throw new InvalidOperationException("The game's monitor is not available.");
@@ -113,7 +115,7 @@ public sealed class WindowCapture : IDisposable
             var height = (bounds.Bottom - bounds.Top) & ~1;
             if (!FrameSize.TryFit(width, height, maxHeight, out var outWidth, out var outHeight))
                 throw new InvalidOperationException("Could not size the capture.");
-            var capture = new WindowCapture(outWidth, outHeight);
+            var capture = new WindowCapture(outWidth, outHeight, fps);
             var owned = output;
             output = null!;
             try
@@ -134,7 +136,7 @@ public sealed class WindowCapture : IDisposable
         }
     }
 
-    private static WindowCapture StartWindow(IntPtr hwnd, int maxHeight)
+    private static WindowCapture StartWindow(IntPtr hwnd, int maxHeight, int fps)
     {
         var item = CreateItem(hwnd);
         var size = item.Size;
@@ -143,7 +145,7 @@ public sealed class WindowCapture : IDisposable
         if (!FrameSize.TryFit(size.Width, size.Height, maxHeight, out var width, out var height))
             throw new InvalidOperationException("Could not size the capture.");
 
-        var capture = new WindowCapture(width, height);
+        var capture = new WindowCapture(width, height, fps);
         try
         {
             capture.Open(item, size.Width, size.Height, hwnd);
@@ -426,10 +428,10 @@ public sealed class WindowCapture : IDisposable
         var content = new VideoProcessorContentDescription
         {
             InputFrameFormat = VideoFrameFormat.Progressive,
-            InputFrameRate = new Rational(60, 1),
+            InputFrameRate = new Rational((uint)_fps, 1),
             InputWidth = (uint)inputWidth,
             InputHeight = (uint)inputHeight,
-            OutputFrameRate = new Rational(60, 1),
+            OutputFrameRate = new Rational((uint)_fps, 1),
             OutputWidth = (uint)_outputWidth,
             OutputHeight = (uint)_outputHeight,
             Usage = VideoUsage.PlaybackNormal,
