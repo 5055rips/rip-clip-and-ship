@@ -87,7 +87,7 @@
                 <TextBox x:Name="DiscordVolumeBox"/>
                 <TextBlock Style="{StaticResource MutedText}" Text="Discord is everyone in the call as one mix. People cannot be split apart. Discord has to be open when recording starts, or this track is silent."/>
 
-                <CheckBox x:Name="DeathBox" Content="Save a clip when Path of Exile says you were slain"/>
+                <CheckBox x:Name="DeathBox" Content="Save a clip when Path of Exile says you died"/>
                 <TextBlock Style="{StaticResource MutedText}" Text="Uses the game's own log. It does not read game memory. The log path and character filter are under Advanced."/>
 
                 <Expander>
@@ -124,7 +124,7 @@
                             <TextBox x:Name="LogBox" Margin="0" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto"/>
                             <Button Grid.Column="1" Content="Add" Height="36" MinWidth="72" Margin="8,0,0,0" VerticalAlignment="Top" Click="OnAddLog"/>
                         </Grid>
-                        <TextBlock Style="{StaticResource MutedText}" Text="Full path to Client.txt, including the drive. Steam may keep the game on another disk, and that path is filled in when the install is found. The app reads new lines only. A death ends with &quot;has been slain.&quot; Chat is ignored, and &quot;You have died N times&quot; is the login counter, not a death."/>
+                        <TextBlock Style="{StaticResource MutedText}" Text="Full path to Client.txt, including the drive. Steam may keep the game on another disk, and that path is filled in when the install is found. The app reads new lines only. A death ends with &quot;has been slain.&quot; or &quot;has committed suicide.&quot; Chat is ignored, and &quot;You have died N times&quot; is the login counter, not a death."/>
                     </StackPanel>
                 </Expander>
             </StackPanel>

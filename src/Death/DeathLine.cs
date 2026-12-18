@@ -4,10 +4,11 @@ namespace RipClipShip.Death;
 
 public static partial class DeathLine
 {
-    // Path of Exile writes ": Name has been slain." at the death.
+    // Path of Exile writes ": Name has been slain." when something else gets the kill.
+    // A self-kill is ": Name has committed suicide." A mana flask that removes life is one of those.
     // "You have died N times." is the login counter and must not match.
     // Chat is a different shape (`#name:` or `$name:`) and must not match.
-    [GeneratedRegex(@"\[INFO Client \d+\] : (?<name>.+) has been slain\.$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\[INFO Client \d+\] : (?<name>.+) has (?:been slain|committed suicide)\.$", RegexOptions.CultureInvariant)]
     private static partial Regex Slain();
 
     public static bool TryParse(string line, out string name)

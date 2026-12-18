@@ -106,10 +106,11 @@ public class WindowGrabTests
 
 public class DeathLineTests
 {
-    [Fact]
-    public void ParsesTheClientDeathLine()
+    [Theory]
+    [InlineData("2026/12/16 19:51:17 498095578 3ef23181 [INFO Client 101948] : DrGoon__Dingle has been slain.")]
+    [InlineData("2026/12/16 19:51:17 498095578 3ef23181 [INFO Client 101948] : DrGoon__Dingle has committed suicide.")]
+    public void ParsesTheClientDeathLine(string line)
     {
-        const string line = "2026/12/16 19:51:17 498095578 3ef23181 [INFO Client 101948] : DrGoon__Dingle has been slain.";
         Assert.True(DeathLine.TryParse(line, out var name));
         Assert.Equal("DrGoon__Dingle", name);
         Assert.True(DeathLine.Matches(line, "dingle", out _));

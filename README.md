@@ -77,13 +77,14 @@ The editor and settings windows are excluded from capture.
 
 ## Death clip
 
-The app watches the `Client.txt` paths you listed and reads only lines appended after launch. A death looks like this:
+The app watches the `Client.txt` paths you listed and reads only lines appended after launch. A death looks like one of these:
 
 ```
 [INFO Client 101948] : Name has been slain.
+[INFO Client 101948] : Name has committed suicide.
 ```
 
-Chat is ignored. `You have died N times.` is the login counter, not a death. A character filter limits the match to one name. Leave it blank to match every death in the log.
+The second line is a self-kill, such as a mana flask that removes life. Chat is ignored. `You have died N times.` is the login counter, not a death. A character filter limits the match to one name. Leave it blank to match every death in the log.
 
 ## Build
 

@@ -37,7 +37,7 @@
                     <StackPanel x:Name="GameList"/>
                     <TextBlock Text="Other process names" Margin="0,8,0,0"/>
                     <TextBox x:Name="ExtraProcessBox" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto"/>
-                    <CheckBox x:Name="DeathBox" Content="Save a clip when the log says a character has been slain"/>
+                    <CheckBox x:Name="DeathBox" Content="Save a clip when the log says a character died"/>
                     <TextBlock Text="Character name contains"/>
                     <TextBox x:Name="CharacterBox"/>
                     <TextBlock Text="Seconds to keep after that line"/>
