@@ -109,7 +109,6 @@ FFmpeg is included as a separate program under the LGPL-2.1-or-later license. Se
 - C# and WPF on .NET 8
 - FFmpeg
 - Hardware encoding on NVIDIA, AMD, or Intel graphics
-- Game audio, with optional microphone and Discord tracks
 
 ## What this does not do
 
