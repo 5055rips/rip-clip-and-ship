@@ -9,7 +9,10 @@ static class InstallFolder
 
     public static void RemoveRuntimeDump()
     {
-        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "RipClipShip.dll")))
+#pragma warning disable IL3000
+        var bundled = string.IsNullOrEmpty(typeof(InstallFolder).Assembly.Location);
+#pragma warning restore IL3000
+        if (!bundled)
             return;
 
         var root = AppContext.BaseDirectory;
