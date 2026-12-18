@@ -103,7 +103,7 @@
                     <TextBox x:Name="BufferBox" TextChanged="OnEstimate"/>
                     <TextBlock Text="Discord size, MB"/>
                     <TextBox x:Name="DiscordBox"/>
-                    <TextBlock Style="{StaticResource MutedText}" Text="20 is the free Discord limit, 50 is Nitro Basic, 100 is a level 3 boosted server. The editor can change this per clip."/>
+                    <TextBlock Style="{StaticResource MutedText}" Text="The largest file Discord will take. A shorter clip stays smaller. 20 is free, 50 is Nitro Basic, 100 is a level 3 boosted server."/>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

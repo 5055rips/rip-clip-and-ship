@@ -7,6 +7,10 @@ public static class Bitrate
     public const long DiscordAudioBits = 128_000;
     public const long RecordAudioBits = 160_000;
 
+    // The Discord number is the largest file that can be pasted. A shorter clip keeps the recording's size.
+    public static long ShareBudget(long capBytes, long selectionBytes) =>
+        selectionBytes > 0 && selectionBytes < capBytes ? selectionBytes : capBytes;
+
     public static long VideoBitsPerSecond(long targetBytes, double durationSeconds, long audioBitsPerSecond = DiscordAudioBits)
     {
         if (durationSeconds < 0.25)

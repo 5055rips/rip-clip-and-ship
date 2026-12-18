@@ -28,9 +28,9 @@ public static class ClipExport
         return dest;
     }
 
-    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264")
+    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0)
     {
-        var bits = Bitrate.VideoBitsPerSecond(targetBytes, durationSeconds);
+        var bits = Bitrate.VideoBitsPerSecond(Bitrate.ShareBudget(targetBytes, selectionBytes), durationSeconds);
         for (var attempt = 0; attempt < 4; attempt++)
         {
             FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, dest, encoder, bits, audioTracks, startSeconds, endSeconds, codec));

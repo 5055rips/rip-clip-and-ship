@@ -15,6 +15,9 @@ public class BitrateTests
     {
         var video = Bitrate.VideoBitsPerSecond(20L * 1024 * 1024, 30);
         Assert.Equal(5_017_012, video);
+        Assert.Equal(23L * 1024 * 1024, Bitrate.ShareBudget(50L * 1024 * 1024, 23L * 1024 * 1024));
+        Assert.Equal(50L * 1024 * 1024, Bitrate.ShareBudget(50L * 1024 * 1024, 320L * 1024 * 1024));
+        Assert.Equal(50L * 1024 * 1024, Bitrate.ShareBudget(50L * 1024 * 1024, 0));
     }
 
     [Fact]

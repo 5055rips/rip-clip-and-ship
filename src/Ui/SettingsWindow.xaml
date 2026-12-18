@@ -67,7 +67,7 @@
 
                 <TextBlock Text="Discord file size, MB" Margin="0,4,0,4"/>
                 <TextBox x:Name="DiscordBox"/>
-                <TextBlock Style="{StaticResource MutedText}" Text="The copy you paste into Discord. 20 works for a free account, 50 for Nitro Basic, 100 for a level 3 boosted server. The editor can change this per clip."/>
+                <TextBlock Style="{StaticResource MutedText}" Text="The largest file Discord will take. A shorter clip stays smaller. 20 is free, 50 is Nitro Basic, 100 is a level 3 boosted server."/>
 
                 <TextBlock Text="Hotkey" Margin="0,0,0,4"/>
                 <Grid>

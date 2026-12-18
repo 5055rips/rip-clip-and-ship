@@ -846,13 +846,36 @@ if (_playing && !_rewinding)
             return;
         }
 
-        var bits = Bitrate.VideoBitsPerSecond(mb * 1024L * 1024, length);
-        var mbps = bits / 1_000_000d;
-        var line = $"{mb} MB across {Clock(length)} is about {mbps:0.0} Mbps.";
-        line += mbps < 4
-            ? " That will look soft. Shorten the selection or pick a larger size."
-            : " A shorter selection looks cleaner at the same size.";
+        var cap = mb * 1024L * 1024;
+        var piece = SelectionBytes(length);
+        if (piece > 0 && piece < cap)
+        {
+            FitText.Text = $"This {Clock(length)} stays about {Bitrate.FormatMegabytes(piece)}. {mb} MB is only the upper limit.";
+            return;
+        }
+
+        var bits = Bitrate.VideoBitsPerSecond(cap, length);
+        var line = piece > 0
+            ? $"This {Clock(length)} is about {Bitrate.FormatMegabytes(piece)}, so the copy stays within {mb} MB."
+            : $"{mb} MB is the most the copy can be.";
+        if (bits / 1_000_000d < 4)
+            line += " That will look soft. Shorten the selection or raise the limit.";
         FitText.Text = line;
+    }
+
+    private long SelectionBytes(double length)
+    {
+        if (string.IsNullOrEmpty(_master) || _duration <= 0.05 || length <= 0)
+            return 0;
+        try
+        {
+            var file = new FileInfo(_master).Length;
+            return (long)(file * (length / _duration));
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
     }
 
     private void DrawTimeline()
@@ -935,8 +958,9 @@ if (_playing && !_rewinding)
         {
             var tracks = _audio.Where(box => box.IsChecked == true).Select(box => (int)box.Tag).ToList();
             var codec = SettingsStore.Load().Codec;
+            var piece = SelectionBytes(length);
             await Task.Run(() =>
-                ClipExport.Fit(_ffmpeg, _encoder, _master, discord, mb * 1024L * 1024, length, tracks.Count == 0 ? null : tracks, start, end, codec));
+                ClipExport.Fit(_ffmpeg, _encoder, _master, discord, mb * 1024L * 1024, length, tracks.Count == 0 ? null : tracks, start, end, codec, piece));
             var size = new FileInfo(discord).Length;
             await Dispatcher.InvokeAsync(() =>
             {
