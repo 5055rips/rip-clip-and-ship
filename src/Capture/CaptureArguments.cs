@@ -7,26 +7,34 @@ public static class CaptureArguments
         EncoderKind encoder,
         int width,
         int height,
+        string framePipe,
         string? microphone,
         string? gamePipe = null,
-        string? discordPipe = null,
-        bool gpuScale = true,
-        int monitorIndex = -1,
-        GrabRect? crop = null)
+        string? discordPipe = null)
     {
         var fps = settings.FrameRate;
         var kbps = settings.EffectiveMbps * 1000;
-        var monitor = monitorIndex >= 0 ? monitorIndex : settings.MonitorIndex;
-        var graph = Grab(monitor, fps, crop) + "," + VideoScale(encoder, width, height, gpuScale) + "[v]";
         var args = new List<string>
         {
             "-hide_banner",
             "-loglevel", "warning",
             "-nostdin",
+            "-f", "rawvideo",
+            "-pix_fmt", "nv12",
+            "-video_size", width + "x" + height,
+            "-framerate", fps.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "-color_range", "tv",
+            "-colorspace", "bt709",
+            "-color_primaries", "bt709",
+            "-color_trc", "bt709",
+            "-probesize", "32",
+            "-analyzeduration", "0",
+            "-thread_queue_size", "8",
+            "-i", framePipe,
         };
         var chains = new List<string>();
         var titles = new List<string>();
-        var input = 0;
+        var input = 1;
 
         if (!string.IsNullOrEmpty(gamePipe))
             AddPcm(args, gamePipe);
@@ -34,6 +42,8 @@ public static class CaptureArguments
         {
             args.Add("-f");
             args.Add("lavfi");
+            args.Add("-analyzeduration");
+            args.Add("0");
             args.Add("-i");
             args.Add("anullsrc=channel_layout=stereo:sample_rate=48000");
         }
@@ -52,9 +62,9 @@ public static class CaptureArguments
         }
 
         args.Add("-filter_complex");
-        args.Add(graph + ";" + string.Join(';', chains));
+        args.Add(string.Join(';', chains));
         args.Add("-map");
-        args.Add("[v]");
+        args.Add("0:v:0");
         for (var i = 0; i < titles.Count; i++)
         {
             args.Add("-map");
@@ -62,6 +72,7 @@ public static class CaptureArguments
         }
 
         args.AddRange(VideoEncoder(encoder, kbps, discord: false));
+        args.AddRange(ColorMetadata());
         args.Add("-c:a");
         args.Add("aac");
         args.Add("-b:a");
@@ -165,6 +176,7 @@ public static class CaptureArguments
         }
 
         args.AddRange(VideoEncoder(encoder, Math.Max(150, videoBitsPerSecond / 1000), discord: true));
+        args.AddRange(ColorMetadata());
         args.Add("-pix_fmt");
         args.Add("yuv420p");
         args.Add("-c:a");
@@ -187,6 +199,11 @@ public static class CaptureArguments
         args.Add("48000");
         args.Add("-ac");
         args.Add("2");
+        // Raw audio is fully described. The default probe reads for seconds before the screen grab starts, so the hotkey finds an empty buffer.
+        args.Add("-probesize");
+        args.Add("32");
+        args.Add("-analyzeduration");
+        args.Add("0");
         args.Add("-thread_queue_size");
         args.Add("1024");
         args.Add("-i");
@@ -202,90 +219,19 @@ public static class CaptureArguments
         input++;
     }
 
-    private static readonly object ScaleGate = new();
-    private static string? _scaleKey;
-    private static bool _gpuScale;
-
-    public static bool GpuScaleWorks(string ffmpeg, EncoderKind encoder, int monitor, int width, int height)
+    private static IEnumerable<string> ColorMetadata()
     {
-        var key = encoder + "|" + monitor + "|" + width + "x" + height;
-        lock (ScaleGate)
-        {
-            if (_scaleKey == key)
-                return _gpuScale;
-        }
-
-        var works = Probe(ffmpeg, encoder, monitor, width, height);
-        lock (ScaleGate)
-        {
-            _scaleKey = key;
-            _gpuScale = works;
-        }
-
-        return works;
-    }
-
-    public static string Grab(int monitor, int fps, GrabRect? crop)
-    {
-        var text = $"ddagrab=output_idx={monitor}:framerate={fps}:draw_mouse=0";
-        if (crop is { } area)
-            text += $":offset_x={area.OffsetX}:offset_y={area.OffsetY}:video_size={area.Width}x{area.Height}";
-        return text;
-    }
-
-    public static string VideoScale(EncoderKind encoder, int width, int height, bool gpu)
-    {
-        if (!gpu)
-            return $"hwdownload,format=bgra,scale={width}:{height}:flags=fast_bilinear,format=nv12";
-        return encoder switch
-        {
-            EncoderKind.Nvenc => $"hwmap=derive_device=cuda,scale_cuda={width}:{height}:format=nv12",
-            EncoderKind.Qsv => $"hwmap=derive_device=qsv,scale_qsv={width}:{height}:format=nv12",
-            _ => $"hwmap=derive_device=d3d11va,scale_d3d11={width}:{height}:format=nv12",
-        };
-    }
-
-    private static bool Probe(string ffmpeg, EncoderKind encoder, int monitor, int width, int height)
-    {
-        var graph = $"ddagrab=output_idx={monitor}:framerate=30:draw_mouse=0,{VideoScale(encoder, width, height, gpu: true)}[v]";
-        var args = new List<string>
-        {
-            "-hide_banner",
-            "-loglevel", "error",
-            "-nostdin",
-            "-filter_complex", graph,
-            "-map", "[v]",
-        };
-        args.AddRange(VideoEncoder(encoder, 4000, discord: false));
-        args.Add("-t");
-        args.Add("0.4");
-        args.Add("-f");
-        args.Add("null");
-        args.Add("-");
-        try
-        {
-            using var process = FfmpegRun.Start(ffmpeg, args, redirectStdout: false);
-            _ = Task.Run(() => process.StandardError.ReadToEnd());
-            if (!process.WaitForExit(5000))
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch
-                {
-                    // The probe already failed if it would not exit.
-                }
-
-                return false;
-            }
-
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
+        // setparams on a filter does not reach the H.264 headers. The player reads these.
+        yield return "-bsf:v";
+        yield return "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0";
+        yield return "-colorspace";
+        yield return "bt709";
+        yield return "-color_primaries";
+        yield return "bt709";
+        yield return "-color_trc";
+        yield return "bt709";
+        yield return "-color_range";
+        yield return "tv";
     }
 
     private static IEnumerable<string> VideoEncoder(EncoderKind encoder, long kbps, bool discord)

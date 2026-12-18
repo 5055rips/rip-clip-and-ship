@@ -28,19 +28,19 @@ public class BitrateTests
     {
         var settings = new AppSettings { GameVolume = 100, MicrophoneVolume = 80, RecordDiscord = true };
         SettingsStore.Normalize(settings);
-        var args = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1920, 1080, @"\\.\pipe\mic", @"\\.\pipe\game", @"\\.\pipe\discord", gpuScale: true);
+        var args = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1920, 1080, @"\\.\pipe\frame", @"\\.\pipe\mic", @"\\.\pipe\game", @"\\.\pipe\discord");
         Assert.Contains("title=Game", args);
         Assert.Contains("title=Microphone", args);
         Assert.Contains("title=Discord", args);
         Assert.Contains(@"\\.\pipe\discord", args);
-        Assert.Contains(args, arg => arg.Contains("scale_cuda", StringComparison.Ordinal));
+        Assert.Contains("rawvideo", args);
+        Assert.Contains("nv12", args);
+        Assert.Contains("h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0", args);
+        Assert.DoesNotContain(args, arg => arg.Contains("ddagrab", StringComparison.Ordinal));
         Assert.DoesNotContain("wasapi", args);
-        var cpu = CaptureArguments.Record(settings, EncoderKind.Amf, 1920, 1080, null, @"\\.\pipe\game", null, gpuScale: false);
-        Assert.Contains(cpu, arg => arg.Contains("hwdownload", StringComparison.Ordinal));
+        var cpu = CaptureArguments.Record(settings, EncoderKind.Amf, 1920, 1080, @"\\.\pipe\frame", null, @"\\.\pipe\game", null);
         Assert.Contains(cpu, arg => arg.Contains("h264_amf", StringComparison.Ordinal));
-        Assert.DoesNotContain(args, arg => arg.Contains("offset_x", StringComparison.Ordinal));
-        var windowed = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1280, 720, null, @"\\.\pipe\game", null, gpuScale: false, monitorIndex: 1, crop: new GrabRect(120, 40, 1600, 900));
-        Assert.Contains(windowed, arg => arg.Contains("output_idx=1:framerate=", StringComparison.Ordinal) && arg.Contains("offset_x=120:offset_y=40:video_size=1600x900", StringComparison.Ordinal));
+        Assert.Contains(cpu, arg => arg.Contains("h264_metadata=colour_primaries=1", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public sealed class LoopbackFeed : IDisposable
     public static LoopbackFeed Start(uint processId, bool exclude, int volumePercent) =>
         new(processId, exclude, volumePercent, Kind.Process, null);
 
-    // Whole speaker mix. Used only when the game process is not in front.
+    // Whole speaker mix. Game recording does not use this. The game track is that process only.
     public static LoopbackFeed StartSpeakers(int volumePercent) =>
         new(0, false, volumePercent, Kind.RenderLoopback, null);
 
@@ -124,71 +124,137 @@ public sealed class LoopbackFeed : IDisposable
     {
         try
         {
-            if (!_pipe.WaitForConnectionAsync(_cancel.Token).Wait(TimeSpan.FromSeconds(8)))
-                return;
-            if (!TryCapture(out var client, out var capture, out var blockAlign))
+            try
             {
-                WriteSilence();
+                _pipe.WaitForConnectionAsync(_cancel.Token).Wait(_cancel.Token);
+            }
+            catch (OperationCanceledException)
+            {
                 return;
             }
-
-            client.Start();
-            var silence = new byte[48000 / 50 * blockAlign];
-            var clock = Stopwatch.StartNew();
-            long sentFrames = 0;
-            while (!_cancel.IsCancellationRequested)
+            // FFmpeg will not open the screen grab until this pipe delivers bytes.
+            var queue = new PcmQueue(48000 * 4 * 2);
+            var feed = Task.Run(() => Feed(queue));
+            IAudioClient? client = null;
+            try
             {
-                capture.GetNextPacketSize(out var frames);
-                if (frames == 0)
+                if (!TryCapture(out client, out var capture, out _))
                 {
-                    // An empty read means the next packet is not ready yet. Padding there chops the sound.
-                    var expected = clock.ElapsedTicks * 48000 / Stopwatch.Frequency;
-                    var behind = expected - sentFrames;
-                    if (behind >= 48000 / 50)
-                    {
-                        var padFrames = (int)Math.Min(behind, 48000 / 50);
-                        _pipe.Write(silence, 0, padFrames * blockAlign);
-                        sentFrames += padFrames;
-                    }
-                    else
-                    {
-                        Thread.Sleep(2);
-                    }
-
-                    continue;
+                    WaitUntilStopped();
+                    return;
                 }
 
-                capture.GetBuffer(out var data, out frames, out var flags, out _, out _);
-                var bytes = frames * blockAlign;
-                // The shutter is silenced here. Replacing the whole mix for that instant keeps it out of the clip.
-                if ((flags & 2) != 0 || data == IntPtr.Zero || (_hearsOurApp && OmittingOwnSound))
-                {
-                    var left = bytes;
-                    while (left > 0)
-                    {
-                        var n = Math.Min(left, silence.Length);
-                        _pipe.Write(silence, 0, n);
-                        left -= n;
-                    }
-                }
-                else
-                {
-                    var raw = new byte[bytes];
-                    Marshal.Copy(data, raw, 0, bytes);
-                    ApplyGain(raw);
-                    _pipe.Write(raw, 0, raw.Length);
-                }
-
-                capture.ReleaseBuffer(frames);
-                sentFrames += frames;
+                client.Start();
+                Drain(capture, queue);
             }
+            finally
+            {
+                try
+                {
+                    client?.Stop();
+                }
+                catch
+                {
+                    // The device can already be gone.
+                }
 
-            client.Stop();
+                try
+                {
+                    feed.Wait(TimeSpan.FromSeconds(2));
+                }
+                catch
+                {
+                    // The pipe write ends when FFmpeg closes it.
+                }
+            }
         }
         catch
         {
             // FFmpeg closed the pipe, or the capture device went away.
         }
+    }
+
+    private void Drain(IAudioCaptureClient capture, PcmQueue queue)
+    {
+        while (!_cancel.IsCancellationRequested)
+        {
+            capture.GetNextPacketSize(out var frames);
+            if (frames == 0)
+            {
+                Thread.Sleep(1);
+                continue;
+            }
+
+            while (frames > 0 && !_cancel.IsCancellationRequested)
+            {
+                capture.GetBuffer(out var data, out frames, out var flags, out _, out _);
+                var pcm = TakeSamples(data, frames, flags);
+                capture.ReleaseBuffer(frames);
+                if (pcm.Length > 0)
+                    queue.Add(pcm);
+                capture.GetNextPacketSize(out frames);
+            }
+        }
+    }
+
+    private void Feed(PcmQueue queue)
+    {
+        // Process loopback arrives in bursts when another program is also playing.
+        // A short read used to be padded with silence, which is the chop in the clip.
+        const int tickBytes = 48000 / 50 * 4;
+        var cushionBytes = 48000 * WindowCapture.JitterMilliseconds / 1000 * 4;
+        var block = new byte[tickBytes];
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            var next = 0L;
+            var primed = false;
+            while (!_cancel.IsCancellationRequested)
+            {
+                if (!primed && (queue.Count >= cushionBytes || clock.ElapsedMilliseconds >= WindowCapture.JitterMilliseconds))
+                    primed = true;
+                var got = 0;
+                if (primed)
+                {
+                    var wait = Stopwatch.StartNew();
+                    while (queue.Count < tickBytes && wait.ElapsedMilliseconds < 15 && !_cancel.IsCancellationRequested)
+                        Thread.Sleep(1);
+                    got = queue.Take(block, tickBytes);
+                }
+
+                if (got < tickBytes)
+                    Array.Clear(block, got, tickBytes - got);
+                _pipe.Write(block, 0, tickBytes);
+                next += 20;
+                var pause = (int)(next - clock.ElapsedMilliseconds);
+                if (pause > 0)
+                    Thread.Sleep(pause);
+                else if (pause < -200)
+                    next = clock.ElapsedMilliseconds;
+            }
+        }
+        catch
+        {
+            // FFmpeg closed the pipe.
+        }
+    }
+
+    private byte[] TakeSamples(IntPtr data, int frames, int flags)
+    {
+        if ((flags & 2) != 0 || data == IntPtr.Zero || (_hearsOurApp && OmittingOwnSound))
+            return new byte[frames * 4];
+
+        var bytes = frames * 4;
+        var packed = new byte[bytes];
+        Marshal.Copy(data, packed, 0, bytes);
+        ApplyGain(packed);
+        return packed;
+    }
+
+    private void WaitUntilStopped()
+    {
+        while (!_cancel.IsCancellationRequested)
+            Thread.Sleep(50);
     }
 
     private void WriteSilence()
@@ -243,6 +309,11 @@ public sealed class LoopbackFeed : IDisposable
 
     private bool TryOpenProcess(uint processId, bool exclude, out IAudioClient client, out IAudioCaptureClient capture)
     {
+        return OpenProcessClient(processId, exclude, loopback: true, out client, out capture);
+    }
+
+    private static bool OpenProcessClient(uint processId, bool exclude, bool loopback, out IAudioClient client, out IAudioCaptureClient capture)
+    {
         client = null!;
         capture = null!;
         var iid = typeof(IAudioClient).GUID;
@@ -264,12 +335,14 @@ public sealed class LoopbackFeed : IDisposable
             if (!handler.Done.Wait(TimeSpan.FromSeconds(3)) || handler.Result != 0 || handler.Client == null)
                 return false;
             client = handler.Client;
-            var format = MakePcm16();
             const uint convert = 0x80000000;
             const uint src = 0x08000000;
-            var hr = client.Initialize(0, convert | src, 0, 0, format, IntPtr.Zero);
-            if (hr < 0)
-                hr = client.Initialize(0, 0x00020000 | convert | src, 0, 0, format, IntPtr.Zero);
+            const uint loop = 0x00020000;
+            var flags = convert | src;
+            if (loopback)
+                flags |= loop;
+            var format = MakePcm16();
+            var hr = client.Initialize(0, flags, 0, 0, format, IntPtr.Zero);
             Marshal.FreeCoTaskMem(format);
             if (hr < 0)
                 return false;
@@ -457,6 +530,69 @@ public sealed class LoopbackFeed : IDisposable
         void GetCount(out int count);
         void GetAt(int index, out PropertyKey key);
         void GetValue(ref PropertyKey key, out PropVariant value);
+    }
+
+    private sealed class PcmQueue
+    {
+        private readonly byte[] _buffer;
+        private readonly object _gate = new();
+        private int _start;
+        private int _count;
+
+        public PcmQueue(int bytes) => _buffer = new byte[bytes];
+
+        public int Count
+        {
+            get
+            {
+                lock (_gate)
+                    return _count;
+            }
+        }
+
+        public void Add(byte[] data)
+        {
+            lock (_gate)
+            {
+                var length = data.Length;
+                if (length >= _buffer.Length)
+                {
+                    Buffer.BlockCopy(data, length - _buffer.Length, _buffer, 0, _buffer.Length);
+                    _start = 0;
+                    _count = _buffer.Length;
+                    return;
+                }
+
+                var overflow = _count + length - _buffer.Length;
+                if (overflow > 0)
+                {
+                    _start = (_start + overflow) % _buffer.Length;
+                    _count -= overflow;
+                }
+
+                var writeAt = (_start + _count) % _buffer.Length;
+                var first = Math.Min(length, _buffer.Length - writeAt);
+                Buffer.BlockCopy(data, 0, _buffer, writeAt, first);
+                if (first < length)
+                    Buffer.BlockCopy(data, first, _buffer, 0, length - first);
+                _count += length;
+            }
+        }
+
+        public int Take(byte[] dest, int length)
+        {
+            lock (_gate)
+            {
+                var n = Math.Min(length, _count);
+                var first = Math.Min(n, _buffer.Length - _start);
+                Buffer.BlockCopy(_buffer, _start, dest, 0, first);
+                if (first < n)
+                    Buffer.BlockCopy(_buffer, 0, dest, first, n - first);
+                _start = (_start + n) % _buffer.Length;
+                _count -= n;
+                return n;
+            }
+        }
     }
 
     [DllImport("ole32.dll")]

@@ -592,9 +592,12 @@ public sealed class AppHost : IDisposable
             if (bytes.Length < TsRing.PacketSize * 20)
             {
                 ClearDeathProcessing();
-                var why = _games?.IsGameRunning() == true
-                    ? "Nothing recorded yet. Click the game so it is in front, then press the hotkey."
-                    : "Nothing recorded yet. The game has to be running and in front.";
+                Log("save skipped bytes=" + bytes.Length + " running=" + _capture.IsRunning + " seconds=" + duration.ToString("0.00"));
+                var why = _capture.IsRunning
+                    ? "Still buffering. Press the hotkey again in a second."
+                    : _games?.IsGameRunning() == true
+                        ? "Nothing recorded yet. Click the game so it is in front, then press the hotkey."
+                        : "Nothing recorded yet. The game has to be running and in front.";
                 Balloon(character == null ? why : character + " died. " + why);
                 return;
             }
@@ -663,6 +666,12 @@ public sealed class AppHost : IDisposable
     {
         if (_tray == null)
             return;
+        if (_focused && !_paused && Volatile.Read(ref _saving) == 0 && _capture?.SourceChanged(_settings) == true)
+        {
+            _capture.Stop();
+            TryStart();
+        }
+
         if (_focused && _capture?.IsRunning == true)
             _toldStartError = false;
         else if (_focused && _capture is { IsRunning: false, LastError: { Length: > 0 } error } && !_toldStartError)

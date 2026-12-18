@@ -22,3 +22,7 @@ This variant includes `h264_nvenc`, `h264_amf`, and `h264_qsv`. It does not incl
 ## .NET
 
 The app targets the .NET 8 Windows runtime, which the user installs separately. It is not bundled.
+
+## Vortice.Direct3D11
+
+The recorder uses Vortice 3.6.2 to convert the game window on the GPU. It is MIT licensed. Source: https://github.com/amerkoleci/Vortice.Windows

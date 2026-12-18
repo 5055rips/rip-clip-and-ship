@@ -43,8 +43,8 @@ Clips, settings, and the game log stay on the computer. The app does not upload 
 - C# and WPF on .NET 8
 - FFmpeg and FFprobe, run as their own process
 - Hardware H.264: `h264_nvenc`, `h264_amf`, or `h264_qsv`
-- Desktop capture through FFmpeg `ddagrab`, cropped to the game window
-- System audio, microphone, and Discord through WASAPI
+- The watched game window through Windows Graphics Capture
+- That game's audio, the microphone, and Discord through WASAPI
 - Hotkey through `RegisterHotKey`
 - The Discord file is a clipboard file drop
 

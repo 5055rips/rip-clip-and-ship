@@ -1,0 +1,103 @@
+using System.IO.Pipes;
+
+namespace RipClipShip.Capture;
+
+// Writes one NV12 frame per tick from the latest game picture. The capture thread
+// never waits on this pipe, so a slow encoder cannot freeze the window grab.
+public sealed class FrameFeed : IDisposable
+{
+    private readonly NamedPipeServerStream _pipe;
+    private readonly WindowCapture _capture;
+    private readonly CancellationTokenSource _cancel = new();
+    private readonly Task _task;
+    private readonly int _fps;
+    private readonly byte[] _frame;
+    private readonly byte[][] _slots;
+    private readonly byte[] _black;
+
+    public string ClientPath { get; }
+
+    public FrameFeed(WindowCapture capture, int fps)
+    {
+        _capture = capture;
+        _fps = Math.Clamp(fps, 1, 240);
+        _frame = new byte[capture.FrameBytes];
+        _black = new byte[capture.FrameBytes];
+        WindowCapture.FillStudioBlack(_black, capture.Width, capture.Height);
+        Buffer.BlockCopy(_black, 0, _frame, 0, _frame.Length);
+        var delay = Math.Clamp(_fps * WindowCapture.JitterMilliseconds / 1000, 3, 30);
+        _slots = new byte[delay + 2][];
+        for (var i = 0; i < _slots.Length; i++)
+            _slots[i] = new byte[capture.FrameBytes];
+        var name = "RipClipShip" + Guid.NewGuid().ToString("N");
+        ClientPath = @"\\.\pipe\" + name;
+        _pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 1 << 20);
+        _task = Task.Run(Loop);
+    }
+
+    public void Dispose()
+    {
+        _cancel.Cancel();
+        try
+        {
+            _pipe.Dispose();
+        }
+        catch
+        {
+            // The reader may already be gone.
+        }
+    }
+
+    private void Loop()
+    {
+        try
+        {
+            _pipe.WaitForConnectionAsync(_cancel.Token).Wait(_cancel.Token);
+        }
+        catch
+        {
+            return;
+        }
+
+        var ticksPerFrame = Math.Max(1, Stopwatch.Frequency / _fps);
+        var next = Stopwatch.GetTimestamp();
+        var write = 0;
+        var read = 0;
+        var count = 0;
+        var seen = false;
+        var delay = _slots.Length - 2;
+        while (!_cancel.IsCancellationRequested)
+        {
+            if (_capture.CopyInto(_frame))
+                seen = true;
+            else if (!seen)
+                Buffer.BlockCopy(_black, 0, _frame, 0, _frame.Length);
+            Buffer.BlockCopy(_frame, 0, _slots[write], 0, _frame.Length);
+            write = (write + 1) % _slots.Length;
+            if (count < _slots.Length)
+                count++;
+            var picture = count > delay ? _slots[read] : _black;
+            if (count > delay)
+            {
+                read = (read + 1) % _slots.Length;
+                count--;
+            }
+
+            try
+            {
+                _pipe.Write(picture, 0, picture.Length);
+            }
+            catch
+            {
+                return;
+            }
+
+            next += ticksPerFrame;
+            var waitTicks = next - Stopwatch.GetTimestamp();
+            if (waitTicks > 0)
+                Thread.Sleep((int)Math.Min(1000, waitTicks * 1000 / Stopwatch.Frequency));
+            else if (waitTicks < -ticksPerFrame * 4)
+                next = Stopwatch.GetTimestamp();
+        }
+    }
+}

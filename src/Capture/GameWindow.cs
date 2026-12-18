@@ -3,47 +3,39 @@ using RipClipShip.Native;
 
 namespace RipClipShip.Capture;
 
+public readonly record struct GameClient(IntPtr Window, uint ProcessId, int X, int Y, int Width, int Height);
+
 public static class GameWindow
 {
-    public static bool TryClient(IEnumerable<string> processNames, out int x, out int y, out int width, out int height)
+    public static bool TryClient(IEnumerable<string> processNames, uint processId, out GameClient client)
     {
         var names = processNames as IReadOnlyCollection<string> ?? processNames.ToArray();
-        var foreground = User32.GetForegroundWindow();
-        if (TryMatch(foreground, names, out x, out y, out width, out height))
-            return true;
+        var pid = processId != 0 && IsWatched(processId, names) ? processId : ForegroundProcess(names);
+        client = default;
+        if (pid == 0)
+            return false;
 
+        // A small popup of the game can be the foreground window. Record the game's largest window, and nothing else.
         var best = 0L;
-        var foundX = 0;
-        var foundY = 0;
-        var foundW = 0;
-        var foundH = 0;
+        var found = default(GameClient);
         User32.EnumWindows((hwnd, _) =>
         {
-            if (!TryMatch(hwnd, names, out var cx, out var cy, out var cw, out var ch))
+            User32.GetWindowThreadProcessId(hwnd, out var windowPid);
+            if (windowPid != pid || !TryMatch(hwnd, names, out var cx, out var cy, out var cw, out var ch))
                 return true;
             var area = (long)cw * ch;
             if (area > best)
             {
                 best = area;
-                foundX = cx;
-                foundY = cy;
-                foundW = cw;
-                foundH = ch;
+                found = new GameClient(hwnd, windowPid, cx, cy, cw, ch);
             }
 
             return true;
         }, IntPtr.Zero);
 
         if (best <= 0)
-        {
-            x = y = width = height = 0;
             return false;
-        }
-
-        x = foundX;
-        y = foundY;
-        width = foundW;
-        height = foundH;
+        client = found;
         return true;
     }
 
@@ -67,6 +59,30 @@ public static class GameWindow
         }
 
         return TryClientRect(hwnd, out x, out y, out width, out height);
+    }
+
+    private static uint ForegroundProcess(IReadOnlyCollection<string> names)
+    {
+        var hwnd = User32.GetForegroundWindow();
+        if (hwnd == IntPtr.Zero)
+            return 0;
+        User32.GetWindowThreadProcessId(hwnd, out var pid);
+        return IsWatched(pid, names) ? pid : 0;
+    }
+
+    private static bool IsWatched(uint pid, IEnumerable<string> names)
+    {
+        if (pid == 0)
+            return false;
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            return GameWatch.Matches(process.ProcessName, names);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static bool TryClientRect(IntPtr hwnd, out int x, out int y, out int width, out int height)
