@@ -32,6 +32,7 @@ public sealed class AppHost : IDisposable
     private EncoderKind _encoder = EncoderKind.None;
     private string? _microphone;
     private bool _toldStartError;
+    private int _startMisses;
     private EventWaitHandle? _show;
     private Thread? _showListener;
     private Window? _open;
@@ -287,6 +288,7 @@ public sealed class AppHost : IDisposable
         _logs?.Update(_settings.ClientLogs);
         _microphone = null;
         _capture?.Stop();
+        _startMisses = 0;
         _toldStartError = false;
         if (_focused && !_paused)
             TryStart();
@@ -443,8 +445,13 @@ public sealed class AppHost : IDisposable
             return;
         if (focused)
             TryStart();
-        else if (Volatile.Read(ref _deathHold) == 0)
-            _capture?.Stop();
+        else
+        {
+            _startMisses = 0;
+            _toldStartError = false;
+            if (Volatile.Read(ref _deathHold) == 0)
+                _capture?.Stop();
+        }
         UpdateTip();
     }
 
@@ -484,12 +491,20 @@ public sealed class AppHost : IDisposable
             }
         }
 
-        if (!_capture.Start(_ffmpeg, _settings, _encoder, mic, _games?.ForegroundId() ?? 0) && !_toldStartError)
+        if (_capture.Start(_ffmpeg, _settings, _encoder, mic, _games?.ForegroundId() ?? 0))
         {
-            _toldStartError = true;
-            Balloon(_capture.LastError ?? "Capture did not start.");
-            Log(_capture.LastError ?? "Capture did not start.");
+            _startMisses = 0;
+            _toldStartError = false;
+            return;
         }
+
+        // The game window is often still opening. Keep trying, and mention it only if it stays unusable.
+        _startMisses++;
+        if (_startMisses < 8 || _toldStartError)
+            return;
+        _toldStartError = true;
+        Balloon(_capture.LastError ?? "Capture did not start.");
+        Log(_capture.LastError ?? "Capture did not start.");
     }
 
     private void OnLogLine(string line)
@@ -666,20 +681,22 @@ public sealed class AppHost : IDisposable
     {
         if (_tray == null)
             return;
-        if (_focused && !_paused && Volatile.Read(ref _saving) == 0 && _capture?.SourceChanged(_settings) == true)
+        if (_focused && !_paused && Volatile.Read(ref _saving) == 0)
         {
-            _capture.Stop();
-            TryStart();
+            if (_capture?.IsRunning == true)
+            {
+                if (_capture.SourceChanged(_settings))
+                {
+                    _capture.Stop();
+                    TryStart();
+                }
+            }
+            else
+                TryStart();
         }
 
         if (_focused && _capture?.IsRunning == true)
             _toldStartError = false;
-        else if (_focused && _capture is { IsRunning: false, LastError: { Length: > 0 } error } && !_toldStartError)
-        {
-            _toldStartError = true;
-            Log(error);
-            Balloon("Recording didn't start.");
-        }
 
         var state = _paused
             ? "Paused"

@@ -127,10 +127,12 @@ public sealed class WindowCapture : IDisposable
 
     private static WindowCapture StartWindow(IntPtr hwnd, int maxHeight)
     {
+        if (TryFullscreenMonitor(hwnd, out var monitor))
+            return StartDisplay(monitor, maxHeight);
         var item = CreateItem(hwnd);
         var size = item.Size;
         if (size.Width < 64 || size.Height < 64)
-            throw new InvalidOperationException("The game window is too small to record.");
+            throw new InvalidOperationException("The game window is not ready.");
         if (!FrameSize.TryFit(size.Width, size.Height, maxHeight, out var width, out var height))
             throw new InvalidOperationException("Could not size the capture.");
 
