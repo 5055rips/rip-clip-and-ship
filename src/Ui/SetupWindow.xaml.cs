@@ -1,0 +1,405 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using RipClipShip.Hotkey;
+
+namespace RipClipShip.Ui;
+
+public partial class SetupWindow : ToolWindow
+{
+    private readonly AppSettings _source;
+    private readonly List<GameRow> _games = [];
+    private readonly List<StackPanel> _pages;
+    private int _step;
+    private bool _listeningHotkey;
+    private string _committedHotkey = "";
+    private string _resolution;
+    private string _quality;
+    private int _frameRate;
+
+    public AppSettings Settings { get; private set; }
+
+    public SetupWindow(AppSettings settings, string encoderLine, IReadOnlyList<string>? microphones, bool suggestInstalled)
+    {
+        _source = settings;
+        Settings = settings;
+        _resolution = settings.Resolution;
+        _quality = settings.Quality;
+        _frameRate = settings.FrameRate;
+        InitializeComponent();
+        _pages = [PageHotkey, PageGames, PagePicture, PageSound, PageClips];
+        EncoderText.Text = encoderLine;
+        _committedHotkey = settings.Hotkey;
+        HotkeyBox.Text = settings.Hotkey;
+        BuildGames(suggestInstalled);
+        MbpsBox.Text = settings.RecordMbps.ToString(CultureInfo.InvariantCulture);
+        BufferBox.Text = settings.BufferSeconds.ToString(CultureInfo.InvariantCulture);
+        GameVolumeBox.Text = settings.GameVolume.ToString(CultureInfo.InvariantCulture);
+        MicBox.IsChecked = settings.Microphone;
+        MicDeviceBox.Items.Add("Default");
+        foreach (var name in microphones ?? [])
+            MicDeviceBox.Items.Add(name);
+        var device = string.IsNullOrWhiteSpace(settings.MicrophoneDevice) ? "Default" : settings.MicrophoneDevice;
+        if (!MicDeviceBox.Items.Contains(device))
+            MicDeviceBox.Items.Add(device);
+        MicDeviceBox.SelectedItem = device;
+        MicVolumeBox.Text = settings.MicrophoneVolume.ToString(CultureInfo.InvariantCulture);
+        DiscordTrackBox.IsChecked = settings.RecordDiscord;
+        DiscordVolumeBox.Text = settings.DiscordVolume.ToString(CultureInfo.InvariantCulture);
+        SaveFolderBox.Text = settings.SaveFolder;
+        DiscordBox.Text = settings.DiscordMegabytes.ToString(CultureInfo.InvariantCulture);
+        DeathBox.IsChecked = settings.AutoClipOnDeath;
+        CharacterBox.Text = settings.CharacterContains;
+        PostRollBox.Text = settings.DeathPostRollSeconds.ToString(CultureInfo.InvariantCulture);
+        MarkChoices();
+        ShowStep();
+    }
+
+    private void BuildGames(bool suggestInstalled)
+    {
+        var known = new HashSet<string>(InstalledGames.ExeNames, StringComparer.OrdinalIgnoreCase);
+        var foundGames = InstalledGames.FindAll().ToList();
+        foreach (var log in _source.ClientLogs)
+        {
+            var folder = InstallFolderFromLog(log);
+            if (string.IsNullOrWhiteSpace(folder))
+                continue;
+            if (foundGames.Any(game => game.InstallFolder.Equals(folder, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            var title = folder.Contains("Path of Exile 2", StringComparison.OrdinalIgnoreCase) ? "Path of Exile 2" : "Path of Exile";
+            foundGames.Add(InstalledGames.Describe(title, folder));
+        }
+
+        foreach (var game in foundGames)
+        {
+            var check = suggestInstalled
+                ? game.Installed && game.Processes.Count > 0
+                : game.Processes.Any(name => _source.WatchedProcesses.Contains(name, StringComparer.OrdinalIgnoreCase));
+            var row = new GameRow(game, check);
+            _games.Add(row);
+            GameList.Children.Add(row.Panel);
+        }
+
+        var extra = _source.WatchedProcesses.Where(name => !known.Contains(name));
+        if (!suggestInstalled)
+            ExtraProcessBox.Text = string.Join(Environment.NewLine, extra);
+    }
+
+    private static string? InstallFolderFromLog(string log)
+    {
+        var logs = Path.GetDirectoryName(log);
+        if (logs == null || !logs.EndsWith("logs", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return Path.GetDirectoryName(logs);
+    }
+
+    private void ShowStep()
+    {
+        var titles = new[] { "Shortcut", "Games", "Picture", "Sound", "Clips" };
+        var hints = new[]
+        {
+            "This saves the buffer and opens the editor.",
+            "The buffer runs while one of these games is the window in front. The program name is enough for that, on any drive. A Steam library on another drive is filled in with its full path.",
+            "1080p, 60 fps, and Medium is the usual choice. Native keeps the monitor size.",
+            "The microphone and Discord stay off unless you turn them on.",
+            "Clips stay in this folder. Nothing is uploaded.",
+        };
+        StepTitle.Text = titles[_step];
+        StepHint.Text = hints[_step];
+        for (var i = 0; i < _pages.Count; i++)
+            _pages[i].Visibility = i == _step ? Visibility.Visible : Visibility.Collapsed;
+        BackButton.Visibility = _step == 0 ? Visibility.Collapsed : Visibility.Visible;
+        NextButton.Content = _step == _pages.Count - 1 ? "Finish" : "Next";
+        if (_step == 2)
+            UpdateEstimate();
+    }
+
+    private void OnBack(object sender, RoutedEventArgs e)
+    {
+        if (_step == 0)
+            return;
+        _step--;
+        ShowStep();
+    }
+
+    private void OnNext(object sender, RoutedEventArgs e)
+    {
+        if (!TryLeave())
+            return;
+        if (_step < _pages.Count - 1)
+        {
+            _step++;
+            ShowStep();
+            return;
+        }
+
+        Settings = Collect();
+        DialogResult = true;
+    }
+
+    private bool TryLeave()
+    {
+        if (_step == 0 && !GlobalHotkey.TryParse(_committedHotkey, out _, out _))
+        {
+            StepHint.Text = "Click the box, press a shortcut, then click Set.";
+            HotkeyBox.Focus();
+            return false;
+        }
+
+        if (_step != 1)
+            return true;
+        var processes = SelectedProcesses();
+        if (processes.Count == 0)
+        {
+            StepHint.Text = "Pick a game or type a process name. The buffer needs at least one.";
+            return false;
+        }
+
+        if (DeathBox.IsChecked == true && SelectedLogs().Count == 0)
+        {
+            StepHint.Text = "Death clips need a Client.txt. Browse to the game folder, or turn the death clip off.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private List<string> SelectedProcesses()
+    {
+        var names = new List<string>();
+        foreach (var row in _games)
+        {
+            if (row.Include.IsChecked == true)
+                names.AddRange(row.Game.Processes);
+        }
+
+        names.AddRange(ExtraProcessBox.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private List<string> SelectedLogs()
+    {
+        return _games
+            .Where(row => row.Include.IsChecked == true && !string.IsNullOrWhiteSpace(row.Log.Text))
+            .Select(row => row.Log.Text.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private AppSettings Collect()
+    {
+        return new AppSettings
+        {
+            SaveFolder = SaveFolderBox.Text.Trim(),
+            BufferSeconds = Parse(BufferBox.Text, 300),
+            Resolution = _resolution,
+            Quality = _quality,
+            RecordMbps = Parse(MbpsBox.Text, 12),
+            FrameRate = _frameRate,
+            GameVolume = Parse(GameVolumeBox.Text, 100),
+            MonitorIndex = _source.MonitorIndex,
+            DiscordMegabytes = Parse(DiscordBox.Text, 20),
+            Hotkey = _committedHotkey,
+            WatchedProcesses = SelectedProcesses(),
+            Microphone = MicBox.IsChecked == true,
+            MicrophoneDevice = MicDeviceBox.SelectedItem as string == "Default" ? "" : MicDeviceBox.SelectedItem as string ?? "",
+            MicrophoneVolume = Parse(MicVolumeBox.Text, 100),
+            RecordDiscord = DiscordTrackBox.IsChecked == true,
+            DiscordVolume = Parse(DiscordVolumeBox.Text, 100),
+            AutoClipOnDeath = DeathBox.IsChecked == true,
+            DeathPostRollSeconds = Parse(PostRollBox.Text, 10),
+            CharacterContains = CharacterBox.Text.Trim(),
+            ClientLogs = SelectedLogs(),
+            KnownInstalls = _source.KnownInstalls
+                .Concat(_games.Select(row => row.Game.InstallFolder))
+                .Where(folder => !string.IsNullOrWhiteSpace(folder))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            IgnoredUpdate = _source.IgnoredUpdate,
+            LastUpdateCheckUtc = _source.LastUpdateCheckUtc,
+        };
+    }
+
+    private void OnResolution(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Content: string label })
+            _resolution = label;
+        MarkChoices();
+        UpdateEstimate();
+    }
+
+    private void OnFrameRate(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Content: string label })
+            _frameRate = Parse(label, 60);
+        MarkChoices();
+        UpdateEstimate();
+    }
+
+    private void OnQuality(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Content: string label })
+            _quality = label;
+        MarkChoices();
+        UpdateEstimate();
+    }
+
+    private void MarkChoices()
+    {
+        Mark(Res720, _resolution == "720p");
+        Mark(Res1080, _resolution == "1080p");
+        Mark(Res1440, _resolution == "1440p");
+        Mark(ResNative, _resolution == "Native");
+        Mark(Fps30, _frameRate == 30);
+        Mark(Fps60, _frameRate == 60);
+        Mark(Fps120, _frameRate == 120);
+        Mark(QualLow, _quality == "Low");
+        Mark(QualMed, _quality == "Medium");
+        Mark(QualHigh, _quality == "High");
+        Mark(QualCustom, _quality == "Custom");
+    }
+
+    private static void Mark(Button button, bool on)
+    {
+        button.Background = on ? new SolidColorBrush(Color.FromRgb(0xD7, 0xA1, 0x5F)) : new SolidColorBrush(Color.FromRgb(0x23, 0x23, 0x23));
+        button.Foreground = on ? Brushes.Black : Brushes.White;
+    }
+
+    private void OnEstimate(object sender, TextChangedEventArgs e) => UpdateEstimate();
+
+    private void UpdateEstimate()
+    {
+        if (RamText == null || BufferBox == null)
+            return;
+        var draft = new AppSettings
+        {
+            Resolution = _resolution,
+            Quality = _quality,
+            FrameRate = _frameRate,
+            RecordMbps = Parse(MbpsBox.Text, 12),
+            BufferSeconds = Parse(BufferBox.Text, 300),
+        };
+        SettingsStore.Normalize(draft);
+        var bytes = Bitrate.BufferBytes(draft.RecordBitsPerSecond, draft.BufferSeconds);
+        RamText.Text = draft.EffectiveMbps + " Mbps. About " + Bitrate.FormatMegabytes(bytes) + " of RAM while the buffer is running.";
+    }
+
+    private void OnBrowseFolder(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Save clips to",
+            InitialDirectory = Directory.Exists(SaveFolderBox.Text) ? SaveFolderBox.Text : "",
+        };
+        if (dialog.ShowDialog() == true)
+            SaveFolderBox.Text = dialog.FolderName;
+    }
+
+    private void OnHotkeyClick(object sender, MouseButtonEventArgs e)
+    {
+        HotkeyBox.Focus();
+        e.Handled = true;
+    }
+
+    private void OnHotkeyFocus(object sender, KeyboardFocusChangedEventArgs e) => _listeningHotkey = true;
+
+    private void OnHotkeyBlur(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (e.NewFocus == HotkeyButton)
+            return;
+        HotkeyBox.Text = _committedHotkey;
+        _listeningHotkey = false;
+    }
+
+    private void OnSetHotkey(object sender, RoutedEventArgs e)
+    {
+        var text = HotkeyBox.Text.Trim();
+        if (!GlobalHotkey.TryParse(text, out _, out _))
+        {
+            StepHint.Text = "Use a modifier and a key, like Ctrl+Alt+F9, then click Set.";
+            HotkeyBox.Focus();
+            return;
+        }
+
+        _committedHotkey = text;
+        HotkeyBox.Text = text;
+        _listeningHotkey = false;
+        StepHint.Text = "This saves the buffer and opens the editor.";
+    }
+
+    private void OnPreviewKey(object sender, KeyEventArgs e)
+    {
+        if (!_listeningHotkey || !HotkeyBox.IsKeyboardFocused)
+            return;
+        e.Handled = true;
+        if (e.Key == Key.Escape)
+        {
+            HotkeyBox.Text = _committedHotkey;
+            _listeningHotkey = false;
+            return;
+        }
+
+        if (GlobalHotkey.TryCapture(e, out var gesture))
+            HotkeyBox.Text = gesture;
+    }
+
+    private static int Parse(string text, int fallback) =>
+        int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : fallback;
+
+    private sealed class GameRow
+    {
+        public CheckBox Include { get; }
+        public TextBox Log { get; }
+        public StackPanel Panel { get; }
+        public GameCandidate Game { get; private set; }
+        private readonly TextBlock _status;
+        private readonly TextBlock _processes;
+
+        public GameRow(GameCandidate game, bool check)
+        {
+            Game = game;
+            Include = new CheckBox { Content = game.Label, IsChecked = check, FontSize = 15, Margin = new Thickness(0, 0, 0, 2) };
+            _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)), Margin = new Thickness(0, 0, 0, 2) };
+            _processes = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)), Margin = new Thickness(0, 0, 0, 8) };
+            Log = new TextBox { Margin = new Thickness(0), Height = 36 };
+            var browse = new Button { Content = "Browse", Margin = new Thickness(8, 0, 0, 0), Height = 36, MinWidth = 84, VerticalAlignment = VerticalAlignment.Center };
+            browse.Click += (_, _) => Browse();
+            var logRow = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            logRow.ColumnDefinitions.Add(new ColumnDefinition());
+            logRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(browse, 1);
+            logRow.Children.Add(Log);
+            logRow.Children.Add(browse);
+            Panel = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+            Panel.Children.Add(Include);
+            Panel.Children.Add(_status);
+            Panel.Children.Add(_processes);
+            Panel.Children.Add(logRow);
+            Show(game);
+        }
+
+        private void Browse()
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Game.Title };
+            if (Directory.Exists(Game.InstallFolder))
+                dialog.InitialDirectory = Game.InstallFolder;
+            if (dialog.ShowDialog() != true)
+                return;
+            Show(InstalledGames.Describe(Game.Title, dialog.FolderName));
+            Include.IsChecked = true;
+        }
+
+        private void Show(GameCandidate game)
+        {
+            Game = game;
+            Include.Content = game.Label;
+            Log.Text = game.ClientLog;
+            _status.Text = game.Installed ? game.InstallFolder : "Not installed. Browse to the folder if it is somewhere else.";
+            _processes.Text = game.Processes.Count == 0
+                ? "No game exe in that folder yet."
+                : string.Join(", ", game.Processes);
+        }
+    }
+}

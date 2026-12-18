@@ -1,0 +1,13 @@
+<ui:ToolWindow x:Class="RipClipShip.Ui.AboutWindow"
+              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:ui="clr-namespace:RipClipShip.Ui"
+              Title="About Rip Clip &amp; Ship"
+              Width="520"
+              Height="560"
+              WindowStartupLocation="CenterScreen"
+              ResizeMode="NoResize">
+    <ScrollViewer Margin="20" VerticalScrollBarVisibility="Auto">
+        <TextBlock x:Name="Body" TextWrapping="Wrap" LineHeight="22"/>
+    </ScrollViewer>
+</ui:ToolWindow>

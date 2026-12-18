@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Fetch FFmpeg
+        shell: pwsh
+        run: ./tools/fetch-ffmpeg.ps1
+      - name: Publish
+        shell: pwsh
+        run: |
+          $ver = "${{ github.event.release.tag_name }}".TrimStart('v','V')
+          dotnet publish src/RipClipShip.csproj -c Release -o "$env:RUNNER_TEMP\ripclipship" -p:Version=$ver
+          Compress-Archive -Path "$env:RUNNER_TEMP\ripclipship\*" -DestinationPath "$env:RUNNER_TEMP\RipClipShip-win-x64.zip"
+      - name: Attach the zip
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "$env:RUNNER_TEMP\RipClipShip-win-x64.zip" --clobber

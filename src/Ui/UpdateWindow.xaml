@@ -1,0 +1,27 @@
+<ui:ToolWindow x:Class="RipClipShip.Ui.UpdateWindow"
+              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:ui="clr-namespace:RipClipShip.Ui"
+              Title="Update"
+              Width="480"
+              Height="420"
+              WindowStartupLocation="CenterScreen"
+              ResizeMode="NoResize">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="Heading" Grid.Row="0" FontSize="18" TextWrapping="Wrap" Margin="0,0,0,8"/>
+        <TextBlock x:Name="Status" Grid.Row="1" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <TextBlock x:Name="Notes" TextWrapping="Wrap"/>
+        </ScrollViewer>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="LaterButton" Content="Later" VerticalAlignment="Center" Click="OnLater"/>
+            <Button x:Name="InstallButton" Content="Download and install" Style="{StaticResource PrimaryButton}" Width="180" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnInstall"/>
+        </StackPanel>
+    </Grid>
+</ui:ToolWindow>

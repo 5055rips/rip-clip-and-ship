@@ -1,0 +1,152 @@
+using System.Diagnostics;
+using RipClipShip.Native;
+
+namespace RipClipShip.Capture;
+
+public sealed class GameWatch : IDisposable
+{
+    private readonly TimeSpan _releaseAfter;
+    private readonly object _gate = new();
+    private HashSet<string> _names;
+    private CancellationTokenSource? _cancel;
+    private bool _focused;
+    private int _awaySamples;
+    private DateTime _lostAt;
+
+    public GameWatch(IEnumerable<string> processNames, TimeSpan releaseAfter)
+    {
+        _names = Normalize(processNames);
+        _releaseAfter = releaseAfter;
+    }
+
+    public event Action<bool>? FocusChanged;
+    public event Action? Left;
+
+    public bool IsGameRunning()
+    {
+        HashSet<string> names;
+        lock (_gate)
+            names = _names;
+        foreach (var name in names)
+        {
+            var bare = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+            try
+            {
+                var found = Process.GetProcessesByName(bare);
+                foreach (var process in found)
+                    process.Dispose();
+                if (found.Length > 0)
+                    return true;
+            }
+            catch
+            {
+                // A process can exit between the list and the open.
+            }
+        }
+
+        return false;
+    }
+
+    public void UpdateProcesses(IEnumerable<string> processNames)
+    {
+        lock (_gate)
+            _names = Normalize(processNames);
+    }
+
+    public void Start()
+    {
+        _cancel = new CancellationTokenSource();
+        var token = _cancel.Token;
+        _ = Task.Run(() => Loop(token), token);
+    }
+
+    public void Dispose() => _cancel?.Cancel();
+
+    private void Loop(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            var raw = IsWatchedForeground();
+            bool? changed = null;
+            var left = false;
+            lock (_gate)
+            {
+                if (raw)
+                {
+                    _lostAt = DateTime.MinValue;
+                    _awaySamples = 0;
+                    if (!_focused)
+                    {
+                        _focused = true;
+                        changed = true;
+                    }
+                }
+                else
+                {
+                    _awaySamples++;
+                    if (_awaySamples == 2)
+                        left = true;
+                    if (_focused)
+                    {
+                        if (_lostAt == DateTime.MinValue)
+                            _lostAt = DateTime.UtcNow;
+                        else if (DateTime.UtcNow - _lostAt >= _releaseAfter)
+                        {
+                            _focused = false;
+                            changed = false;
+                        }
+                    }
+                }
+            }
+
+            if (left)
+                Left?.Invoke();
+            if (changed is bool value)
+                FocusChanged?.Invoke(value);
+            Thread.Sleep(400);
+        }
+    }
+
+    private bool IsWatchedForeground()
+    {
+        HashSet<string> names;
+        lock (_gate)
+            names = _names;
+        if (names.Count == 0)
+            return false;
+        var hwnd = User32.GetForegroundWindow();
+        if (hwnd == IntPtr.Zero)
+            return false;
+        User32.GetWindowThreadProcessId(hwnd, out var pid);
+        if (pid == 0)
+            return false;
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            var name = process.ProcessName;
+            return names.Contains(name) || names.Contains(name + ".exe");
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static HashSet<string> Normalize(IEnumerable<string> processNames)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in processNames)
+        {
+            var trimmed = name.Trim();
+            if (trimmed.Length == 0)
+                continue;
+            set.Add(trimmed);
+            if (trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                set.Add(trimmed[..^4]);
+            else
+                set.Add(trimmed + ".exe");
+        }
+
+        return set;
+    }
+}

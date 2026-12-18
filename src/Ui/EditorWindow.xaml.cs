@@ -1,0 +1,398 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Threading;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+
+namespace RipClipShip.Ui;
+
+public partial class EditorWindow : ToolWindow
+{
+    private readonly string _ffmpeg;
+    private readonly EncoderKind _encoder;
+    private readonly string _master;
+    private readonly string _saveFolder;
+    private readonly List<CheckBox> _audio = [];
+    private double _duration = 1;
+    private double _in;
+    private double _out = 1;
+    private readonly DispatcherTimer _playhead;
+    private int _drag;
+    private bool _playing;
+    private bool _durationReady;
+
+    public EditorWindow(string ffmpeg, string? ffprobe, EncoderKind encoder, string masterPath, double fallbackSeconds, int discordMegabytes, string saveFolder)
+    {
+        _ffmpeg = ffmpeg;
+        _encoder = encoder;
+        _master = masterPath;
+        _saveFolder = saveFolder;
+        InitializeComponent();
+        foreach (var track in AudioTracks.Read(ffprobe, masterPath))
+        {
+            var box = new CheckBox
+            {
+                Content = track.Title,
+                IsChecked = true,
+                Tag = track.Index,
+                Foreground = Brushes.White,
+                Margin = new Thickness(0, 0, 16, 0),
+            };
+            _audio.Add(box);
+            AudioPanel.Children.Add(box);
+        }
+        _duration = Math.Max(1, fallbackSeconds);
+        _out = _duration;
+        SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
+        Player.Source = new Uri(masterPath);
+        _playhead = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _playhead.Tick += (_, _) => OnPlayhead();
+        UpdateLabels();
+        MarkPreset(discordMegabytes);
+    }
+
+    public void BeginPreview()
+    {
+        _playing = false;
+        PlayButton.Content = "Play";
+        ShowFrame(_in);
+        _playhead.Start();
+    }
+
+    private void OnMediaOpened(object sender, RoutedEventArgs e)
+    {
+        if (!Player.NaturalDuration.HasTimeSpan)
+            return;
+        var duration = Math.Max(0.05, Player.NaturalDuration.TimeSpan.TotalSeconds);
+        if (!_durationReady)
+        {
+            _duration = duration;
+            _out = duration;
+            _durationReady = true;
+        }
+        else
+        {
+            _duration = duration;
+            _out = Math.Min(_out, duration);
+            _in = Math.Min(_in, Math.Max(0, _out - 0.05));
+        }
+
+        UpdateLabels();
+        DrawTimeline();
+        if (!_playing)
+            ShowFrame(Math.Clamp(Player.Position.TotalSeconds, _in, _out));
+    }
+
+    private void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space)
+            return;
+        e.Handled = true;
+        TogglePlay();
+    }
+
+    private void OnPlay(object sender, RoutedEventArgs e) => TogglePlay();
+
+    private void TogglePlay()
+    {
+        if (_playing)
+        {
+            Player.Pause();
+            _playing = false;
+            PlayButton.Content = "Play";
+            return;
+        }
+
+        var start = _in;
+        try
+        {
+            var pos = Player.Position.TotalSeconds;
+            if (pos >= _in && pos < _out - 0.05)
+                start = pos;
+        }
+        catch
+        {
+            // The file is still opening. Start at the in point.
+        }
+
+        _playing = true;
+        PlayButton.Content = "Pause";
+        _playhead.Start();
+        Player.Stop();
+        var at = start;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_playing)
+                return;
+            Player.Position = TimeSpan.FromSeconds(at);
+            Player.Play();
+        }, DispatcherPriority.Background);
+    }
+
+    private void ShowFrame(double seconds)
+    {
+        var at = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, _duration));
+        try
+        {
+            Player.Position = at;
+            Player.Play();
+            Player.Pause();
+        }
+        catch
+        {
+            // The file is still opening.
+        }
+    }
+
+    private void OnPlayhead()
+    {
+        if (_drag != 0)
+            return;
+        if (_playing)
+        {
+            double pos;
+            try
+            {
+                pos = Player.Position.TotalSeconds;
+            }
+            catch
+            {
+                return;
+            }
+
+            if (pos >= _out - 0.02)
+                Player.Position = TimeSpan.FromSeconds(_in);
+        }
+
+        DrawTimeline();
+    }
+
+    private void OnPreset(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Content: string label } && label.EndsWith(" MB", StringComparison.Ordinal))
+            SizeBox.Text = label[..^3].Trim();
+    }
+
+    private void OnSizeChanged(object sender, TextChangedEventArgs e)
+    {
+        if (int.TryParse(SizeBox.Text, out var mb))
+            MarkPreset(mb);
+        UpdateLabels();
+    }
+
+    private void MarkPreset(int megabytes)
+    {
+        Highlight(Size20, megabytes == 20);
+        Highlight(Size50, megabytes == 50);
+        Highlight(Size100, megabytes == 100);
+    }
+
+    private static void Highlight(Button button, bool on)
+    {
+        button.Background = on
+            ? (Brush)new BrushConverter().ConvertFromString("#D7A15F")!
+            : (Brush)new BrushConverter().ConvertFromString("#232323")!;
+        button.Foreground = on
+            ? Brushes.Black
+            : (Brush)new BrushConverter().ConvertFromString("#F2F2F2")!;
+    }
+
+    private void OnTimelineSize(object sender, SizeChangedEventArgs e) => DrawTimeline();
+
+    private void OnTimelineDown(object sender, MouseButtonEventArgs e)
+    {
+        Timeline.CaptureMouse();
+        var x = e.GetPosition(Timeline).X;
+        _drag = Hit(x);
+        if (_drag == 0)
+            _drag = 3;
+        MoveHandle(x);
+    }
+
+    private void OnTimelineMove(object sender, MouseEventArgs e)
+    {
+        var x = e.GetPosition(Timeline).X;
+        if (e.LeftButton != MouseButtonState.Pressed || _drag == 0)
+        {
+            Timeline.Cursor = Hit(x) == 0 ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.SizeWE;
+            return;
+        }
+
+        MoveHandle(x);
+    }
+
+    private void OnTimelineUp(object sender, MouseButtonEventArgs e)
+    {
+        _drag = 0;
+        Timeline.ReleaseMouseCapture();
+    }
+
+    private int Hit(double x)
+    {
+        var width = Math.Max(1, Timeline.ActualWidth);
+        if (_duration <= 0)
+            return 0;
+        var inX = _in / _duration * width;
+        var outX = _out / _duration * width;
+        if (Math.Abs(x - inX) <= 12)
+            return 1;
+        if (Math.Abs(x - outX) <= 12)
+            return 2;
+        return 0;
+    }
+
+    private void MoveHandle(double x)
+    {
+        var width = Math.Max(1, Timeline.ActualWidth);
+        var seconds = Math.Clamp(x / width * _duration, 0, _duration);
+        const double minSpan = 0.05;
+        if (_drag == 1)
+            _in = Math.Min(seconds, Math.Max(0, _out - minSpan));
+        else if (_drag == 2)
+            _out = Math.Max(seconds, Math.Min(_duration, _in + minSpan));
+
+        if (_out < _in + minSpan)
+            _out = Math.Min(_duration, _in + minSpan);
+        _playing = false;
+        PlayButton.Content = "Play";
+        var frame = _drag switch
+        {
+            2 => _out,
+            3 => seconds,
+            _ => _in,
+        };
+        ShowFrame(frame);
+        UpdateLabels();
+        DrawTimeline();
+    }
+
+    private void UpdateLabels()
+    {
+        var length = Math.Max(0.05, _out - _in);
+        InText.Text = Format(_in);
+        OutText.Text = Format(_out);
+        LengthText.Text = $"{length:0.000} s";
+        if (!int.TryParse(SizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb < 1)
+        {
+            FitText.Text = "Drag either end to the frame you want. Set a size in MB.";
+            return;
+        }
+
+        var bits = Bitrate.VideoBitsPerSecond(mb * 1024L * 1024, length);
+        FitText.Text = $"Drag either end to the frame you want. {mb} MB is about {bits / 1_000_000d:0.0} Mbps.";
+    }
+
+    private void DrawTimeline()
+    {
+        TimelineCanvas.Children.Clear();
+        var width = Timeline.ActualWidth;
+        var height = Timeline.ActualHeight;
+        if (width < 2 || _duration <= 0)
+            return;
+        var x0 = _in / _duration * width;
+        var x1 = _out / _duration * width;
+        var range = new Rectangle
+        {
+            Width = Math.Max(1, x1 - x0),
+            Height = height,
+            Fill = new SolidColorBrush(Color.FromArgb(0xCC, 0xD7, 0xA1, 0x5F)),
+        };
+        Canvas.SetLeft(range, x0);
+        TimelineCanvas.Children.Add(range);
+        AddHandle(x0, height);
+        AddHandle(x1, height);
+        double played;
+        try
+        {
+            played = Player.Position.TotalSeconds;
+        }
+        catch
+        {
+            played = _in;
+        }
+        var head = new Rectangle
+        {
+            Width = 2,
+            Height = height,
+            Fill = Brushes.White,
+            IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(head, Math.Clamp(played / _duration * width, 0, Math.Max(0, width - 2)));
+        TimelineCanvas.Children.Add(head);
+    }
+
+    private void AddHandle(double center, double height)
+    {
+        var handle = new Rectangle
+        {
+            Width = 12,
+            Height = height,
+            Fill = Brushes.White,
+            IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(handle, Math.Clamp(center - 6, 0, Math.Max(0, Timeline.ActualWidth - 12)));
+        TimelineCanvas.Children.Add(handle);
+    }
+
+    private async void OnCopy(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(SizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb < 1 || mb > 1024)
+        {
+            StatusText.Text = "Size has to be between 1 and 1024 MB.";
+            return;
+        }
+
+        CopyButton.IsEnabled = false;
+        StatusText.Text = "Encoding…";
+        Player.Stop();
+        Player.Close();
+        Player.Source = null;
+        _playing = false;
+        await Task.Delay(200);
+        var length = Math.Max(0.05, _out - _in);
+        var discord = Path.Combine(_saveFolder, Path.GetFileNameWithoutExtension(_master) + "-discord.mp4");
+        var start = _in;
+        var end = _out;
+        try
+        {
+            var tracks = _audio.Where(box => box.IsChecked == true).Select(box => (int)box.Tag).ToList();
+            await Task.Run(() =>
+                ClipExport.Fit(_ffmpeg, _encoder, _master, discord, mb * 1024L * 1024, length, tracks.Count == 0 ? null : tracks, start, end));
+            var size = new FileInfo(discord).Length;
+            await Dispatcher.InvokeAsync(() =>
+            {
+                ClipExport.CopyFileToClipboard(discord);
+                StatusText.Text = $"Copied {Bitrate.FormatMegabytes(size)}. Click the Discord message box and press Ctrl+V.";
+                Player.Source = new Uri(_master);
+                _playing = false;
+                PlayButton.Content = "Play";
+                ShowFrame(_in);
+                var settings = SettingsStore.Load();
+                settings.DiscordMegabytes = mb;
+                SettingsStore.Save(settings);
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = ex.Message;
+            Player.Source = new Uri(_master);
+            _playing = false;
+            PlayButton.Content = "Play";
+            ShowFrame(_in);
+        }
+        finally
+        {
+            CopyButton.IsEnabled = true;
+            _ = length;
+        }
+    }
+
+    private static string Format(double seconds)
+    {
+        var whole = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        var minutes = (int)whole.TotalMinutes;
+        return $"{minutes}:{whole.Seconds:00}.{whole.Milliseconds:000}";
+    }
+}

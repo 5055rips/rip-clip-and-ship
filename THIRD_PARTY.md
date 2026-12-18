@@ -1,0 +1,24 @@
+# Third-party software
+
+Rip Clip & Ship runs FFmpeg as a separate process. It does not link the FFmpeg libraries. Our code is MIT. The FFmpeg build keeps its own license.
+
+## FFmpeg
+
+| | |
+|---|---|
+| Version | n8.1.4-42-g989534991c |
+| Build | FFmpeg-Builds autobuild 2026-12-17 12:44, Windows x64, LGPL, shared |
+| File | ffmpeg-n8.1.4-42-g989534991c-win64-lgpl-shared-8.1.zip |
+| SHA-256 | 330d6bb675635c53b0299469906856aa063ee1fc353b285898003f571ee6d2db |
+| License | LGPL-2.1-or-later |
+| Source | https://github.com/FFmpeg/FFmpeg |
+| Build scripts | https://github.com/FFmpeg-Builds/FFmpeg-Builds |
+| Download | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-17-12-44/ffmpeg-n8.1.4-42-g989534991c-win64-lgpl-shared-8.1.zip |
+
+This variant includes `h264_nvenc`, `h264_amf`, and `h264_qsv`. It does not include libx264 or libx265. Those are GPL-only and are not shipped.
+
+`tools/fetch-ffmpeg.ps1` downloads that zip and refuses it if the SHA-256 does not match. The DLLs next to `ffmpeg.exe` come from the same zip and are covered by the same LGPL terms. If you distribute a build, ship this notice with it and offer the corresponding FFmpeg source from the link above.
+
+## .NET
+
+The app targets the .NET 8 Windows runtime, which the user installs separately. It is not bundled.

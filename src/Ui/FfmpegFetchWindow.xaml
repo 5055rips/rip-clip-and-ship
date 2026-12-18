@@ -1,0 +1,16 @@
+<ui:ToolWindow x:Class="RipClipShip.Ui.FfmpegFetchWindow"
+              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:ui="clr-namespace:RipClipShip.Ui"
+              Title="Rip Clip &amp; Ship"
+              Width="420"
+              Height="160"
+              ResizeMode="NoResize"
+              WindowStartupLocation="CenterScreen"
+              Loaded="OnLoaded">
+    <StackPanel Margin="20">
+        <TextBlock Text="Rip Clip &amp; Ship" FontSize="18"/>
+        <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,12,0,0"
+                   Text="Downloading the recorder. This happens once."/>
+    </StackPanel>
+</ui:ToolWindow>

@@ -1,0 +1,154 @@
+using System.Text.Json;
+
+namespace RipClipShip;
+
+public sealed class AppSettings
+{
+    public int BufferSeconds { get; set; } = 300;
+    public string Resolution { get; set; } = "1080p";
+    public string Quality { get; set; } = "Medium";
+    public int RecordMbps { get; set; } = 12;
+    public int FrameRate { get; set; } = 60;
+    public int MaxHeight { get; set; } = 1080;
+    public int GameVolume { get; set; } = 100;
+    public int MonitorIndex { get; set; } = 0;
+    public int DiscordMegabytes { get; set; } = 20;
+    public string Hotkey { get; set; } = "Ctrl+Alt+F9";
+    public string SaveFolder { get; set; } = "";
+    public List<string> WatchedProcesses { get; set; } =
+    [
+        "PathOfExile.exe",
+        "PathOfExile_x64.exe",
+        "PathOfExileSteam.exe",
+        "PathOfExile_x64Steam.exe",
+    ];
+    public bool Microphone { get; set; }
+    public string MicrophoneDevice { get; set; } = "";
+    public int MicrophoneVolume { get; set; } = 100;
+    public bool RecordDiscord { get; set; }
+    public int DiscordVolume { get; set; } = 100;
+    public bool AutoClipOnDeath { get; set; }
+    public List<string> ClientLogs { get; set; } =
+    [
+        @"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt",
+    ];
+    public string CharacterContains { get; set; } = "";
+    public List<string> KnownInstalls { get; set; } = [];
+    public int DeathPostRollSeconds { get; set; } = 10;
+    public string IgnoredUpdate { get; set; } = "";
+    public string LastUpdateCheckUtc { get; set; } = "";
+
+    public long DiscordBytes => (long)DiscordMegabytes * 1024 * 1024;
+
+    public int EffectiveMbps
+    {
+        get
+        {
+            var mbps = Quality == "Custom" ? RecordMbps : Bitrate.PresetMbps(Quality, Resolution);
+            if (FrameRate >= 120)
+                mbps = Math.Min(80, mbps * 13 / 10);
+            return mbps;
+        }
+    }
+
+    public long RecordBitsPerSecond => (long)EffectiveMbps * 1_000_000;
+}
+
+public static class SettingsStore
+{
+    public static string DirectoryPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RipClipShip");
+
+    public static string FilePath => Path.Combine(DirectoryPath, "settings.json");
+
+    public static bool Exists() => File.Exists(FilePath);
+
+    public static AppSettings Load()
+    {
+        AppSettings settings;
+        try
+        {
+            if (!File.Exists(FilePath))
+                settings = new AppSettings();
+            else
+                settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+        }
+        catch
+        {
+            settings = new AppSettings();
+        }
+
+        Normalize(settings);
+        return settings;
+    }
+
+    public static void Save(AppSettings settings)
+    {
+        Normalize(settings);
+        Directory.CreateDirectory(DirectoryPath);
+        var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(FilePath, json);
+    }
+
+    public static void Normalize(AppSettings settings)
+    {
+        settings.BufferSeconds = Math.Clamp(settings.BufferSeconds, 30, 300);
+        settings.Resolution = settings.Resolution switch
+        {
+            "720p" or "1440p" or "Native" => settings.Resolution,
+            _ => "1080p",
+        };
+        settings.Quality = settings.Quality switch
+        {
+            "Low" or "High" or "Custom" => settings.Quality,
+            _ => "Medium",
+        };
+        settings.RecordMbps = Math.Clamp(settings.RecordMbps, 2, 80);
+        settings.FrameRate = settings.FrameRate switch
+        {
+            >= 90 => 120,
+            >= 45 => 60,
+            _ => 30,
+        };
+        settings.MaxHeight = settings.Resolution switch
+        {
+            "720p" => 720,
+            "1440p" => 1440,
+            "Native" => 0,
+            _ => 1080,
+        };
+        settings.GameVolume = Math.Clamp(settings.GameVolume, 0, 200);
+        settings.MicrophoneVolume = Math.Clamp(settings.MicrophoneVolume, 0, 200);
+        settings.DiscordVolume = Math.Clamp(settings.DiscordVolume, 0, 200);
+        settings.MicrophoneDevice = settings.MicrophoneDevice?.Trim() ?? "";
+        settings.MonitorIndex = Math.Max(0, settings.MonitorIndex);
+        settings.DiscordMegabytes = Math.Clamp(settings.DiscordMegabytes, 1, 1024);
+        settings.DeathPostRollSeconds = Math.Clamp(settings.DeathPostRollSeconds, 0, 15);
+        if (string.IsNullOrWhiteSpace(settings.Hotkey))
+            settings.Hotkey = "Ctrl+Alt+F9";
+        if (string.IsNullOrWhiteSpace(settings.SaveFolder))
+        {
+            settings.SaveFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+                "Rips");
+        }
+
+        settings.WatchedProcesses = CleanList(settings.WatchedProcesses);
+        settings.ClientLogs = CleanList(settings.ClientLogs);
+        settings.KnownInstalls = CleanList(settings.KnownInstalls);
+        settings.CharacterContains = settings.CharacterContains?.Trim() ?? "";
+        settings.IgnoredUpdate = settings.IgnoredUpdate?.Trim() ?? "";
+        settings.LastUpdateCheckUtc = settings.LastUpdateCheckUtc?.Trim() ?? "";
+    }
+
+    private static List<string> CleanList(List<string>? values)
+    {
+        if (values == null || values.Count == 0)
+            return [];
+        return values
+            .Select(v => v.Trim())
+            .Where(v => v.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+}
