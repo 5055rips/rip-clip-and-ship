@@ -44,7 +44,7 @@ public sealed class LoopbackFeed : IDisposable
     public static LoopbackFeed Start(uint processId, bool exclude, int volumePercent) =>
         new(processId, exclude, volumePercent, Kind.Process, null);
 
-    // The sound-device mix. Per-app loopback keeps browser audio and shreds the game.
+    // Whole speaker mix. Used only when the game process is not in front.
     public static LoopbackFeed StartSpeakers(int volumePercent) =>
         new(0, false, volumePercent, Kind.RenderLoopback, null);
 

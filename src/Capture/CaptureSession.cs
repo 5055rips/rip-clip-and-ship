@@ -24,7 +24,7 @@ public sealed class CaptureSession : IDisposable
         }
     }
 
-    public bool Start(string ffmpeg, AppSettings settings, EncoderKind encoder, string? microphone)
+    public bool Start(string ffmpeg, AppSettings settings, EncoderKind encoder, string? microphone, uint gameProcessId = 0)
     {
         lock (_gate)
         {
@@ -53,23 +53,24 @@ public sealed class CaptureSession : IDisposable
                 {
                     try
                     {
-                        _gameFeed = LoopbackFeed.Start(discord, exclude: true, settings.GameVolume);
                         _discordFeed = LoopbackFeed.Start(discord, exclude: false, settings.DiscordVolume);
-                        gamePipe = _gameFeed.ClientPath;
                         discordPipe = _discordFeed.ClientPath;
                     }
                     catch (Exception ex)
                     {
-                        _gameFeed?.Dispose();
                         _discordFeed?.Dispose();
-                        _gameFeed = null;
                         _discordFeed = null;
                         LastError = ex.Message;
                     }
                 }
             }
 
-            if (gamePipe == null)
+            if (gameProcessId != 0)
+            {
+                _gameFeed = LoopbackFeed.Start(gameProcessId, exclude: false, settings.GameVolume);
+                gamePipe = _gameFeed.ClientPath;
+            }
+            else
             {
                 _gameFeed = LoopbackFeed.StartSpeakers(settings.GameVolume);
                 gamePipe = _gameFeed.ClientPath;

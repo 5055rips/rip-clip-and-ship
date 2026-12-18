@@ -484,7 +484,7 @@ public sealed class AppHost : IDisposable
             }
         }
 
-        if (!_capture.Start(_ffmpeg, _settings, _encoder, mic) && !_toldStartError)
+        if (!_capture.Start(_ffmpeg, _settings, _encoder, mic, _games?.ForegroundId() ?? 0) && !_toldStartError)
         {
             _toldStartError = true;
             Balloon(_capture.LastError ?? "Capture did not start.");

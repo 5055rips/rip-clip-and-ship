@@ -24,6 +24,14 @@ public sealed class GameWatch : IDisposable
 
     public bool IsInFront() => IsWatchedForeground();
 
+    public uint ForegroundId()
+    {
+        HashSet<string> names;
+        lock (_gate)
+            names = _names;
+        return ForegroundId(names);
+    }
+
     public bool IsGameRunning()
     {
         HashSet<string> names;
@@ -116,22 +124,32 @@ public sealed class GameWatch : IDisposable
             names = _names;
         if (names.Count == 0)
             return false;
+        return ForegroundId(names) != 0;
+    }
+
+    private static uint ForegroundId(HashSet<string> names)
+    {
+        if (names.Count == 0)
+            return 0;
         var hwnd = User32.GetForegroundWindow();
         if (hwnd == IntPtr.Zero)
-            return false;
+            return 0;
         User32.GetWindowThreadProcessId(hwnd, out var pid);
         if (pid == 0)
-            return false;
+            return 0;
         try
         {
             using var process = Process.GetProcessById((int)pid);
             var name = process.ProcessName;
-            return names.Contains(name) || names.Contains(name + ".exe");
+            if (names.Contains(name) || names.Contains(name + ".exe"))
+                return pid;
         }
         catch
         {
-            return false;
+            // The game can close between the check and the open.
         }
+
+        return 0;
     }
 
     public static bool Matches(string processName, IEnumerable<string> configured) =>
