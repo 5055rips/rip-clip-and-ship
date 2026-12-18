@@ -80,7 +80,56 @@ public partial class EditorWindow : ToolWindow
         _clips.Add(frame);
         ClipStrip.Children.Add(frame);
         EmptyText.Visibility = Visibility.Collapsed;
+        LayoutClips();
         ShowPicker();
+    }
+
+    private void OnClipStripSize(object sender, SizeChangedEventArgs e) => LayoutClips();
+
+    private void LayoutClips()
+    {
+        var available = ClipScroller.ViewportWidth;
+        if (available < 40)
+            available = ClipStrip.ActualWidth;
+        if (available < 40)
+            return;
+
+        const double gap = 12;
+        const double ideal = 280;
+        var columns = Math.Max(1, (int)Math.Floor((available + gap) / (ideal + gap)));
+        var width = (available - gap * columns) / columns;
+        if (width < 200 && columns > 1)
+        {
+            columns--;
+            width = (available - gap * columns) / columns;
+        }
+
+        width = Math.Max(160, width);
+        var picture = width * 9 / 16;
+        foreach (var child in ClipStrip.Children)
+        {
+            if (child is Border card)
+                ResizeCard(card, width, picture);
+        }
+    }
+
+    private static void ResizeCard(Border card, double width, double picture)
+    {
+        card.Width = width;
+        if (card.Child is not Grid grid)
+            return;
+        var foundPicture = false;
+        foreach (var item in grid.Children)
+        {
+            if (item is StackPanel stack && stack.Children.Count > 0 && stack.Children[0] is FrameworkElement element)
+            {
+                element.Height = picture;
+                foundPicture = true;
+            }
+        }
+
+        if (!foundPicture)
+            grid.Height = picture;
     }
 
     private static Button TrashButton()
@@ -207,6 +256,7 @@ public partial class EditorWindow : ToolWindow
         };
         ClipStrip.Children.Add(_processing);
         EmptyText.Visibility = Visibility.Collapsed;
+        LayoutClips();
         ShowPicker();
     }
 

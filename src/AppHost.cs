@@ -97,6 +97,7 @@ public sealed class AppHost : IDisposable
         _capture = new CaptureSession();
         _hotkey = new GlobalHotkey();
         _hotkey.Pressed += () => SaveClip(null);
+        ClipCue.Warmup();
         if (!_hotkey.Register(_settings.Hotkey))
             Balloon("Hotkey is already in use.");
 
@@ -504,6 +505,7 @@ public sealed class AppHost : IDisposable
 
     private async Task ClipAfterDeath(string name)
     {
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(CueIfRecording);
         void OnLeft() => System.Windows.Application.Current?.Dispatcher.BeginInvoke(ShowDeathProcessing);
         Interlocked.Exchange(ref _deathHold, 1);
         try
@@ -543,6 +545,15 @@ public sealed class AppHost : IDisposable
         }
     }
 
+    private void CueIfRecording()
+    {
+        if (_ffmpeg == null || _capture == null)
+            return;
+        if (!_capture.IsRunning && _capture.Ring.DurationSeconds < 0.25)
+            return;
+        ClipCue.Play();
+    }
+
     private void ShowDeathProcessing()
     {
         var window = _editor ?? _pending ?? CreateEditor();
@@ -569,6 +580,13 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
+            var heard = false;
+            if (character == null && _capture.Ring.DurationSeconds >= 0.25)
+            {
+                ClipCue.Play();
+                heard = true;
+            }
+
             var bytes = _capture.Ring.Snapshot();
             var duration = _capture.Ring.DurationSeconds;
             if (bytes.Length < TsRing.PacketSize * 20)
@@ -581,6 +599,8 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
+            if (character == null && !heard)
+                ClipCue.Play();
             Directory.CreateDirectory(_settings.SaveFolder);
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff");
             var master = Path.Combine(_settings.SaveFolder, stamp + ".mp4");

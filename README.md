@@ -2,9 +2,7 @@
 
 # Rip Clip & Ship
 
-Rip Clip & Ship keeps the last few minutes of a game, trims them, and copies a file small enough to paste into Discord.
-
-It is a Windows tray app. Recording runs only while a watched game is the window in front. One hotkey saves that buffer. The editor opens when you leave the game, so it does not sit on top of the match.
+Rip Clip & Ship allows you to easily capture the last few minutes of a game, trim the video and quickly share the video in Discord without any hassle.
 
 ## Why
 
@@ -12,13 +10,9 @@ I wanted a light way for people in our community to record gameplay. Common reco
 
 ## Features
 
-- Replay buffer. Nothing is written until you save. A new install keeps the last 5 minutes.
-- One hotkey saves a clip. Saves from the same session stay in one list. Pick a thumbnail to trim it.
-- Drag the start and end, then copy a file sized for Discord onto the clipboard.
-- Records the game window, not the rest of the monitor.
-- A death in the Path of Exile log can save itself. Recording continues for the post-roll you set, even if you minimize. The list shows Processing until the file is ready.
-- Optional microphone, and an optional Discord call track kept separate from the game.
-- Hardware encoding only, through the GPU driver already on the PC. No watermark.
+- One hotkey saves a clip. Saves from the same session stay in one list. Pick a thumbnail to trim or delete it.
+- Drag the start and end, then copy and paste a file sized for Discord into the channel.
+- A death in the Path of Exile log can save itself.
 
 ## Requirements
 

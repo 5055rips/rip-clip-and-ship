@@ -18,11 +18,15 @@ public sealed class LoopbackFeed : IDisposable
 
     public string ClientPath { get; }
 
+    private static long _omitUntil;
+    private bool _leaksOwnAudio;
+
     private enum Kind
     {
         Process,
         RenderLoopback,
         CaptureDevice,
+        Speakers,
     }
 
     private LoopbackFeed(uint processId, bool exclude, int volumePercent, Kind kind, string? deviceName)
@@ -41,8 +45,18 @@ public sealed class LoopbackFeed : IDisposable
     public static LoopbackFeed Start(uint processId, bool exclude, int volumePercent) =>
         new(processId, exclude, volumePercent, Kind.Process, null);
 
+    // Desktop mix with this app left out, so the shutter is not in the clip.
     public static LoopbackFeed StartSpeakers(int volumePercent) =>
-        new(0, false, volumePercent, Kind.RenderLoopback, null);
+        new(0, false, volumePercent, Kind.Speakers, null);
+
+    internal static void OmitOwnSound(TimeSpan duration)
+    {
+        var until = Stopwatch.GetTimestamp() + (long)(duration.TotalSeconds * Stopwatch.Frequency);
+        Interlocked.Exchange(ref _omitUntil, until);
+    }
+
+    private static bool OmittingOwnSound =>
+        Stopwatch.GetTimestamp() < Interlocked.Read(ref _omitUntil);
 
     public static LoopbackFeed StartMicrophone(string? deviceName, int volumePercent) =>
         new(0, false, volumePercent, Kind.CaptureDevice, deviceName);
@@ -119,15 +133,35 @@ public sealed class LoopbackFeed : IDisposable
                 return;
             }
 
+            IAudioClient? shieldClient = null;
+            IAudioCaptureClient? shield = null;
+            if (_leaksOwnAudio && TryOpenProcess((uint)Environment.ProcessId, true, out var opened, out var openedCapture))
+            {
+                shieldClient = opened;
+                shield = openedCapture;
+            }
+
             client.Start();
+            if (shieldClient != null && shieldClient.Start() < 0)
+            {
+                shieldClient = null;
+                shield = null;
+            }
+
             var silence = new byte[48000 / 50 * blockAlign];
             var clock = Stopwatch.StartNew();
             long sentFrames = 0;
             while (!_cancel.IsCancellationRequested)
             {
-                capture.GetNextPacketSize(out var frames);
+                // While the shutter plays, write the mix that leaves this app out.
+                var omit = shield != null && OmittingOwnSound;
+                var source = omit ? shield! : capture;
+                var other = omit ? capture : shield;
+                source.GetNextPacketSize(out var frames);
                 if (frames == 0)
                 {
+                    if (other != null)
+                        Discard(other);
                     // An empty read means the next packet is not ready yet. Padding there chops the sound.
                     var expected = clock.ElapsedTicks * 48000 / Stopwatch.Frequency;
                     var behind = expected - sentFrames;
@@ -145,7 +179,7 @@ public sealed class LoopbackFeed : IDisposable
                     continue;
                 }
 
-                capture.GetBuffer(out var data, out frames, out var flags, out _, out _);
+                source.GetBuffer(out var data, out frames, out var flags, out _, out _);
                 var bytes = frames * blockAlign;
                 if ((flags & 2) != 0 || data == IntPtr.Zero)
                 {
@@ -165,11 +199,14 @@ public sealed class LoopbackFeed : IDisposable
                     _pipe.Write(raw, 0, raw.Length);
                 }
 
-                capture.ReleaseBuffer(frames);
+                source.ReleaseBuffer(frames);
+                if (other != null)
+                    Discard(other);
                 sentFrames += frames;
             }
 
             client.Stop();
+            shieldClient?.Stop();
         }
         catch
         {
@@ -195,35 +232,78 @@ public sealed class LoopbackFeed : IDisposable
         }
     }
 
+    private static void Discard(IAudioCaptureClient capture)
+    {
+        while (true)
+        {
+            capture.GetNextPacketSize(out var frames);
+            if (frames == 0)
+                return;
+            capture.GetBuffer(out _, out frames, out _, out _, out _);
+            capture.ReleaseBuffer(frames);
+        }
+    }
+
     private bool TryCapture(out IAudioClient client, out IAudioCaptureClient capture, out int blockAlign)
     {
+        client = null!;
+        capture = null!;
+        blockAlign = 4;
+        _leaksOwnAudio = false;
         try
         {
+            if (_kind == Kind.Speakers)
+            {
+                try
+                {
+                    if (TryOpenProcess((uint)Environment.ProcessId, true, out client, out capture))
+                        return true;
+                }
+                catch
+                {
+                    client = null!;
+                    capture = null!;
+                }
+
+                _leaksOwnAudio = true;
+                return TryEndpointCapture(true, out client, out capture, out blockAlign);
+            }
+
             if (_kind == Kind.Process)
-                return TryProcessCapture(out client, out capture, out blockAlign);
-            return TryEndpointCapture(_kind == Kind.RenderLoopback, out client, out capture, out blockAlign);
+            {
+                if (!TryOpenProcess(_processId, _exclude, out client, out capture))
+                    return false;
+                _leaksOwnAudio = _exclude && _processId != (uint)Environment.ProcessId;
+                return true;
+            }
+
+            var render = _kind == Kind.RenderLoopback;
+            if (!TryEndpointCapture(render, out client, out capture, out blockAlign))
+                return false;
+            _leaksOwnAudio = render;
+            return true;
         }
         catch
         {
             client = null!;
             capture = null!;
             blockAlign = 4;
+            _leaksOwnAudio = false;
             return false;
         }
     }
 
-    private bool TryProcessCapture(out IAudioClient client, out IAudioCaptureClient capture, out int blockAlign)
+    private bool TryOpenProcess(uint processId, bool exclude, out IAudioClient client, out IAudioCaptureClient capture)
     {
         client = null!;
         capture = null!;
-        blockAlign = 4;
         var iid = typeof(IAudioClient).GUID;
         var handler = new Completion();
         var blob = new ActivationParams
         {
             ActivationType = 1,
-            ProcessId = _processId,
-            Mode = _exclude ? 1u : 0u,
+            ProcessId = processId,
+            Mode = exclude ? 1u : 0u,
         };
         var blobPtr = Marshal.AllocHGlobal(Marshal.SizeOf<ActivationParams>());
         Marshal.StructureToPtr(blob, blobPtr, false);
