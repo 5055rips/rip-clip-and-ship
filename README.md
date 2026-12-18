@@ -117,8 +117,6 @@ Clips, settings, and the game log stay on the computer. The app does not upload 
 - Hardware H.264, or AV1 when Settings has it selected: `h264_nvenc` / `av1_nvenc`, `h264_amf` / `av1_amf`, or `h264_qsv` / `av1_qsv`
 - The watched game window, or the whole monitor when that game is fullscreen
 - That game's audio, the microphone, and Discord through WASAPI
-- Hotkey through `RegisterHotKey`
-- The Discord file is a clipboard file drop
 
 ## What this does not do
 
