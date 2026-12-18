@@ -79,7 +79,7 @@ The editor and settings windows are excluded from capture.
 
 ## Defaults
 
-A new install keeps the last 5 minutes at 1080p, 60 fps, and Medium quality, and sizes the Discord file to 20 MB. The hotkey is Ctrl+Alt+F9. Clips go to `Videos\Rips`. The microphone, the Discord track, and the death clip stay off until you turn them on. That buffer is about 450 MB of RAM, and Settings shows the figure for the numbers you choose. Settings and the capture log are in `%AppData%\RipClipShip`.
+A new install keeps the last 5 minutes at 1080p, 60 fps, and Medium quality, and sizes the Discord file to 20 MB. The hotkey is Ctrl+Alt+F9. Clips go to `Videos\Rips`. The microphone and the Discord track stay off until you turn them on. A death in the log saves a clip. That buffer is about 450 MB of RAM, and Settings shows the figure for the numbers you choose. Settings and the capture log are in `%AppData%\RipClipShip`.
 
 ## Death clip
 

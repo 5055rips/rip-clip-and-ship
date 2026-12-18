@@ -27,7 +27,7 @@ public sealed class AppSettings
     public int MicrophoneVolume { get; set; } = 100;
     public bool RecordDiscord { get; set; }
     public int DiscordVolume { get; set; } = 100;
-    public bool AutoClipOnDeath { get; set; }
+    public bool AutoClipOnDeath { get; set; } = true;
     public List<string> ClientLogs { get; set; } =
     [
         @"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt",
