@@ -4,23 +4,29 @@
 
 <h1 align="center">Rip Clip &amp; Ship</h1>
 
-<p align="center">Clip the last few minutes of a game, trim the video, and paste it into Discord.</p>
+<p align="center">Save the last few minutes of gameplay, trim the highlight, and paste it straight into Discord. No watermarks, no accounts, and no overlays.</p>
 
-## Why
+## Why use it
 
-Rip Clip &amp; Ship keeps the last few minutes of gameplay while you play. Press a hotkey to save a clip, trim the part you want, and paste a file into Discord. Clips are saved without a watermark, and there is no account to create.
+Rip Clip &amp; Ship keeps a rolling buffer while you play. Hit a hotkey to save a clip, trim down to the good part, and copy the file to your clipboard so you can paste it into Discord.
 
-## Settings
+- **No watermarks or accounts**
+- **Automatic death clips for Path of Exile**, from new deaths in the game log after launch
+- **Discord exports** that keep the original quality under your limit and compress larger clips to fit
+- **Separate audio tracks** for game audio, your microphone, and Discord
+- **Capture that stays outside the game**, with no injection, drivers, overlays, or memory reading
+
+## Recording and settings
 
 <table>
 <tr>
 <td valign="top">
 
+Recording keeps going while the game is open, even if you minimize it or switch to another window. It records the game window, or the whole monitor when the game is fullscreen. Press `Ctrl+Alt+F9` to save a clip and open the editor. You can change that hotkey in Settings.
+
 Video settings are easy to set to your preference, with an estimate of file size and RAM usage shown below. Clip length is how long a saved clip can be, and 5 minutes is the usual choice.
 
-Recording stays on while the game is open, even if you minimize it or switch to another window. It records the game window, or the whole monitor when the game is fullscreen. Press your hotkey to save the clip and open the editor. The default shortcut is Ctrl+Alt+F9.
-
-You can also choose the save folder, the Discord size limit, the hotkey, and the volume. Microphone and Discord audio are optional. Discord is recorded as everyone in the call together.
+You can also choose the save folder, the Discord size limit, and the volume. Microphone and Discord audio are off until you turn them on. Discord is recorded as everyone in the call together.
 
 </td>
 <td valign="top" width="340">
@@ -31,7 +37,7 @@ You can also choose the save folder, the Discord size limit, the hotkey, and the
 </tr>
 </table>
 
-## Preview and editing
+## Preview and trimming
 
 <p align="center">
   <img src="docs/clips.png" alt="Clips saved in this session" width="860">
@@ -54,6 +60,17 @@ Pick a size that Discord will accept. 20 MB is the Discord free limit (no Nitro)
 If the trimmed clip is already under that size, it keeps the original quality. If it is larger, it is compressed to fit.
 
 Copy for Discord puts the file on your clipboard. Go to the channel you want to share the video in and paste it in (Ctrl+V).
+
+## Path of Exile death clips
+
+When you play Path of Exile, the app watches the game log and saves a clip when you die. It reads lines written after the app starts. A death looks like one of these:
+
+```
+[INFO Client 101948] : Name has been slain.
+[INFO Client 101948] : Name has committed suicide.
+```
+
+Chat is ignored. The "You have died N times." line at login is left alone.
 
 ## Updates
 
@@ -86,17 +103,17 @@ Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship
 
 Clips are saved to `Videos\Rips`. Settings are stored in `%AppData%\RipClipShip`.
 
+The app is not code-signed, so Windows may warn you the first time you run it.
+
 ## Check the download
 
-Each release lists the SHA-256 of `RipClipShip-win-x64.zip`. The same line is in `SHA256SUMS.txt` on that release.
+Each release includes `SHA256SUMS.txt`. In PowerShell, from the download folder:
 
 ```
 Get-FileHash .\RipClipShip-win-x64.zip -Algorithm SHA256
 ```
 
-The hash should match `SHA256SUMS.txt`.
-
-The app is not code-signed, so Windows may warn you the first time you run it.
+Compare that hash with the one in `SHA256SUMS.txt`.
 
 ## Open source
 
@@ -110,27 +127,9 @@ FFmpeg is included as a separate program under the LGPL-2.1-or-later license. Se
 - FFmpeg
 - Hardware encoding on NVIDIA, AMD, or Intel graphics
 
-## What this does not do
-
-- It stays outside the game. It does not inject into the game, install a driver, or draw an overlay.
-- It does not read game memory. A death clip reads the game's log.
-- It does not upload your clips or settings.
-- Discord audio is everyone in the call together, so it cannot be split by person.
-
 ## Defaults
 
 Out of the box, recording is 1080p, 60 fps, and Medium quality. The Discord file limit is 20 MB, and the hotkey is Ctrl+Alt+F9. Microphone and Discord audio stay off until you turn them on. In Path of Exile, a death saves a clip. At these settings the replay uses about 435 MB of RAM.
-
-## Death clip
-
-In Path of Exile, the app watches the game log and saves a clip when you die. It reads lines written after the app starts. A death looks like one of these:
-
-```
-[INFO Client 101948] : Name has been slain.
-[INFO Client 101948] : Name has committed suicide.
-```
-
-Chat is ignored. The "You have died N times." line at login is left alone.
 
 ## Build
 
