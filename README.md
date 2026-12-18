@@ -53,7 +53,7 @@ Pick a size that Discord will accept. 20 MB is the Discord free limit (no Nitro)
 
 If your trim is already under that limit, the copy stays at the original quality. The clip in the screenshot is about 7.4 MB, so it fits under 20 MB. If the selection is larger than the limit, it is compressed to fit.
 
-Copy for Discord puts the file on your clipboard. Click the Discord message box and press Ctrl+V.
+Copy for Discord puts the file on your clipboard. Go to the channel you want to share the video in and paste it in (Ctrl+V).
 
 ## Updates
 
