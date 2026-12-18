@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace RipClipShip;
 
@@ -86,7 +87,7 @@ public static class UpdateCheck
         if (!TryVersion(version, out _))
             return null;
         var notes = root.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
-            ? body.GetString() ?? ""
+            ? VisibleNotes(body.GetString() ?? "")
             : "";
         var page = root.TryGetProperty("html_url", out var html) ? html.GetString() ?? "" : "";
         var assetUrl = "";
@@ -107,12 +108,23 @@ public static class UpdateCheck
         return new ReleaseInfo
         {
             Version = version,
-            Notes = notes.Trim(),
+            Notes = notes,
             Page = page,
             AssetUrl = assetUrl,
             Sha256 = sha,
         };
     }
+
+    public static string VisibleNotes(string notes)
+    {
+        if (string.IsNullOrEmpty(notes))
+            return "";
+        return VerifyNotes.Replace(notes, "").Trim();
+    }
+
+    private static readonly Regex VerifyNotes = new(
+        @"<!--\s*verify\s*-->.*?<!--\s*/verify\s*-->",
+        RegexOptions.CultureInvariant | RegexOptions.Singleline | RegexOptions.Compiled);
 
     public static string ExtractChecked(string zipPath, string dest)
     {

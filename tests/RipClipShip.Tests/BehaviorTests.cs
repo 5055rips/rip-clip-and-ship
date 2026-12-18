@@ -300,6 +300,17 @@ public class UpdateTests
         Assert.NotNull(info);
         Assert.Equal("0.2.0", info.Version);
         Assert.Equal("Buffer fix.", info.Notes);
+        var withCheck = UpdateCheck.Parse("""
+            {
+              "tag_name": "v0.2.0",
+              "body": "Buffer fix.\n\n<!-- verify -->\n## Verify\n\nSHA-256 of `RipClipShip-win-x64.zip`: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`\n\nVirusTotal: https://www.virustotal.com/gui/file/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n<!-- /verify -->\n",
+              "assets": []
+            }
+            """);
+        Assert.NotNull(withCheck);
+        Assert.Equal("Buffer fix.", withCheck.Notes);
+        Assert.DoesNotContain("verify", withCheck.Notes, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("virustotal", withCheck.Notes, StringComparison.OrdinalIgnoreCase);
         Assert.True(UpdateCheck.IsReleaseAsset(info.AssetUrl));
         Assert.Equal(64, info.Sha256.Length);
         Assert.False(UpdateCheck.IsReleaseAsset("https://example.com/RipClipShip-win-x64.zip"));

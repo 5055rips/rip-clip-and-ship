@@ -38,7 +38,7 @@ Each release lists the SHA-256 of `RipClipShip-win-x64.zip`. The same line is in
 Get-FileHash .\RipClipShip-win-x64.zip -Algorithm SHA256
 ```
 
-The hash should match the release page. The release notes also link that hash on VirusTotal. The updater reads the digest GitHub stores on the zip and refuses a file that does not match.
+The hash should match `SHA256SUMS.txt`. The updater checks the zip before it installs.
 
 The executable is not code-signed, so Windows SmartScreen warns the first time.
 

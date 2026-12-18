@@ -15,7 +15,7 @@ public partial class UpdateWindow : ToolWindow
         InitializeComponent();
         Heading.Text = release.Version + " is on GitHub. This copy is " + StackInfo.Version + ".";
         Notes.Text = string.IsNullOrWhiteSpace(release.Notes) ? "No notes on this release." : release.Notes;
-        Status.Text = "The zip is " + UpdateSource.AssetName + ". The SHA-256 from GitHub is checked before anything is replaced.";
+        Status.Text = "The download is checked before anything is replaced.";
     }
 
     private async void OnInstall(object sender, RoutedEventArgs e)
