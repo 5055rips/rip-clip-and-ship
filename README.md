@@ -70,7 +70,7 @@ When you play Path of Exile, the app watches the game log and saves a clip when 
 [INFO Client 101948] : Name has committed suicide.
 ```
 
-Chat messages are ignored, and the login "You have died N times." line does not trigger a clip.
+All other lines are ignored.
 
 ## Updates
 
