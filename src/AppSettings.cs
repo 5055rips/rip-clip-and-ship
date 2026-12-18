@@ -7,6 +7,7 @@ public sealed class AppSettings
     public int BufferSeconds { get; set; } = 300;
     public string Resolution { get; set; } = "1080p";
     public string Quality { get; set; } = "Medium";
+    public string Codec { get; set; } = "H.264";
     public int RecordMbps { get; set; } = 12;
     public int FrameRate { get; set; } = 60;
     public int MaxHeight { get; set; } = 1080;
@@ -45,6 +46,8 @@ public sealed class AppSettings
         get
         {
             var mbps = Quality == "Custom" ? RecordMbps : Bitrate.PresetMbps(Quality, Resolution);
+            if (Codec == "AV1" && Quality != "Custom")
+                mbps = Bitrate.Av1Mbps(mbps);
             if (FrameRate >= 120)
                 mbps = Math.Min(80, mbps * 13 / 10);
             return mbps;
@@ -103,6 +106,7 @@ public static class SettingsStore
             "Low" or "High" or "Custom" => settings.Quality,
             _ => "Medium",
         };
+        settings.Codec = settings.Codec == "AV1" ? "AV1" : "H.264";
         settings.RecordMbps = Math.Clamp(settings.RecordMbps, 2, 80);
         settings.FrameRate = settings.FrameRate switch
         {

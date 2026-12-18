@@ -22,6 +22,16 @@ public class BitrateTests
     {
         Assert.Equal(12, Bitrate.PresetMbps("Medium", "1080p"));
         Assert.Equal(32, Bitrate.PresetMbps("High", "1440p"));
+        Assert.Equal(7, Bitrate.Av1Mbps(12));
+        Assert.Equal(12, Bitrate.Av1Mbps(20));
+        var guide = Bitrate.Choices("Medium", "AV1", "1080p", 60, 12, av1Available: true);
+        Assert.Contains("51 MB", guide);
+        Assert.Contains("87 MB", guide);
+        Assert.Contains("H.264", guide);
+        Assert.DoesNotContain("Mbps", guide);
+        Assert.Contains("108 MB", Bitrate.Choices("Medium", "H.264", "1080p", 120, 12, av1Available: false));
+        Assert.DoesNotContain("AV1", Bitrate.Choices("Medium", "H.264", "1080p", 60, 12, av1Available: false));
+        Assert.Contains("both codecs", Bitrate.Choices("Custom", "AV1", "1080p", 60, 12, av1Available: true));
     }
 
     [Fact]
@@ -36,12 +46,49 @@ public class BitrateTests
         Assert.Contains(@"\\.\pipe\discord", args);
         Assert.Contains("rawvideo", args);
         Assert.Contains("nv12", args);
+        Assert.Contains("12000k", args);
+        Assert.Contains("ll", args);
         Assert.Contains("h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0", args);
         Assert.DoesNotContain(args, arg => arg.Contains("ddagrab", StringComparison.Ordinal));
         Assert.DoesNotContain("wasapi", args);
         var cpu = CaptureArguments.Record(settings, EncoderKind.Amf, 1920, 1080, @"\\.\pipe\frame", null, @"\\.\pipe\game", null);
         Assert.Contains(cpu, arg => arg.Contains("h264_amf", StringComparison.Ordinal));
         Assert.Contains(cpu, arg => arg.Contains("h264_metadata=colour_primaries=1", StringComparison.Ordinal));
+        settings.Codec = "AV1";
+        var av1 = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1920, 1080, @"\\.\pipe\frame", null, @"\\.\pipe\game", null);
+        Assert.Contains(av1, arg => arg.Contains("av1_nvenc", StringComparison.Ordinal));
+        Assert.Contains("frag_keyframe+empty_moov+default_base_moof", av1);
+        Assert.Contains("7000k", av1);
+        Assert.Contains("hq", av1);
+        Assert.Contains("-spatial-aq", av1);
+        Assert.DoesNotContain(av1, arg => arg.Contains("h264_", StringComparison.Ordinal));
+        var share = CaptureArguments.Fit("in.mp4", "out.mp4", EncoderKind.Nvenc, 2_000_000, codec: "AV1");
+        Assert.Contains("p6", share);
+        Assert.Contains("vbr", share);
+        Assert.Contains("qres", share);
+        var fit = CaptureArguments.Fit("in.mp4", "out.mp4", EncoderKind.Qsv, 2_000_000, codec: "AV1");
+        Assert.Contains(fit, arg => arg.Contains("av1_qsv", StringComparison.Ordinal));
+        var preview = CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, hardwareDecode: true);
+        Assert.Contains("av1_cuvid", preview);
+        Assert.Contains("h264_nvenc", preview);
+        Assert.Contains("scale=-2:min(720\\,ih)", preview);
+        Assert.DoesNotContain("av1_nvenc", preview);
+        var still = ClipExport.Still("clip.mp4");
+        Assert.Contains("pipe:1", still);
+        Assert.Contains("mjpeg", still);
+        Assert.Contains("1", still);
+        Assert.DoesNotContain(still, arg => arg.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Av1BrandMarksAPreviewCandidate()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ripclipship-av1-brand.mp4");
+        File.WriteAllBytes(path, "xxxxftypisomav01iso2mp41"u8.ToArray());
+        Assert.True(PreviewFile.IsAv1(path));
+        File.WriteAllBytes(path, "xxxxftypisomiso2avc1mp41"u8.ToArray());
+        Assert.False(PreviewFile.IsAv1(path));
+        File.Delete(path);
     }
 
     [Fact]
@@ -172,6 +219,57 @@ public class HotkeyTests
     public void RejectsABareKey()
     {
         Assert.False(GlobalHotkey.TryParse("F9", out _, out _));
+    }
+}
+
+public class Mp4RingTests
+{
+    [Fact]
+    public void KeepsTheInitAndTheLatestFragments()
+    {
+        var ring = new Mp4Ring(2, 50_000_000);
+        ring.Append(Box("ftyp", 8));
+        ring.Append(Box("moov", 16));
+        for (var i = 0; i < 4; i++)
+        {
+            ring.Append(Box("moof", 8));
+            ring.Append(Box("mdat", 32));
+        }
+
+        var snap = ring.Snapshot();
+        Assert.Equal("ftyp", Name(snap, 0));
+        Assert.Equal(3, Count(snap, "moof"));
+        Assert.InRange(ring.DurationSeconds, 2, 3);
+    }
+
+    private static byte[] Box(string type, int size)
+    {
+        var box = new byte[size];
+        box[0] = (byte)(size >> 24);
+        box[1] = (byte)(size >> 16);
+        box[2] = (byte)(size >> 8);
+        box[3] = (byte)size;
+        System.Text.Encoding.ASCII.GetBytes(type).CopyTo(box, 4);
+        return box;
+    }
+
+    private static string Name(byte[] data, int offset) => System.Text.Encoding.ASCII.GetString(data, offset + 4, 4);
+
+    private static int Count(byte[] data, string type)
+    {
+        var found = 0;
+        var offset = 0;
+        while (offset + 8 <= data.Length)
+        {
+            var size = (data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3];
+            if (size < 8 || offset + size > data.Length)
+                break;
+            if (Name(data, offset) == type)
+                found++;
+            offset += size;
+        }
+
+        return found;
     }
 }
 

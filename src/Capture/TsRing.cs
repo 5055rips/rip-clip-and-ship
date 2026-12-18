@@ -1,8 +1,15 @@
 namespace RipClipShip.Capture;
 
+public interface IClipBuffer
+{
+    double DurationSeconds { get; }
+    void Append(ReadOnlySpan<byte> data);
+    byte[] Snapshot();
+}
+
 // MPEG-TS ring. One segment is one GOP. Capture asks for a keyframe every second,
 // and the muxer marks that packet with random_access_indicator.
-public sealed class TsRing
+public sealed class TsRing : IClipBuffer
 {
     public const int PacketSize = 188;
 

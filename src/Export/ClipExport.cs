@@ -2,11 +2,14 @@ namespace RipClipShip.Export;
 
 public static class ClipExport
 {
-    public static string Remux(string ffmpeg, byte[] transportStream, string mp4Path)
+    public static string Remux(string ffmpeg, byte[] media, string mp4Path, bool fragmentedMp4 = false)
     {
-        var tsPath = Path.ChangeExtension(mp4Path, ".ts");
-        Directory.CreateDirectory(Path.GetDirectoryName(mp4Path)!);
-        File.WriteAllBytes(tsPath, transportStream);
+        var folder = Path.GetDirectoryName(mp4Path)!;
+        var tsPath = fragmentedMp4
+            ? Path.Combine(folder, Path.GetFileNameWithoutExtension(mp4Path) + ".frag.mp4")
+            : Path.ChangeExtension(mp4Path, ".ts");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(tsPath, media);
         try
         {
             FfmpegRun.Run(ffmpeg, CaptureArguments.Remux(tsPath, mp4Path));
@@ -25,12 +28,12 @@ public static class ClipExport
         return dest;
     }
 
-    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0)
+    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264")
     {
         var bits = Bitrate.VideoBitsPerSecond(targetBytes, durationSeconds);
         for (var attempt = 0; attempt < 4; attempt++)
         {
-            FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, dest, encoder, bits, audioTracks, startSeconds, endSeconds));
+            FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, dest, encoder, bits, audioTracks, startSeconds, endSeconds, codec));
             var length = new FileInfo(dest).Length;
             if (length <= targetBytes)
                 return dest;
@@ -40,31 +43,47 @@ public static class ClipExport
         return dest;
     }
 
-    public static void Thumbnail(string ffmpeg, string video, string jpeg)
+    public static byte[]? Frame(string ffmpeg, string video)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(jpeg)!);
+        if (string.IsNullOrEmpty(ffmpeg) || !File.Exists(video))
+            return null;
         try
         {
-            FfmpegRun.Run(ffmpeg, Still(video, jpeg, "1"));
+            // The instant the recording starts is often a black frame. One second in is the picture.
+            var picture = Grab(ffmpeg, video, "1");
+            return picture ?? Grab(ffmpeg, video, "0");
         }
-        catch (FfmpegException)
+        catch (Exception ex) when (ex is IOException or FfmpegException)
         {
-            FfmpegRun.Run(ffmpeg, Still(video, jpeg, "0"));
+            return null;
         }
     }
 
-    private static string[] Still(string video, string jpeg, string seconds) =>
+    private static byte[]? Grab(string ffmpeg, string video, string seconds)
+    {
+        using var process = FfmpegRun.Start(ffmpeg, Still(video, seconds), redirectStdout: true);
+        var stderr = Task.Run(() => process.StandardError.ReadToEnd());
+        using var copy = new MemoryStream();
+        process.StandardOutput.BaseStream.CopyTo(copy);
+        process.WaitForExit();
+        stderr.Wait(2000);
+        if (process.ExitCode != 0 || copy.Length == 0)
+            return null;
+        return copy.ToArray();
+    }
+
+    public static IReadOnlyList<string> Still(string video, string seconds = "1") =>
     [
-        "-y",
-        "-ss",
-        seconds,
-        "-i",
-        video,
-        "-frames:v",
-        "1",
-        "-vf",
-        "scale=320:-2",
-        jpeg,
+        "-hide_banner",
+        "-loglevel", "error",
+        "-nostdin",
+        "-ss", seconds,
+        "-i", video,
+        "-frames:v", "1",
+        "-vf", "scale=320:-2",
+        "-f", "image2pipe",
+        "-c:v", "mjpeg",
+        "pipe:1",
     ];
 
     public static void CopyFileToClipboard(string path)

@@ -37,8 +37,11 @@
         <Button Content="Back" HorizontalAlignment="Left" Margin="0,0,0,12" Click="OnBack"/>
         <Grid Grid.Row="1">
             <Border Background="#0C0C0C">
-                <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close"
-                              ScrubbingEnabled="True" Stretch="Uniform" Volume="0" MediaOpened="OnMediaOpened"/>
+                <Grid>
+                    <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close"
+                                  ScrubbingEnabled="True" Stretch="Uniform" Volume="0" MediaOpened="OnMediaOpened"/>
+                    <Image x:Name="Poster" Stretch="Uniform" Visibility="Collapsed" IsHitTestVisible="False"/>
+                </Grid>
             </Border>
             <Button x:Name="PlayButton" Content="Play" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Click="OnPlay"/>
         </Grid>

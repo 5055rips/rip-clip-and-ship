@@ -71,8 +71,9 @@ public static class CaptureArguments
             args.Add("[a" + i + "]");
         }
 
-        args.AddRange(VideoEncoder(encoder, kbps, discord: false));
-        args.AddRange(ColorMetadata());
+        var av1 = settings.Codec == "AV1";
+        args.AddRange(VideoEncoder(encoder, kbps, discord: false, av1));
+        args.AddRange(ColorMetadata(av1));
         args.Add("-c:a");
         args.Add("aac");
         args.Add("-b:a");
@@ -93,12 +94,24 @@ public static class CaptureArguments
         args.Add("0");
         args.Add("-fps_mode");
         args.Add("cfr");
-        args.Add("-f");
-        args.Add("mpegts");
-        args.Add("-muxdelay");
-        args.Add("0");
-        args.Add("-muxpreload");
-        args.Add("0");
+        if (settings.Codec == "AV1")
+        {
+            // MPEG-TS from this FFmpeg build does not carry AV1. A fragment is one keyframe.
+            args.Add("-f");
+            args.Add("mp4");
+            args.Add("-movflags");
+            args.Add("frag_keyframe+empty_moov+default_base_moof");
+        }
+        else
+        {
+            args.Add("-f");
+            args.Add("mpegts");
+            args.Add("-muxdelay");
+            args.Add("0");
+            args.Add("-muxpreload");
+            args.Add("0");
+        }
+
         args.Add("pipe:1");
         return args;
     }
@@ -132,7 +145,8 @@ public static class CaptureArguments
         long videoBitsPerSecond,
         IReadOnlyList<int>? audioTracks = null,
         double startSeconds = 0,
-        double endSeconds = 0)
+        double endSeconds = 0,
+        string codec = "H.264")
     {
         var tracks = audioTracks == null || audioTracks.Count == 0 ? [0] : audioTracks;
         var args = new List<string>
@@ -175,8 +189,9 @@ public static class CaptureArguments
             args.Add("[a]");
         }
 
-        args.AddRange(VideoEncoder(encoder, Math.Max(150, videoBitsPerSecond / 1000), discord: true));
-        args.AddRange(ColorMetadata());
+        var av1 = codec == "AV1";
+        args.AddRange(VideoEncoder(encoder, Math.Max(150, videoBitsPerSecond / 1000), discord: true, av1));
+        args.AddRange(ColorMetadata(av1));
         args.Add("-pix_fmt");
         args.Add("yuv420p");
         args.Add("-c:a");
@@ -185,6 +200,46 @@ public static class CaptureArguments
         args.Add("128k");
         args.Add("-ac");
         args.Add("2");
+        args.Add("-movflags");
+        args.Add("+faststart");
+        args.Add(dest);
+        return args;
+    }
+
+    // The editor player cannot open AV1. This is a smaller H.264 copy used only for that preview.
+    public static IReadOnlyList<string> Preview(string source, string dest, EncoderKind encoder, bool hardwareDecode)
+    {
+        var args = new List<string>
+        {
+            "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
+        };
+        if (hardwareDecode)
+        {
+            args.Add("-c:v");
+            args.Add(encoder switch
+            {
+                EncoderKind.Amf => "av1_amf",
+                EncoderKind.Qsv => "av1_qsv",
+                _ => "av1_cuvid",
+            });
+        }
+
+        args.Add("-i");
+        args.Add(source);
+        args.Add("-map");
+        args.Add("0:v:0");
+        args.Add("-map");
+        args.Add("0:a?");
+        args.Add("-vf");
+        args.Add("scale=-2:min(720\\,ih)");
+        args.AddRange(VideoEncoder(encoder, 2500, discord: true, av1: false, fast: true));
+        args.Add("-c:a");
+        args.Add("copy");
+        // A keyframe every quarter second, so dragging the playhead can show that frame.
+        args.Add("-g");
+        args.Add("15");
+        args.Add("-bf");
+        args.Add("0");
         args.Add("-movflags");
         args.Add("+faststart");
         args.Add(dest);
@@ -219,11 +274,14 @@ public static class CaptureArguments
         input++;
     }
 
-    private static IEnumerable<string> ColorMetadata()
+    private static IEnumerable<string> ColorMetadata(bool av1)
     {
         // setparams on a filter does not reach the H.264 headers. The player reads these.
-        yield return "-bsf:v";
-        yield return "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0";
+        if (!av1)
+        {
+            yield return "-bsf:v";
+            yield return "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0";
+        }
         yield return "-colorspace";
         yield return "bt709";
         yield return "-color_primaries";
@@ -234,16 +292,17 @@ public static class CaptureArguments
         yield return "tv";
     }
 
-    private static IEnumerable<string> VideoEncoder(EncoderKind encoder, long kbps, bool discord)
+    private static IEnumerable<string> VideoEncoder(EncoderKind encoder, long kbps, bool discord, bool av1, bool fast = false)
     {
         var rate = kbps.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var name = FfmpegRun.VideoCodecName(encoder, av1);
         switch (encoder)
         {
             case EncoderKind.Amf:
                 yield return "-c:v";
-                yield return "h264_amf";
+                yield return name;
                 yield return "-quality";
-                yield return "balanced";
+                yield return fast ? "speed" : "balanced";
                 yield return "-rc";
                 yield return "cbr";
                 yield return "-b:v";
@@ -251,7 +310,7 @@ public static class CaptureArguments
                 break;
             case EncoderKind.Qsv:
                 yield return "-c:v";
-                yield return "h264_qsv";
+                yield return name;
                 yield return "-b:v";
                 yield return rate + "k";
                 yield return "-maxrate";
@@ -261,21 +320,38 @@ public static class CaptureArguments
                 break;
             default:
                 yield return "-c:v";
-                yield return "h264_nvenc";
+                yield return name;
                 yield return "-preset";
-                yield return discord ? "p5" : "p4";
+                yield return fast ? "p1" : av1 && discord ? "p6" : av1 ? "p5" : discord ? "p5" : "p4";
                 yield return "-tune";
-                yield return "ll";
+                yield return av1 ? "hq" : "ll";
                 yield return "-rc";
-                yield return "cbr";
+                yield return av1 && discord ? "vbr" : "cbr";
                 yield return "-b:v";
                 yield return rate + "k";
                 yield return "-maxrate";
                 yield return rate + "k";
                 yield return "-bufsize";
-                yield return rate + "k";
-                yield return "-profile:v";
-                yield return "high";
+                yield return (av1 && discord ? kbps * 2 : kbps).ToString(System.Globalization.CultureInfo.InvariantCulture) + "k";
+                if (av1)
+                {
+                    yield return "-spatial-aq";
+                    yield return "1";
+                    yield return "-temporal-aq";
+                    yield return "1";
+                    if (discord)
+                    {
+                        yield return "-multipass";
+                        yield return "qres";
+                    }
+                }
+
+                if (!av1)
+                {
+                    yield return "-profile:v";
+                    yield return "high";
+                }
+
                 if (!discord)
                 {
                     yield return "-forced-idr";

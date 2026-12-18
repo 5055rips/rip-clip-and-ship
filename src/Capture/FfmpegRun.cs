@@ -138,6 +138,53 @@ public static class FfmpegRun
         return names;
     }
 
+    public static string VideoCodecName(EncoderKind encoder, bool av1) => encoder switch
+    {
+        EncoderKind.Amf => av1 ? "av1_amf" : "h264_amf",
+        EncoderKind.Qsv => av1 ? "av1_qsv" : "h264_qsv",
+        _ => av1 ? "av1_nvenc" : "h264_nvenc",
+    };
+
+    public static bool SupportsAv1(string ffmpeg, EncoderKind encoder)
+    {
+        if (encoder == EncoderKind.None)
+            return false;
+        var name = VideoCodecName(encoder, av1: true);
+        var listed = Capture(ffmpeg, ["-hide_banner", "-encoders"]);
+        if (!listed.Contains(name, StringComparison.Ordinal))
+            return false;
+        try
+        {
+            using var process = Start(ffmpeg,
+            [
+                "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=black:s=256x256:r=30:d=0.1",
+                "-frames:v", "1",
+                "-c:v", name,
+                "-f", "null", "-",
+            ], redirectStdout: true);
+            if (!process.WaitForExit(8000))
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch
+                {
+                    // The probe can already be gone.
+                }
+
+                return false;
+            }
+
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static string Describe(EncoderKind encoder) => encoder switch
     {
         EncoderKind.Nvenc => "NVIDIA NVENC",

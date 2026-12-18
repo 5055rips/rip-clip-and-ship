@@ -30,6 +30,7 @@ public sealed class AppHost : IDisposable
     private static System.Drawing.Icon? _icon;
     private string? _ffmpeg;
     private EncoderKind _encoder = EncoderKind.None;
+    private bool _av1;
     private string? _microphone;
     private bool _toldStartError;
     private DateTime _startFailedAt;
@@ -74,18 +75,20 @@ public sealed class AppHost : IDisposable
             try
             {
                 _encoder = FfmpegRun.DetectEncoder(_ffmpeg);
+                _av1 = FfmpegRun.SupportsAv1(_ffmpeg, _encoder);
             }
             catch (Exception ex)
             {
                 Log(ex.Message);
                 _encoder = EncoderKind.None;
+                _av1 = false;
             }
         }
 
         if (!configured)
         {
             InstalledGames.Seed(_settings);
-            var first = new SetupWindow(_settings, EncoderLine(), MicDevices(), suggestInstalled: true);
+            var first = new SetupWindow(_settings, EncoderLine(), MicDevices(), suggestInstalled: true, av1Available: _av1);
             if (first.ShowDialog() == true)
                 _settings = first.Settings;
             SettingsStore.Save(_settings);
@@ -231,7 +234,7 @@ public sealed class AppHost : IDisposable
 
     private void OpenSetup()
     {
-        var window = new SetupWindow(_settings, EncoderLine(), MicDevices(), suggestInstalled: false);
+        var window = new SetupWindow(_settings, EncoderLine(), MicDevices(), suggestInstalled: false, av1Available: _av1);
         if (ShowModal(window))
             Apply(window.Settings);
     }
@@ -247,7 +250,7 @@ public sealed class AppHost : IDisposable
         if ((DateTime.UtcNow - _closedAt).TotalMilliseconds < 400)
             return;
 
-        var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(manual: true));
+        var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(manual: true), av1Available: _av1);
         if (ShowModal(window))
             Apply(window.Settings);
     }
@@ -386,8 +389,8 @@ public sealed class AppHost : IDisposable
         window = CreateEditor();
         foreach (var file in SavedClips(_settings.SaveFolder))
         {
-            var thumb = Path.ChangeExtension(file, ".jpg");
-            window.AddClip(file, File.Exists(thumb) ? thumb : null, 1);
+            ClipFiles.DiscardThumbnail(file);
+            window.AddClip(file, 1);
         }
 
         window.ShowLibrary();
@@ -435,8 +438,10 @@ public sealed class AppHost : IDisposable
         _pending = null;
         _editor = window;
         var reveal = !window.IsVisible;
+        window.Topmost = true;
         window.Show();
         window.Activate();
+        window.Topmost = false;
         if (reveal)
             window.ShowPicker();
     }
@@ -493,6 +498,13 @@ public sealed class AppHost : IDisposable
                 _microphone ??= LoopbackFeed.MicrophoneNames().FirstOrDefault();
                 mic = _microphone;
             }
+        }
+
+        if (_settings.Codec == "AV1" && !_av1)
+        {
+            _settings.Codec = "H.264";
+            SettingsStore.Save(_settings);
+            Balloon("This GPU can't encode AV1. Recording stays on H.264.");
         }
 
         var pid = gameProcessId != 0 ? gameProcessId : _games?.ForegroundId() ?? 0;
@@ -634,7 +646,8 @@ public sealed class AppHost : IDisposable
             var ffmpeg = _ffmpeg;
             try
             {
-                await Task.Run(() => ClipExport.Remux(ffmpeg, bytes, master));
+                var fragmented = _settings.Codec == "AV1";
+                await Task.Run(() => ClipExport.Remux(ffmpeg, bytes, master, fragmented));
             }
             catch (Exception ex)
             {
@@ -644,27 +657,30 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
-            string? thumb = null;
-            try
+            if (PreviewFile.IsAv1(master))
             {
-                thumb = Path.ChangeExtension(master, ".jpg");
-                var video = master;
-                var image = thumb;
-                await Task.Run(() => ClipExport.Thumbnail(ffmpeg, video, image));
-            }
-            catch (Exception ex)
-            {
-                thumb = null;
-                Log(ex.Message);
+                var previewEncoder = _encoder;
+                var previewPath = master;
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        PreviewFile.Ensure(ffmpeg, previewEncoder, previewPath);
+                    }
+                    catch
+                    {
+                        // The editor tries again when the clip is opened.
+                    }
+                });
             }
 
             var seconds = Math.Max(1, duration);
             var window = _editor ?? _pending ?? CreateEditor();
             window.ClearProcessing();
-            window.AddClip(master, thumb, seconds);
+            window.AddClip(master, seconds);
             var count = window.ClipCount;
             var saved = count == 1 ? "Clip saved." : count + " clips saved.";
-            if (_focused && _editor == null)
+            if (_games?.IsInFront() == true && _editor == null)
             {
                 _pending = window;
                 Balloon(character == null
@@ -690,6 +706,8 @@ public sealed class AppHost : IDisposable
     {
         if (_tray == null)
             return;
+        if (_pending != null && _games?.IsInFront() != true)
+            RevealEditor();
         var gameOpen = _focused || _games?.IsGameRunning() == true;
         if (gameOpen && !_paused && Volatile.Read(ref _saving) == 0)
         {
@@ -742,7 +760,8 @@ public sealed class AppHost : IDisposable
     {
         if (_ffmpeg == null)
             return "The recorder didn't download. Open the app again when you're online.";
-        return "FFmpeg " + FfmpegPin.Version + ". Encoder: " + FfmpegRun.Describe(_encoder) + ".";
+        var codec = _av1 ? " H.264 or AV1." : " H.264.";
+        return "FFmpeg " + FfmpegPin.Version + ". Encoder: " + FfmpegRun.Describe(_encoder) + codec;
     }
 
     private void Balloon(string text)

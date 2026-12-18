@@ -13,13 +13,14 @@ public partial class SettingsWindow : ToolWindow
     private string _committedHotkey = "";
     private string _resolution = "1080p";
     private string _quality = "Medium";
+    private string _codec = "H.264";
     private int _frameRate = 60;
 
     public AppSettings Settings { get; private set; }
 
     private readonly Action? _checkUpdates;
 
-    public SettingsWindow(AppSettings settings, string encoderLine, IReadOnlyList<string>? microphones = null, Action? checkUpdates = null)
+    public SettingsWindow(AppSettings settings, string encoderLine, IReadOnlyList<string>? microphones = null, Action? checkUpdates = null, bool av1Available = false)
     {
         _checkUpdates = checkUpdates;
         Settings = settings;
@@ -30,7 +31,14 @@ public partial class SettingsWindow : ToolWindow
         MbpsBox.Text = settings.RecordMbps.ToString(CultureInfo.InvariantCulture);
         _resolution = settings.Resolution;
         _quality = settings.Quality;
+        _codec = av1Available && settings.Codec == "AV1" ? "AV1" : "H.264";
         _frameRate = settings.FrameRate;
+        if (!av1Available)
+        {
+            CodecAv1.Visibility = Visibility.Collapsed;
+            CodecHint.Text = "This GPU encodes H.264. AV1 needs a newer NVIDIA, AMD, or Intel encoder.";
+        }
+
         MarkChoices();
         MonitorBox.Text = settings.MonitorIndex.ToString(CultureInfo.InvariantCulture);
         DiscordBox.Text = settings.DiscordMegabytes.ToString(CultureInfo.InvariantCulture);
@@ -86,6 +94,14 @@ public partial class SettingsWindow : ToolWindow
         UpdateEstimate();
     }
 
+    private void OnCodec(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Content: string label })
+            _codec = label;
+        MarkChoices();
+        UpdateEstimate();
+    }
+
     private void MarkChoices()
     {
         Mark(Res720, _resolution == "720p");
@@ -99,6 +115,8 @@ public partial class SettingsWindow : ToolWindow
         Mark(QualMed, _quality == "Medium");
         Mark(QualHigh, _quality == "High");
         Mark(QualCustom, _quality == "Custom");
+        Mark(CodecH264, _codec == "H.264");
+        Mark(CodecAv1, _codec == "AV1");
     }
 
     private static void Mark(Button button, bool on)
@@ -111,6 +129,8 @@ public partial class SettingsWindow : ToolWindow
 
     private void UpdateEstimate()
     {
+        if (QualityDetail != null)
+            QualityDetail.Text = Bitrate.Choices(_quality, _codec, _resolution, _frameRate, Parse(MbpsBox.Text, 12), CodecAv1.Visibility == Visibility.Visible);
         if (RamText == null)
             return;
         if (!int.TryParse(BufferBox.Text, out var seconds))
@@ -123,13 +143,14 @@ public partial class SettingsWindow : ToolWindow
         {
             Resolution = _resolution,
             Quality = _quality,
+            Codec = _codec,
             FrameRate = _frameRate,
             RecordMbps = Parse(MbpsBox.Text, 12),
             BufferSeconds = seconds,
         };
         SettingsStore.Normalize(draft);
         var bytes = Bitrate.BufferBytes(draft.RecordBitsPerSecond, draft.BufferSeconds);
-        RamText.Text = draft.EffectiveMbps + " Mbps. About " + Bitrate.FormatMegabytes(bytes) + " of RAM while the buffer is running. Nothing is written until you save a clip.";
+        RamText.Text = "About " + Bitrate.FormatMegabytes(bytes) + " of memory while a game is being recorded. Nothing is written until you save a clip.";
     }
 
     private void OnBrowseFolder(object sender, RoutedEventArgs e)
@@ -213,6 +234,7 @@ public partial class SettingsWindow : ToolWindow
             BufferSeconds = Parse(BufferBox.Text, 300),
             Resolution = _resolution,
             Quality = _quality,
+            Codec = _codec,
             RecordMbps = Parse(MbpsBox.Text, 12),
             FrameRate = _frameRate,
             GameVolume = Parse(GameVolumeBox.Text, 100),

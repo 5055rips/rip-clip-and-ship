@@ -15,7 +15,7 @@ Rip Clip & Ship runs FFmpeg as a separate process. It does not link the FFmpeg l
 | Build scripts | https://github.com/FFmpeg-Builds/FFmpeg-Builds |
 | Download | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-17-12-44/ffmpeg-n8.1.4-42-g989534991c-win64-lgpl-shared-8.1.zip |
 
-This variant includes `h264_nvenc`, `h264_amf`, and `h264_qsv`. It does not include libx264 or libx265. Those are GPL-only and are not shipped.
+This variant includes `h264_nvenc`, `h264_amf`, and `h264_qsv`, and the matching AV1 encoders `av1_nvenc`, `av1_amf`, and `av1_qsv`. It does not include libx264 or libx265. Those are GPL-only and are not shipped.
 
 `tools/fetch-ffmpeg.ps1` downloads that zip and refuses it if the SHA-256 does not match. The DLLs next to `ffmpeg.exe` come from the same zip and are covered by the same LGPL terms. If you distribute a build, ship this notice with it and offer the corresponding FFmpeg source from the link above.
 

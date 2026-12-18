@@ -22,12 +22,21 @@ public partial class EditorWindow : ToolWindow
     private double _in;
     private double _out = 1;
     private readonly DispatcherTimer _playhead;
+    private readonly DispatcherTimer _scrub;
+    private double _needle;
+    private bool _followDrag;
+    private bool _primed;
+    private bool _holding;
     private int _drag;
     private bool _playing;
     private bool _rewinding;
     private bool _durationReady;
     private string? _pendingDelete;
     private Border? _processing;
+    private int _previewTicket;
+    private string _playback = "";
+    private readonly string _idleStatus;
+    private readonly SemaphoreSlim _thumbs = new(2);
 
     public int ClipCount => _clips.Count;
 
@@ -38,18 +47,22 @@ public partial class EditorWindow : ToolWindow
         _encoder = encoder;
         _saveFolder = saveFolder;
         InitializeComponent();
+        _idleStatus = StatusText.Text;
         SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
         _playhead = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _playhead.Tick += (_, _) => OnPlayhead();
+        _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        _scrub.Tick += (_, _) => ApplySeek(pause: true);
         Closed += (_, _) => ReleasePlayer();
         MarkPreset(discordMegabytes);
     }
 
-    public void AddClip(string masterPath, string? thumbPath, double fallbackSeconds)
+    public void AddClip(string masterPath, double fallbackSeconds)
     {
         var trash = TrashButton();
         var layer = new Grid();
-        layer.Children.Add(Thumbnail(thumbPath, masterPath));
+        var picture = new System.Windows.Controls.Image { Stretch = Stretch.UniformToFill, Height = 135 };
+        layer.Children.Add(ThumbCard(picture, masterPath));
         layer.Children.Add(trash);
         var frame = new Border
         {
@@ -79,6 +92,7 @@ public partial class EditorWindow : ToolWindow
         };
         _clips.Add(frame);
         ClipStrip.Children.Add(frame);
+        _ = LoadThumb(masterPath, picture);
         EmptyText.Visibility = Visibility.Collapsed;
         LayoutClips();
         ShowPicker();
@@ -167,7 +181,7 @@ public partial class EditorWindow : ToolWindow
     private void AskDelete(string masterPath)
     {
         _pendingDelete = masterPath;
-        ConfirmName.Text = Caption(masterPath);
+        ConfirmName.Text = When(masterPath);
         ConfirmError.Text = "";
         ConfirmError.Visibility = Visibility.Collapsed;
         Confirm.Visibility = Visibility.Visible;
@@ -300,50 +314,119 @@ public partial class EditorWindow : ToolWindow
         Picker.Visibility = Visibility.Visible;
     }
 
-    private static UIElement Thumbnail(string? thumbPath, string masterPath)
+    private async Task LoadThumb(string path, System.Windows.Controls.Image image)
     {
-        if (!string.IsNullOrEmpty(thumbPath) && File.Exists(thumbPath))
+        await _thumbs.WaitAsync();
+        try
         {
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            using (var stream = File.OpenRead(thumbPath))
+            var bytes = await Task.Run(() => ClipExport.Frame(_ffmpeg, path));
+            if (bytes == null || bytes.Length == 0)
+                return;
+            image.Dispatcher.Invoke(() =>
             {
-                image.StreamSource = stream;
-                image.EndInit();
-            }
-            image.Freeze();
-            return ThumbCard(new System.Windows.Controls.Image { Source = image, Stretch = Stretch.UniformToFill, Height = 135 }, masterPath);
+                if (_clips.Any(clip => string.Equals(clip.Tag as string, path, StringComparison.OrdinalIgnoreCase)))
+                    image.Source = Bitmap(bytes);
+            });
         }
-
-        return ThumbCard(new TextBlock
+        finally
         {
-            Text = Caption(masterPath),
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Height = 135,
-        }, masterPath);
+            _thumbs.Release();
+        }
     }
 
-    private static StackPanel ThumbCard(UIElement picture, string masterPath)
+    private static BitmapImage Bitmap(byte[] jpeg)
+    {
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad;
+        image.StreamSource = new MemoryStream(jpeg);
+        image.EndInit();
+        image.Freeze();
+        return image;
+    }
+
+    private StackPanel ThumbCard(UIElement picture, string masterPath)
     {
         var card = new StackPanel();
         card.Children.Add(picture);
         card.Children.Add(new TextBlock
         {
-            Text = Caption(masterPath),
+            Text = When(masterPath),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             Margin = new Thickness(0, 6, 0, 0),
         });
+        var duration = new TextBlock
+        {
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)),
+            FontSize = 12,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+        card.Children.Add(duration);
+        _ = LoadDuration(masterPath, duration);
         return card;
     }
 
-    private static string Caption(string masterPath)
+    private async Task LoadDuration(string path, TextBlock label)
+    {
+        var probe = _ffprobe;
+        var text = await Task.Run(() => ReadDuration(probe, path));
+        if (string.IsNullOrEmpty(text))
+            return;
+        label.Dispatcher.Invoke(() =>
+        {
+            if (_clips.Any(clip => string.Equals(clip.Tag as string, path, StringComparison.OrdinalIgnoreCase)))
+                label.Text = text;
+        });
+    }
+
+    private static string? ReadDuration(string? ffprobe, string path)
+    {
+        if (string.IsNullOrEmpty(ffprobe) || !File.Exists(path))
+            return null;
+        try
+        {
+            using var process = FfmpegRun.Start(ffprobe,
+            [
+                "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "csv=p=0",
+                path,
+            ], redirectStdout: true);
+            var stdout = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+            if (!double.TryParse(stdout.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) || seconds <= 0)
+                return null;
+            return Clock(seconds);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string When(string masterPath)
     {
         var name = Path.GetFileNameWithoutExtension(masterPath);
-        if (name.Length >= 19 && name[10] == ' ')
-            return name.Substring(11, 8).Replace('-', ':');
-        return name;
+        if (!DateTime.TryParseExact(name, "yyyy-MM-dd HH-mm-ss-fff", CultureInfo.InvariantCulture, DateTimeStyles.None, out var stamp))
+            return name;
+        var clock = stamp.ToString("h:mm tt", CultureInfo.CurrentCulture);
+        if (stamp.Date == DateTime.Today)
+            return "Today, " + clock;
+        if (stamp.Date == DateTime.Today.AddDays(-1))
+            return "Yesterday, " + clock;
+        if (stamp.Year == DateTime.Today.Year)
+            return stamp.ToString("MMM d", CultureInfo.CurrentCulture) + ", " + clock;
+        return stamp.ToString("MMM d, yyyy", CultureInfo.CurrentCulture) + ", " + clock;
+    }
+
+    private static string Clock(double seconds)
+    {
+        var whole = TimeSpan.FromSeconds(Math.Max(0, Math.Round(seconds)));
+        var minutes = (int)whole.TotalMinutes;
+        if (minutes >= 60)
+            return $"{minutes / 60}:{(minutes % 60):00}:{whole.Seconds:00}";
+        return $"{minutes}:{whole.Seconds:00}";
     }
 
     private void OpenClip(Border frame, double fallbackSeconds)
@@ -377,11 +460,54 @@ public partial class EditorWindow : ToolWindow
         DrawTimeline();
         Picker.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Visible;
+        _playback = "";
+        _previewTicket++;
         if (File.Exists(_master))
+            _ = LoadPlayback(_master, _previewTicket);
+    }
+
+    private async Task LoadPlayback(string master, int ticket)
+    {
+        var playback = master;
+        Poster.Visibility = Visibility.Collapsed;
+        Poster.Source = null;
+        try
         {
-            Player.Source = new Uri(_master);
-            BeginPreview();
+            if (PreviewFile.IsAv1(master))
+            {
+                StatusText.Text = "Preparing preview…";
+                var still = await Task.Run(() => ClipExport.Frame(_ffmpeg, master));
+                if (ticket == _previewTicket && still is { Length: > 0 })
+                {
+                    Poster.Source = Bitmap(still);
+                    Poster.Visibility = Visibility.Visible;
+                }
+
+                playback = await Task.Run(() => PreviewFile.Ensure(_ffmpeg, _encoder, master));
+            }
         }
+        catch (Exception ex)
+        {
+            if (ticket == _previewTicket && string.Equals(_master, master, StringComparison.OrdinalIgnoreCase))
+                StatusText.Text = ex.Message;
+            return;
+        }
+
+        if (ticket != _previewTicket || !string.Equals(_master, master, StringComparison.OrdinalIgnoreCase))
+            return;
+        _playback = playback;
+        StatusText.Text = _idleStatus;
+        AttachPlayer();
+    }
+
+    private void AttachPlayer()
+    {
+        if (string.IsNullOrEmpty(_playback) || !File.Exists(_playback))
+            return;
+        _primed = false;
+        _holding = false;
+        Player.Source = new Uri(_playback);
+        BeginPreview();
     }
 
     private void StopPlayback()
@@ -430,6 +556,7 @@ public partial class EditorWindow : ToolWindow
 
     private void OnMediaOpened(object sender, RoutedEventArgs e)
     {
+        Poster.Visibility = Visibility.Collapsed;
         if (!Player.NaturalDuration.HasTimeSpan)
             return;
         var duration = Math.Max(0.05, Player.NaturalDuration.TimeSpan.TotalSeconds);
@@ -509,43 +636,63 @@ public partial class EditorWindow : ToolWindow
 
     private void PlayFrom(double seconds)
     {
-        var at = Math.Clamp(seconds, 0, _duration);
+        _needle = Math.Clamp(seconds, 0, _duration);
+        _holding = false;
+        _scrub.Stop();
         try
         {
-            Player.Stop();
+            Player.ScrubbingEnabled = true;
+            Player.Volume = 1;
+            Player.Position = TimeSpan.FromSeconds(_needle);
+            Player.Play();
+            _primed = true;
         }
         catch
         {
             // The file is still opening.
         }
-
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (!_playing)
-                return;
-            try
-            {
-                Player.Volume = 1;
-                Player.Position = TimeSpan.FromSeconds(at);
-                Player.Play();
-            }
-            catch
-            {
-                // The file is still opening.
-            }
-        }, DispatcherPriority.Background);
     }
 
     private void ShowFrame(double seconds)
     {
-        var at = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, _duration));
+        _needle = Math.Clamp(seconds, 0, _duration);
+        _followDrag = _drag != 0;
+        if (_drag != 0)
+        {
+            if (!_holding)
+                ApplySeek(pause: true);
+            if (!_scrub.IsEnabled)
+                _scrub.Start();
+            return;
+        }
+
+        _scrub.Stop();
+        ApplySeek(pause: true);
+    }
+
+    private void ApplySeek(bool pause)
+    {
         try
         {
+            Player.ScrubbingEnabled = true;
+            Player.Position = TimeSpan.FromSeconds(Math.Clamp(_needle, 0, _duration));
+            if (!pause)
+                return;
             Player.Volume = 0;
-            Player.Stop();
-            Player.Position = at;
-            Player.Play();
-            Player.Pause();
+            if (_holding)
+                return;
+            if (!_primed)
+            {
+                Player.Play();
+                Player.Pause();
+                _primed = true;
+            }
+            else
+            {
+                Player.Pause();
+            }
+
+            _holding = true;
         }
         catch
         {
@@ -642,6 +789,9 @@ if (_playing && !_rewinding)
     private void OnTimelineUp(object sender, MouseButtonEventArgs e)
     {
         _drag = 0;
+        _followDrag = false;
+        _scrub.Stop();
+        ApplySeek(pause: true);
         Timeline.ReleaseMouseCapture();
     }
 
@@ -689,15 +839,20 @@ if (_playing && !_rewinding)
         var length = Math.Max(0.05, _out - _in);
         InText.Text = Format(_in);
         OutText.Text = Format(_out);
-        LengthText.Text = $"{length:0.000} s";
+        LengthText.Text = Clock(length);
         if (!int.TryParse(SizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb < 1)
         {
-            FitText.Text = "Drag either end to the frame you want. Set a size in MB.";
+            FitText.Text = "Drag either end to choose the piece that gets copied.";
             return;
         }
 
         var bits = Bitrate.VideoBitsPerSecond(mb * 1024L * 1024, length);
-        FitText.Text = $"Drag either end to the frame you want. {mb} MB is about {bits / 1_000_000d:0.0} Mbps.";
+        var mbps = bits / 1_000_000d;
+        var line = $"{mb} MB across {Clock(length)} is about {mbps:0.0} Mbps.";
+        line += mbps < 4
+            ? " That will look soft. Shorten the selection or pick a larger size."
+            : " A shorter selection looks cleaner at the same size.";
+        FitText.Text = line;
     }
 
     private void DrawTimeline()
@@ -720,13 +875,18 @@ if (_playing && !_rewinding)
         AddHandle(x0, height);
         AddHandle(x1, height);
         double played;
-        try
+        if (_followDrag)
+            played = _needle;
+        else
         {
-            played = Player.Position.TotalSeconds;
-        }
-        catch
-        {
-            played = _in;
+            try
+            {
+                played = Player.Position.TotalSeconds;
+            }
+            catch
+            {
+                played = _needle;
+            }
         }
         var head = new Rectangle
         {
@@ -774,17 +934,15 @@ if (_playing && !_rewinding)
         try
         {
             var tracks = _audio.Where(box => box.IsChecked == true).Select(box => (int)box.Tag).ToList();
+            var codec = SettingsStore.Load().Codec;
             await Task.Run(() =>
-                ClipExport.Fit(_ffmpeg, _encoder, _master, discord, mb * 1024L * 1024, length, tracks.Count == 0 ? null : tracks, start, end));
+                ClipExport.Fit(_ffmpeg, _encoder, _master, discord, mb * 1024L * 1024, length, tracks.Count == 0 ? null : tracks, start, end, codec));
             var size = new FileInfo(discord).Length;
             await Dispatcher.InvokeAsync(() =>
             {
                 ClipExport.CopyFileToClipboard(discord);
                 StatusText.Text = $"Copied {Bitrate.FormatMegabytes(size)}. Click the Discord message box and press Ctrl+V.";
-                Player.Source = new Uri(_master);
-                _playing = false;
-                PlayButton.Content = "Play";
-                ShowFrame(_in);
+                AttachPlayer();
                 var settings = SettingsStore.Load();
                 settings.DiscordMegabytes = mb;
                 SettingsStore.Save(settings);
@@ -793,10 +951,7 @@ if (_playing && !_rewinding)
         catch (Exception ex)
         {
             StatusText.Text = ex.Message;
-            Player.Source = new Uri(_master);
-            _playing = false;
-            PlayButton.Content = "Play";
-            ShowFrame(_in);
+            AttachPlayer();
         }
         finally
         {

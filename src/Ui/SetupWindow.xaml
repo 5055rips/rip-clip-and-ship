@@ -65,6 +65,13 @@
                         <Button x:Name="QualHigh" Content="High" Click="OnQuality"/>
                         <Button x:Name="QualCustom" Content="Custom" Click="OnQuality"/>
                     </StackPanel>
+                    <TextBlock x:Name="QualityDetail" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <TextBlock Text="Codec"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="CodecH264" Content="H.264" Click="OnCodec"/>
+                        <Button x:Name="CodecAv1" Content="AV1" Click="OnCodec"/>
+                    </StackPanel>
+                    <TextBlock x:Name="CodecHint" Style="{StaticResource MutedText}" Text="H.264 plays everywhere. AV1 makes a smaller file at a similar picture."/>
                     <TextBlock Text="Custom bitrate, Mbps"/>
                     <TextBox x:Name="MbpsBox" TextChanged="OnEstimate"/>
                     <TextBlock x:Name="RamText" Style="{StaticResource MutedText}"/>

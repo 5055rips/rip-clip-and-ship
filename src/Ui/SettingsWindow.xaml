@@ -15,6 +15,22 @@
                 <TextBlock x:Name="EncoderText" Style="{StaticResource MutedText}"/>
                 <Button x:Name="UpdateButton" Content="Check for updates" HorizontalAlignment="Left" Margin="0,0,0,12" Click="OnCheckUpdates"/>
 
+                <TextBlock Text="Quality" Margin="0,4,0,4"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                    <Button x:Name="QualLow" Content="Low" Click="OnQuality"/>
+                    <Button x:Name="QualMed" Content="Medium" Click="OnQuality"/>
+                    <Button x:Name="QualHigh" Content="High" Click="OnQuality"/>
+                    <Button x:Name="QualCustom" Content="Custom" Click="OnQuality"/>
+                </StackPanel>
+                <TextBlock x:Name="QualityDetail" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+
+                <TextBlock Text="Codec" Margin="0,4,0,4"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                    <Button x:Name="CodecH264" Content="H.264" Click="OnCodec"/>
+                    <Button x:Name="CodecAv1" Content="AV1" Click="OnCodec"/>
+                </StackPanel>
+                <TextBlock x:Name="CodecHint" Style="{StaticResource MutedText}" Text="H.264 plays everywhere. AV1 makes a smaller file at a similar picture."/>
+
                 <TextBlock Text="Save folder" Margin="0,0,0,4"/>
                 <Grid Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
@@ -48,15 +64,6 @@
                     <Button x:Name="Fps120" Content="120" Click="OnFrameRate"/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource MutedText}" Text="Frames per second. 60 is the usual choice. 120 uses a bit more of the encoder."/>
-
-                <TextBlock Text="Quality" Margin="0,4,0,4"/>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                    <Button x:Name="QualLow" Content="Low" Click="OnQuality"/>
-                    <Button x:Name="QualMed" Content="Medium" Click="OnQuality"/>
-                    <Button x:Name="QualHigh" Content="High" Click="OnQuality"/>
-                    <Button x:Name="QualCustom" Content="Custom" Click="OnQuality"/>
-                </StackPanel>
-                <TextBlock Style="{StaticResource MutedText}" Text="Low, Medium, and High pick a bitrate for the resolution. Custom uses the number under Advanced."/>
 
                 <TextBlock Text="Discord file size, MB" Margin="0,4,0,4"/>
                 <TextBox x:Name="DiscordBox"/>

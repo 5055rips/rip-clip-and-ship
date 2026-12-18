@@ -15,7 +15,7 @@ public sealed class CaptureSession : IDisposable
     private readonly StringBuilder _stderr = new();
     private GrabSourceSize _grab;
 
-    public TsRing Ring { get; private set; } = new(300, Bitrate.BufferBytes(12_000_000, 300));
+    public IClipBuffer Ring { get; private set; } = new TsRing(300, Bitrate.BufferBytes(12_000_000, 300));
     public string? LastError { get; private set; }
 
     public uint GameProcessId
@@ -65,7 +65,10 @@ public sealed class CaptureSession : IDisposable
                 return false;
             }
 
-            Ring = new TsRing(settings.BufferSeconds, Bitrate.BufferBytes(settings.RecordBitsPerSecond, settings.BufferSeconds));
+            var bytes = Bitrate.BufferBytes(settings.RecordBitsPerSecond, settings.BufferSeconds);
+            Ring = settings.Codec == "AV1"
+                ? new Mp4Ring(settings.BufferSeconds, bytes)
+                : new TsRing(settings.BufferSeconds, bytes);
             _window = window;
             _frames = new FrameFeed(window, settings.FrameRate);
             string? discordPipe = null;

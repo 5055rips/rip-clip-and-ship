@@ -2,6 +2,24 @@ namespace RipClipShip.Export;
 
 public static class ClipFiles
 {
+    public static void DiscardThumbnail(string masterPath)
+    {
+        var jpg = Path.ChangeExtension(masterPath, ".jpg");
+        try
+        {
+            if (!File.Exists(jpg))
+                return;
+            File.SetAttributes(jpg, FileAttributes.Normal);
+            File.Delete(jpg);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     public static void Delete(string masterPath)
     {
         var files = Siblings(masterPath);
