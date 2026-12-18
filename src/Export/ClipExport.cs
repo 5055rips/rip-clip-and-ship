@@ -40,6 +40,33 @@ public static class ClipExport
         return dest;
     }
 
+    public static void Thumbnail(string ffmpeg, string video, string jpeg)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(jpeg)!);
+        try
+        {
+            FfmpegRun.Run(ffmpeg, Still(video, jpeg, "1"));
+        }
+        catch (FfmpegException)
+        {
+            FfmpegRun.Run(ffmpeg, Still(video, jpeg, "0"));
+        }
+    }
+
+    private static string[] Still(string video, string jpeg, string seconds) =>
+    [
+        "-y",
+        "-ss",
+        seconds,
+        "-i",
+        video,
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale=320:-2",
+        jpeg,
+    ];
+
     public static void CopyFileToClipboard(string path)
     {
         var files = new System.Collections.Specialized.StringCollection { path };

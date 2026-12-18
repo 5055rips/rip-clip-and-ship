@@ -7,7 +7,7 @@ It is a Windows tray app. Recording runs only while a watched game is the window
 ## Features
 
 - Replay buffer, 5 minutes by default. Nothing is written to disk until you save a clip.
-- Hotkey saves the buffer. The editor waits until the game is minimized or closed.
+- Hotkey saves the buffer. Each save in the same play session is kept. The editor opens when you leave the game and shows a thumbnail for every clip from that session.
 - Trim by dragging the start and end. Times are shown to the millisecond, and the Discord file uses that range.
 - Preview stays paused until you press Play. Playback loops the selection.
 - Copy for Discord encodes H.264 under a size you set and puts the file on the clipboard. In Discord, click the message box and press Ctrl+V.
@@ -24,8 +24,9 @@ It is a Windows tray app. Recording runs only while a watched game is the window
 
 - Windows 10 22H2 or Windows 11
 - A GPU encoder: NVIDIA NVENC, AMD AMF, or Intel Quick Sync
-- The .NET 8 desktop runtime, to run a published build
 - The .NET 8 SDK, to build from source
+
+A downloaded release already contains the .NET runtime. Running that copy does not ask you to install .NET.
 
 Recording stays off if none of those encoders is available. There is no software encoder fallback.
 
@@ -102,7 +103,7 @@ dotnet test tests/RipClipShip.Tests/RipClipShip.Tests.csproj -c Release
 dotnet build src/RipClipShip.csproj -c Release
 ```
 
-The executable is `src/bin/Release/net8.0-windows/RipClipShip.exe`.
+The executable is `src/bin/Release/net8.0-windows/RipClipShip.exe`. Double-click `RipClipShip.cmd` in this folder to start that build.
 
 `tools/fetch-ffmpeg.ps1` downloads the pinned FFmpeg build, checks the hash, and puts it where a Release build can copy it next to the app. A normal first launch does the same download itself, so end users do not run the script. Release builds run it so the zip already contains FFmpeg.
 

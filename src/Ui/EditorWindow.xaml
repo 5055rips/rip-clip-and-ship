@@ -20,7 +20,9 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBlock Text="Rip Clip &amp; Ship" FontSize="18" Margin="0,0,0,12"/>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,12">
+            <StackPanel x:Name="ClipStrip" Orientation="Horizontal"/>
+        </ScrollViewer>
         <Grid Grid.Row="1">
             <Border Background="#0C0C0C">
                 <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close"

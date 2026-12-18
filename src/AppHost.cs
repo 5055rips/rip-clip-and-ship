@@ -478,25 +478,15 @@ public sealed class AppHost : IDisposable
     private async void SaveClip(string? character)
     {
         if (Interlocked.Exchange(ref _saving, 1) == 1)
+        {
+            Balloon("Still saving the last clip.");
             return;
+        }
         try
         {
             if (_capture == null || _ffmpeg == null)
             {
                 Balloon("The recorder didn't download. Open the app again when you're online.");
-                return;
-            }
-
-            if (_editor != null)
-            {
-                _editor.Activate();
-                Balloon("Editor is already open.");
-                return;
-            }
-
-            if (_pending != null)
-            {
-                Balloon("Clip saved. The editor opens when you leave the game.");
                 return;
             }
 
@@ -512,7 +502,7 @@ public sealed class AppHost : IDisposable
             }
 
             Directory.CreateDirectory(_settings.SaveFolder);
-            var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
+            var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff");
             var master = Path.Combine(_settings.SaveFolder, stamp + ".mp4");
             var encoder = _encoder;
             var ffmpeg = _ffmpeg;
@@ -529,26 +519,51 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
-            var window = new EditorWindow(ffmpeg, FfmpegLocator.ProbeBeside(ffmpeg), encoder, master, Math.Max(1, duration), megabytes, folder);
-            window.Closed += (_, _) =>
+            string? thumb = null;
+            try
             {
-                if (_editor == window)
-                    _editor = null;
-                if (_pending == window)
-                    _pending = null;
-            };
-            if (_focused)
+                thumb = Path.ChangeExtension(master, ".jpg");
+                var video = master;
+                var image = thumb;
+                await Task.Run(() => ClipExport.Thumbnail(ffmpeg, video, image));
+            }
+            catch (Exception ex)
+            {
+                thumb = null;
+                Log(ex.Message);
+            }
+
+            var seconds = Math.Max(1, duration);
+            var window = _editor ?? _pending;
+            if (window == null)
+            {
+                window = new EditorWindow(ffmpeg, FfmpegLocator.ProbeBeside(ffmpeg), encoder, megabytes, folder);
+                window.Closed += (_, _) =>
+                {
+                    if (_editor == window)
+                        _editor = null;
+                    if (_pending == window)
+                        _pending = null;
+                };
+            }
+
+            window.AddClip(master, thumb, seconds);
+            var count = window.ClipCount;
+            var saved = count == 1 ? "Clip saved." : count + " clips saved.";
+            if (_focused && _editor == null)
             {
                 _pending = window;
                 Balloon(character == null
-                    ? "Clip saved. The editor opens when you leave the game."
-                    : character + " died. The editor opens when you leave the game.");
+                    ? saved + " The editor opens when you leave the game."
+                    : character + " died. " + saved + " The editor opens when you leave the game.");
             }
             else
             {
                 ShowEditor(window);
                 if (character != null)
-                    Balloon(character + " died. Clip is open.");
+                    Balloon(character + " died. " + saved);
+                else if (count > 1)
+                    Balloon(saved);
             }
         }
         finally

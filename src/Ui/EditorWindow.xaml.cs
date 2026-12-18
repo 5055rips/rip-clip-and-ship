@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
 namespace RipClipShip.Ui;
@@ -11,9 +12,11 @@ namespace RipClipShip.Ui;
 public partial class EditorWindow : ToolWindow
 {
     private readonly string _ffmpeg;
+    private readonly string? _ffprobe;
     private readonly EncoderKind _encoder;
-    private readonly string _master;
     private readonly string _saveFolder;
+    private readonly List<Border> _clips = [];
+    private string _master = "";
     private readonly List<CheckBox> _audio = [];
     private double _duration = 1;
     private double _in;
@@ -24,14 +27,79 @@ public partial class EditorWindow : ToolWindow
     private bool _rewinding;
     private bool _durationReady;
 
-    public EditorWindow(string ffmpeg, string? ffprobe, EncoderKind encoder, string masterPath, double fallbackSeconds, int discordMegabytes, string saveFolder)
+    public int ClipCount => _clips.Count;
+
+    public EditorWindow(string ffmpeg, string? ffprobe, EncoderKind encoder, int discordMegabytes, string saveFolder)
     {
         _ffmpeg = ffmpeg;
+        _ffprobe = ffprobe;
         _encoder = encoder;
-        _master = masterPath;
         _saveFolder = saveFolder;
         InitializeComponent();
-        foreach (var track in AudioTracks.Read(ffprobe, masterPath))
+        SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
+        _playhead = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _playhead.Tick += (_, _) => OnPlayhead();
+        Closed += (_, _) => ReleasePlayer();
+        MarkPreset(discordMegabytes);
+    }
+
+    public void AddClip(string masterPath, string? thumbPath, double fallbackSeconds)
+    {
+        var frame = new Border
+        {
+            Width = 168,
+            Height = 96,
+            Margin = new Thickness(0, 0, 8, 0),
+            BorderThickness = new Thickness(2),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)),
+            Background = new SolidColorBrush(Color.FromRgb(0x23, 0x23, 0x23)),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Tag = masterPath,
+            ToolTip = Path.GetFileNameWithoutExtension(masterPath),
+            Child = Thumbnail(thumbPath, masterPath),
+        };
+        frame.MouseLeftButtonDown += (_, _) => OpenClip(frame, Math.Max(1, fallbackSeconds));
+        _clips.Add(frame);
+        ClipStrip.Children.Add(frame);
+        OpenClip(frame, Math.Max(1, fallbackSeconds));
+    }
+
+    private static UIElement Thumbnail(string? thumbPath, string masterPath)
+    {
+        if (!string.IsNullOrEmpty(thumbPath) && File.Exists(thumbPath))
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.UriSource = new Uri(thumbPath);
+            image.EndInit();
+            image.Freeze();
+            return new System.Windows.Controls.Image { Source = image, Stretch = Stretch.UniformToFill };
+        }
+
+        return new TextBlock
+        {
+            Text = Path.GetFileNameWithoutExtension(masterPath),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(8),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+    }
+
+    private void OpenClip(Border frame, double fallbackSeconds)
+    {
+        foreach (var clip in _clips)
+            clip.BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A));
+        frame.BorderBrush = new SolidColorBrush(Color.FromRgb(0xD7, 0xA1, 0x5F));
+        StopPlayback();
+        _master = frame.Tag as string ?? "";
+        _durationReady = false;
+        _in = 0;
+        _duration = Math.Max(1, fallbackSeconds);
+        _out = _duration;
+        _audio.Clear();
+        AudioPanel.Children.Clear();
+        foreach (var track in AudioTracks.Read(_ffprobe, _master))
         {
             var box = new CheckBox
             {
@@ -44,15 +112,32 @@ public partial class EditorWindow : ToolWindow
             _audio.Add(box);
             AudioPanel.Children.Add(box);
         }
-        _duration = Math.Max(1, fallbackSeconds);
-        _out = _duration;
-        SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
-        Player.Source = new Uri(masterPath);
-        _playhead = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-        _playhead.Tick += (_, _) => OnPlayhead();
-        Closed += (_, _) => ReleasePlayer();
+
         UpdateLabels();
-        MarkPreset(discordMegabytes);
+        DrawTimeline();
+        if (File.Exists(_master))
+        {
+            Player.Source = new Uri(_master);
+            BeginPreview();
+        }
+    }
+
+    private void StopPlayback()
+    {
+        _playing = false;
+        _rewinding = false;
+        PlayButton.Content = "Play";
+        try
+        {
+            Player.Volume = 0;
+            Player.Stop();
+            Player.Close();
+            Player.Source = null;
+        }
+        catch
+        {
+            // The player is already closed.
+        }
     }
 
     private void ReleasePlayer()
