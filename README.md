@@ -60,8 +60,6 @@ Clips, settings, and the game log stay on the computer. The app does not upload 
 - Hotkey through `RegisterHotKey`
 - The Discord file is a clipboard file drop
 
-The same list is on the About screen.
-
 ## What this does not do
 
 - It does not inject a DLL, install a driver, or draw an overlay.
