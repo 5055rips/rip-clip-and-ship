@@ -3,6 +3,7 @@ using System.IO.Compression;
 using Xunit;
 using RipClipShip.Capture;
 using RipClipShip.Death;
+using RipClipShip.Export;
 using RipClipShip.Hotkey;
 
 namespace RipClipShip.Tests;
@@ -464,6 +465,31 @@ public class InstalledGameTests
             Assert.Contains(Path.Combine(steam, "logs", "Client.txt"), settings.ClientLogs);
             Assert.Equal(2, settings.KnownInstalls.Count);
             Assert.False(InstalledGames.Adopt(settings, installed));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+}
+
+public class ClipFileTests
+{
+    [Fact]
+    public void DeleteRemovesTheVideoAndTheFilesSavedWithIt()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ripclipship-clips-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var master = Path.Combine(root, "2026-12-18 10-24-00-123.mp4");
+        foreach (var path in ClipFiles.Siblings(master))
+            File.WriteAllBytes(path, [1, 2, 3]);
+        var other = Path.Combine(root, "other.mp4");
+        File.WriteAllBytes(other, [4]);
+        try
+        {
+            ClipFiles.Delete(master);
+            Assert.All(ClipFiles.Siblings(master), path => Assert.False(File.Exists(path)));
+            Assert.True(File.Exists(other));
         }
         finally
         {

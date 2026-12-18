@@ -196,17 +196,16 @@ public partial class EditorWindow : ToolWindow
             return;
         }
 
+        if (string.Equals(_master, path, StringComparison.OrdinalIgnoreCase))
+            _master = "";
+        StopPlayback();
+        ReleaseThumbnail(path);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+
         try
         {
-            if (string.Equals(_master, path, StringComparison.OrdinalIgnoreCase))
-            {
-                StopPlayback();
-                _master = "";
-            }
-
-            DeleteFile(path);
-            DeleteFile(Path.ChangeExtension(path, ".jpg"));
-            DeleteFile(Path.Combine(Path.GetDirectoryName(path) ?? "", Path.GetFileNameWithoutExtension(path) + "-discord.mp4"));
+            ClipFiles.Delete(path);
         }
         catch (Exception ex)
         {
@@ -275,10 +274,21 @@ public partial class EditorWindow : ToolWindow
         ShowPicker();
     }
 
-    private static void DeleteFile(string path)
+    private void ReleaseThumbnail(string path)
     {
-        if (File.Exists(path))
-            File.Delete(path);
+        var frame = _clips.FirstOrDefault(clip => string.Equals(clip.Tag as string, path, StringComparison.OrdinalIgnoreCase));
+        if (frame?.Child is not Grid grid)
+            return;
+        foreach (var item in grid.Children)
+        {
+            if (item is not StackPanel stack)
+                continue;
+            foreach (var child in stack.Children)
+            {
+                if (child is System.Windows.Controls.Image image)
+                    image.Source = null;
+            }
+        }
     }
 
     private void OnBack(object sender, RoutedEventArgs e) => ShowPicker();
@@ -297,8 +307,11 @@ public partial class EditorWindow : ToolWindow
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
-            image.UriSource = new Uri(thumbPath);
-            image.EndInit();
+            using (var stream = File.OpenRead(thumbPath))
+            {
+                image.StreamSource = stream;
+                image.EndInit();
+            }
             image.Freeze();
             return ThumbCard(new System.Windows.Controls.Image { Source = image, Stretch = Stretch.UniformToFill, Height = 135 }, masterPath);
         }
