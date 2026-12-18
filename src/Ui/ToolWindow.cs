@@ -27,7 +27,6 @@ public class ToolWindow : Window
     {
         base.OnSourceInitialized(e);
         var hwnd = new WindowInteropHelper(this).Handle;
-        Native.User32.SetWindowDisplayAffinity(hwnd, Native.User32.ExcludeFromCapture);
         Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => SetTaskbarIcon(hwnd));
     }
 
