@@ -8,7 +8,7 @@
 
 ## Why
 
-Rip Clip &amp; Ship is a small recorder for gameplay. It keeps the last few minutes, lets you trim what you want, and makes a file you can paste into Discord. Common recording software adds a watermark and a lot of extra features. This one stays focused on recording, trimming, and sharing.
+Rip Clip &amp; Ship is a small recorder for gameplay. It keeps the last few minutes, lets you trim the part you want, and makes a file you can paste into Discord. It is meant to stay simple: record, trim, and share, without a watermark or a pile of extra features.
 
 ## Settings
 
@@ -16,11 +16,11 @@ Rip Clip &amp; Ship is a small recorder for gameplay. It keeps the last few minu
 <tr>
 <td valign="top">
 
-Settings is where you choose the picture: resolution, frame rate, quality, and codec. The summary under clip length estimates the file size and how much memory the buffer uses. The default clip length is 5 minutes.
+Video settings are easy to set to your preference, with an estimate of file size and RAM usage shown below. Clip length is how far back the recorder keeps, and 5 minutes is the usual choice.
 
-Recording runs while a watched game is open, including when the game is minimized or another window is in front. It records that game window, or the whole monitor when the game is fullscreen. Press the hotkey to save the buffer and open the editor. The default shortcut is Ctrl+Alt+F9.
+Recording keeps going while your game is open, even if you minimize it or switch to another window. It captures the game window, or the whole monitor when the game is fullscreen. Press your hotkey to save the clip and open the editor. The default shortcut is Ctrl+Alt+F9.
 
-You can also set the save folder, the Discord size limit, the hotkey, game volume, and optional microphone and Discord audio. Discord audio is the whole call mixed together. Clips stay on your computer.
+You can also choose the save folder, the Discord size limit, the hotkey, and the volume. Microphone and Discord audio are optional. Discord is recorded as one mix of everyone in the call. Your clips stay on your computer.
 
 </td>
 <td valign="top" width="340">
@@ -37,23 +37,23 @@ You can also set the save folder, the Discord size limit, the hotkey, game volum
   <img src="docs/clips.png" alt="Clips saved in this session" width="860">
 </p>
 
-Press the hotkey and the clip is added to this list. Each clip shows a thumbnail, when it was saved, and how long it is. You can delete a clip from the list, which also removes the file from the save folder.
+Saved clips show up in this list, with a thumbnail, the time, and the length. Open a clip to trim it, or delete it if you do not want to keep it.
 
 <p align="center">
   <img src="docs/editor.png" alt="The editor, with a piece of the clip selected" width="860">
 </p>
 
-Open a clip to play it, then drag the ends of the timeline to trim it. The editor shows the start time, the length of the selection, and the end time.
+Open a clip to play it back, then drag the ends of the timeline to keep the part you want. The editor shows where the selection starts, how long it is, and where it ends.
 
-If the recording has more than one audio track, you can leave a track out of the copy. The game, the microphone, and Discord can each be recorded as their own track.
+If you recorded more than one audio track, you can leave any of them out of the copy. Game audio, your microphone, and Discord can each be saved separately.
 
 ## Discord
 
-Choose a size limit that matches Discord. 20 MB is the free limit, 50 MB is Nitro Basic, and 100 MB is a level 3 boosted server. You can type a different size if you need one.
+Pick a size that Discord will accept. 20 MB is the free limit, 50 MB is Nitro Basic, and 100 MB is a level 3 boosted server. You can enter a different size if you need to.
 
-If the trimmed clip is already under that size, the copy keeps the recording as it is. The example above is about 7.4 MB, so it stays under the 20 MB limit. If the selection is larger than the limit, the copy is compressed to fit.
+If your trim is already under that limit, the copy stays at the original quality. The clip in the screenshot is about 7.4 MB, so it fits under 20 MB. If the selection is larger than the limit, it is compressed to fit.
 
-Copy for Discord puts the file on the clipboard. Paste it into the Discord message box with Ctrl+V.
+Copy for Discord puts the file on your clipboard. Click the Discord message box and press Ctrl+V.
 
 ## Updates
 
@@ -66,9 +66,9 @@ Copy for Discord puts the file on the clipboard. Paste it into the Discord messa
 </td>
 <td valign="top">
 
-Check for updates looks at the latest GitHub release and shows the version and the release notes. You can download and install it, or choose Later to skip that version. The download is checked before anything is replaced.
+When a new version is available, the app shows the release notes and lets you install it or choose Later. The download is checked before it replaces the current copy.
 
-The app also checks about every six hours. It only downloads an update after you accept it.
+The app also checks for updates about every six hours, and it only downloads one after you accept it.
 
 </td>
 </tr>
@@ -78,11 +78,11 @@ The app also checks about every six hours. It only downloads an update after you
 
 - Windows 10 22H2 or Windows 11
 - A GPU with a hardware H.264 encoder: NVIDIA NVENC, AMD AMF, or Intel Quick Sync
-- The .NET 8 SDK, to build from source
+- The .NET 8 SDK, if you want to build from source
 
 A downloaded release already includes the runtime, so you do not need to install .NET.
 
-AMD and Intel CPUs are fine. The app uses the GPU's hardware encoder. If the GPU cannot resize the picture, it resizes on the CPU and still encodes on the GPU. Recording stays off on a machine with no hardware encoder.
+AMD and Intel CPUs are fine. The app uses your GPU to encode the video. If the GPU cannot resize the picture, resizing happens on the CPU and encoding still happens on the GPU. Recording needs a hardware encoder.
 
 ## Install
 
@@ -108,7 +108,7 @@ The source in this repository is the whole application, under the [MIT license](
 
 FFmpeg is a separate program, LGPL-2.1-or-later. This app starts `ffmpeg.exe` and does not link FFmpeg. [THIRD_PARTY.md](THIRD_PARTY.md) records the build, the SHA-256, the license, and the source. The first launch downloads that build and checks the hash before using it.
 
-Clips, settings, and the game log stay on the computer. The app downloads the pinned FFmpeg build and checks GitHub Releases. It downloads an update only after you accept it.
+Your clips, settings, and game log stay on your computer. The app downloads the pinned FFmpeg build and checks GitHub Releases. It downloads an update only after you accept it.
 
 ## Tech stack
 
@@ -129,7 +129,7 @@ A clip records the game window. The app's own windows still show up in a normal 
 
 ## Defaults
 
-The defaults are 1080p, 60 fps, Medium quality, a 20 MB Discord file, and the hotkey Ctrl+Alt+F9. The microphone and the Discord track stay off until you turn them on. A death in the log saves a clip. At these settings the buffer uses about 450 MB of RAM.
+Out of the box, recording is 1080p, 60 fps, and Medium quality. The Discord file limit is 20 MB, and the hotkey is Ctrl+Alt+F9. Microphone and Discord audio stay off until you turn them on. A death in the log saves a clip. At these settings the buffer uses about 450 MB of RAM.
 
 ## Death clip
 
