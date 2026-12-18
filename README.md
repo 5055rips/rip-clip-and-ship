@@ -4,7 +4,7 @@
 
 <h1 align="center">Rip Clip &amp; Ship</h1>
 
-<p align="center">Save the last few minutes of gameplay, trim the highlight, and paste it straight into Discord. No watermarks, no accounts, and no overlays.</p>
+<p align="center">Save the last few minutes of gameplay, trim the highlight, and paste it straight into Discord. No watermarks, no accounts, and no extra bloat.</p>
 
 ## Why use it
 
