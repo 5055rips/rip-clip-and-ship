@@ -7,7 +7,7 @@ It is a Windows tray app. Recording runs only while a watched game is the window
 ## Features
 
 - Replay buffer, 5 minutes by default. Nothing is written to disk until you save a clip.
-- Hotkey saves the buffer. Each save in the same play session is kept. The editor opens when you leave the game and shows a thumbnail for every clip from that session.
+- Hotkey saves the buffer. Each save in the same play session is kept. The editor opens when you leave the game and shows a thumbnail for every clip from that session. Choose one to edit it. Back returns to the thumbnails.
 - Trim by dragging the start and end. Times are shown to the millisecond, and the Discord file uses that range.
 - Preview stays paused until you press Play. Playback loops the selection.
 - Copy for Discord encodes H.264 under a size you set and puts the file on the clipboard. In Discord, click the message box and press Ctrl+V.

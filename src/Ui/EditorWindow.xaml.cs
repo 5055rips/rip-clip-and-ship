@@ -47,9 +47,9 @@ public partial class EditorWindow : ToolWindow
     {
         var frame = new Border
         {
-            Width = 168,
-            Height = 96,
-            Margin = new Thickness(0, 0, 8, 0),
+            Width = 240,
+            Margin = new Thickness(0, 0, 12, 12),
+            Padding = new Thickness(0, 0, 0, 8),
             BorderThickness = new Thickness(2),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)),
             Background = new SolidColorBrush(Color.FromRgb(0x23, 0x23, 0x23)),
@@ -61,7 +61,16 @@ public partial class EditorWindow : ToolWindow
         frame.MouseLeftButtonDown += (_, _) => OpenClip(frame, Math.Max(1, fallbackSeconds));
         _clips.Add(frame);
         ClipStrip.Children.Add(frame);
-        OpenClip(frame, Math.Max(1, fallbackSeconds));
+        ShowPicker();
+    }
+
+    private void OnBack(object sender, RoutedEventArgs e) => ShowPicker();
+
+    public void ShowPicker()
+    {
+        StopPlayback();
+        Editor.Visibility = Visibility.Collapsed;
+        Picker.Visibility = Visibility.Visible;
     }
 
     private static UIElement Thumbnail(string? thumbPath, string masterPath)
@@ -74,16 +83,37 @@ public partial class EditorWindow : ToolWindow
             image.UriSource = new Uri(thumbPath);
             image.EndInit();
             image.Freeze();
-            return new System.Windows.Controls.Image { Source = image, Stretch = Stretch.UniformToFill };
+            return ThumbCard(new System.Windows.Controls.Image { Source = image, Stretch = Stretch.UniformToFill, Height = 135 }, masterPath);
         }
 
-        return new TextBlock
+        return ThumbCard(new TextBlock
         {
-            Text = Path.GetFileNameWithoutExtension(masterPath),
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(8),
+            Text = Caption(masterPath),
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-        };
+            Height = 135,
+        }, masterPath);
+    }
+
+    private static StackPanel ThumbCard(UIElement picture, string masterPath)
+    {
+        var card = new StackPanel();
+        card.Children.Add(picture);
+        card.Children.Add(new TextBlock
+        {
+            Text = Caption(masterPath),
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 0),
+        });
+        return card;
+    }
+
+    private static string Caption(string masterPath)
+    {
+        var name = Path.GetFileNameWithoutExtension(masterPath);
+        if (name.Length >= 19 && name[10] == ' ')
+            return name.Substring(11, 8).Replace('-', ':');
+        return name;
     }
 
     private void OpenClip(Border frame, double fallbackSeconds)
@@ -115,6 +145,8 @@ public partial class EditorWindow : ToolWindow
 
         UpdateLabels();
         DrawTimeline();
+        Picker.Visibility = Visibility.Collapsed;
+        Editor.Visibility = Visibility.Visible;
         if (File.Exists(_master))
         {
             Player.Source = new Uri(_master);
@@ -192,7 +224,7 @@ public partial class EditorWindow : ToolWindow
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Space)
+        if (Editor.Visibility != Visibility.Visible || e.Key != Key.Space)
             return;
         e.Handled = true;
         TogglePlay();

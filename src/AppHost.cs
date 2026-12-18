@@ -376,9 +376,11 @@ public sealed class AppHost : IDisposable
     {
         _pending = null;
         _editor = window;
+        var reveal = !window.IsVisible;
         window.Show();
         window.Activate();
-        window.BeginPreview();
+        if (reveal)
+            window.ShowPicker();
     }
 
     private void OnFocus(bool focused)
