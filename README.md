@@ -1,18 +1,78 @@
-![Rip Clip & Ship](docs/banner.webp)
+<p align="center">
+  <img src="docs/banner.webp" alt="Rip Clip &amp; Ship">
+</p>
 
-# Rip Clip & Ship
+<h1 align="center">Rip Clip &amp; Ship</h1>
 
-Rip Clip & Ship allows you to easily capture the last few minutes of a game, trim the video and quickly share the video in Discord without any hassle.
+<p align="center">Capture the last few minutes of a game, trim the video, and paste a file into Discord.</p>
 
 ## Why
 
-I wanted a light way for people in our community to record gameplay. Common recording software adds a watermark and comes with a lot of bloat. I made this to be convenient, taking the parts that already worked in other apps and building them around what we actually need.
+A light way to record gameplay. Common recording software adds a watermark and comes with a lot of extra parts. This keeps the useful pieces and leaves the rest out.
 
-## Features
+## Settings
 
-- One hotkey saves a clip. Saves from the same session stay in one list. Pick a thumbnail to trim or delete it.
-- Drag the start and end, then copy and paste a file sized for Discord into the channel.
-- A death in the Path of Exile log can save itself.
+<table>
+<tr>
+<td valign="top">
+
+Resolution, frame rate, quality, and codec are one picture. The line under the clip length says what that combination uses: size on disk, memory for the buffer, and how this screen is recorded. 300 seconds keeps the last 5 minutes.
+
+While a watched game is open, the app keeps that buffer. Recording continues if you minimize the game or put another window in front. The picture stays that game window. A fullscreen game records the monitor. The hotkey saves the buffer and opens the editor. Ctrl+Alt+F9 is the usual shortcut.
+
+Further down are the save folder, the Discord file size, the hotkey, game volume, and optional microphone and Discord tracks. Discord is everyone in the call as one mix. People cannot be split apart. Finished clips stay in the save folder. Nothing is uploaded.
+
+</td>
+<td valign="top" width="340">
+
+<img src="docs/settings.png" alt="Settings, with the picture choices" width="320">
+
+</td>
+</tr>
+</table>
+
+## Preview and editing
+
+<p align="center">
+  <img src="docs/clips.png" alt="Clips saved in this session" width="860">
+</p>
+
+One hotkey saves a clip. Clips from the same session stay in one list. A card shows a thumbnail, the time, and the length. Hover a card and the trash icon deletes it. The video is removed from the save folder.
+
+<p align="center">
+  <img src="docs/editor.png" alt="The editor, with a piece of the clip selected" width="860">
+</p>
+
+Open a card to play it. Drag either end of the bar to choose the piece. The times under the bar are the start, the length, and the end.
+
+Each audio track in the file is a checkbox, on by default. Uncheck one to leave it out of the copy. A recording can include the game, the microphone, and Discord as separate tracks.
+
+## Discord
+
+The buttons under the preview set the largest file Discord will take. 20 MB is free, 50 is Nitro Basic, and 100 is a level 3 boosted server. The box on the right takes another size.
+
+A shorter selection stays smaller than that limit. In the picture, the eight second piece stays about 7.4 MB, and 20 MB is only the ceiling. A selection that would come out larger is encoded down so the copy still fits.
+
+Copy for Discord puts the video on the clipboard. Click the Discord message box and press Ctrl+V.
+
+## Updates
+
+<table>
+<tr>
+<td valign="top" width="360">
+
+<img src="docs/update.png" alt="An update ready to install" width="340">
+
+</td>
+<td valign="top">
+
+Check for updates reads the latest GitHub Release. The window names the new version, the version you have, and the release notes. Download and install checks the zip, then replaces the program. Later skips that version.
+
+The app also looks on its own, about every six hours. Nothing is downloaded until you accept it.
+
+</td>
+</tr>
+</table>
 
 ## Requirements
 
@@ -67,7 +127,7 @@ Clips, settings, and the game log stay on the computer. The app does not upload 
 - It does not send clips, settings, or an account anywhere.
 - It does not split a Discord call into one file per person. Discord does not provide that.
 
-The editor and settings windows are excluded from capture.
+A clip records the game window. The app's own windows show up in a normal screenshot or screen share, so you can record a tutorial.
 
 ## Defaults
 
@@ -82,7 +142,7 @@ The app watches the `Client.txt` paths you listed and reads only lines appended 
 [INFO Client 101948] : Name has committed suicide.
 ```
 
-The second line is a self-kill, such as a mana flask that removes life. Chat is ignored. `You have died N times.` is the login counter, not a death. A character filter limits the match to one name. Leave it blank to match every death in the log.
+The second line is a self-kill, such as a mana flask that removes life. Chat is ignored. `You have died N times.` is the login counter, not a death.
 
 ## Build
 
