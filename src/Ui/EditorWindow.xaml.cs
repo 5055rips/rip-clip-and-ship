@@ -21,6 +21,7 @@ public partial class EditorWindow : ToolWindow
     private readonly DispatcherTimer _playhead;
     private int _drag;
     private bool _playing;
+    private bool _rewinding;
     private bool _durationReady;
 
     public EditorWindow(string ffmpeg, string? ffprobe, EncoderKind encoder, string masterPath, double fallbackSeconds, int discordMegabytes, string saveFolder)
@@ -49,8 +50,27 @@ public partial class EditorWindow : ToolWindow
         Player.Source = new Uri(masterPath);
         _playhead = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _playhead.Tick += (_, _) => OnPlayhead();
+        Closed += (_, _) => ReleasePlayer();
         UpdateLabels();
         MarkPreset(discordMegabytes);
+    }
+
+    private void ReleasePlayer()
+    {
+        _playing = false;
+        _rewinding = false;
+        _playhead.Stop();
+        try
+        {
+            Player.Volume = 0;
+            Player.Stop();
+            Player.Close();
+            Player.Source = null;
+        }
+        catch
+        {
+            // The player is already gone.
+        }
     }
 
     public void BeginPreview()
@@ -99,9 +119,19 @@ public partial class EditorWindow : ToolWindow
     {
         if (_playing)
         {
-            Player.Pause();
+            double held = _in;
+            try
+            {
+                held = Player.Position.TotalSeconds;
+            }
+            catch
+            {
+                // Keep the in point on screen.
+            }
+
             _playing = false;
             PlayButton.Content = "Play";
+            ShowFrame(held);
             return;
         }
 
@@ -120,14 +150,35 @@ public partial class EditorWindow : ToolWindow
         _playing = true;
         PlayButton.Content = "Pause";
         _playhead.Start();
-        Player.Stop();
-        var at = start;
+        PlayFrom(start);
+    }
+
+    private void PlayFrom(double seconds)
+    {
+        var at = Math.Clamp(seconds, 0, _duration);
+        try
+        {
+            Player.Stop();
+        }
+        catch
+        {
+            // The file is still opening.
+        }
+
         Dispatcher.BeginInvoke(() =>
         {
             if (!_playing)
                 return;
-            Player.Position = TimeSpan.FromSeconds(at);
-            Player.Play();
+            try
+            {
+                Player.Volume = 1;
+                Player.Position = TimeSpan.FromSeconds(at);
+                Player.Play();
+            }
+            catch
+            {
+                // The file is still opening.
+            }
         }, DispatcherPriority.Background);
     }
 
@@ -136,6 +187,8 @@ public partial class EditorWindow : ToolWindow
         var at = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, _duration));
         try
         {
+            Player.Volume = 0;
+            Player.Stop();
             Player.Position = at;
             Player.Play();
             Player.Pause();
@@ -150,21 +203,30 @@ public partial class EditorWindow : ToolWindow
     {
         if (_drag != 0)
             return;
-        if (_playing)
-        {
-            double pos;
-            try
+if (_playing && !_rewinding)
             {
-                pos = Player.Position.TotalSeconds;
-            }
-            catch
-            {
-                return;
-            }
+                double pos;
+                try
+                {
+                    pos = Player.Position.TotalSeconds;
+                }
+                catch
+                {
+                    return;
+                }
 
-            if (pos >= _out - 0.02)
-                Player.Position = TimeSpan.FromSeconds(_in);
-        }
+                if (pos >= _out - 0.02)
+                {
+                    _rewinding = true;
+                    var at = _in;
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        _rewinding = false;
+                        if (_playing)
+                            PlayFrom(at);
+                    }, DispatcherPriority.Background);
+                }
+            }
 
         DrawTimeline();
     }
