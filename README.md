@@ -70,7 +70,7 @@ When you play Path of Exile, the app watches the game log and saves a clip when 
 [INFO Client 101948] : Name has committed suicide.
 ```
 
-Chat is ignored. The "You have died N times." line at login is left alone.
+Chat messages are ignored, and the login "You have died N times." line does not trigger a clip.
 
 ## Updates
 
@@ -83,74 +83,79 @@ Chat is ignored. The "You have died N times." line at login is left alone.
 </td>
 <td valign="top">
 
-When a new version is available, the app shows the release notes and lets you install it or choose Later.
-
-The app also checks for updates about every six hours, and it downloads an update only after you accept it.
+- Checks for updates roughly every six hours.
+- Shows the release notes first, and downloads or installs only after you choose Download and install. Later skips that version.
 
 </td>
 </tr>
 </table>
 
-## Requirements
+## What it does not do
 
-- Windows 10 22H2 or Windows 11
-- A graphics card with hardware video encoding from NVIDIA, AMD, or Intel
-- The .NET 8 SDK, if you want to build from source
-
-## Install
-
-Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases), unzip it, and run `RipClipShip.exe`.
-
-Clips are saved to `Videos\Rips`. Settings are stored in `%AppData%\RipClipShip`.
-
-The app is not code-signed, so Windows may warn you the first time you run it.
-
-## Check the download
-
-Each release includes `SHA256SUMS.txt`. In PowerShell, from the download folder:
-
-```
-Get-FileHash .\RipClipShip-win-x64.zip -Algorithm SHA256
-```
-
-Compare that hash with the one in `SHA256SUMS.txt`.
-
-## Open source
-
-The source is in this repository, under the [MIT license](LICENSE). To report a security problem, use the [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new). Details are in [SECURITY.md](SECURITY.md).
-
-FFmpeg is included as a separate program under the LGPL-2.1-or-later license. See [THIRD_PARTY.md](THIRD_PARTY.md). The first launch downloads FFmpeg and checks it before using it.
-
-## Tech stack
-
-- C# and WPF on .NET 8
-- FFmpeg
-- Hardware encoding on NVIDIA, AMD, or Intel graphics
+- Does not inject into games, install drivers, or draw in-game overlays.
+- Does not read game memory.
+- Does not upload your clips or settings.
+- Does not split Discord audio by individual speaker.
 
 ## Defaults
 
-Out of the box, recording is 1080p, 60 fps, and Medium quality. The Discord file limit is 20 MB, and the hotkey is Ctrl+Alt+F9. Microphone and Discord audio stay off until you turn them on. In Path of Exile, a death saves a clip. At these settings the replay uses about 435 MB of RAM.
+- Video: 1080p, 60 fps, Medium quality (about 435 MB of RAM for the replay buffer)
+- Hotkey: Ctrl+Alt+F9
+- Discord limit: 20 MB
+- Optional tracks: Mic and Discord audio off until enabled
+- Auto-clip: Path of Exile death detection enabled
 
-## Build
+## Requirements
 
-Install the .NET 8 SDK. From this repository:
+- Windows 10 22H2 or Windows 11
+- GPU with hardware encoding support (NVIDIA, AMD, or Intel)
+- .NET 8 SDK (only if building from source)
 
+## Install
+
+1. Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases) from Releases.
+2. Extract it and run `RipClipShip.exe`.
+
+- Clips: `Videos\Rips`
+- Settings: `%AppData%\RipClipShip`
+
+The app isn't code-signed, so Windows SmartScreen may warn you on first launch.
+
+## Verify the download
+
+Each release includes `SHA256SUMS.txt` with the SHA-256 of `RipClipShip-win-x64.zip`. Verify it in PowerShell:
+
+```powershell
+Get-FileHash .\RipClipShip-win-x64.zip -Algorithm SHA256
 ```
+
+## Build from source
+
+Requires the .NET 8 SDK:
+
+```powershell
 dotnet test tests/RipClipShip.Tests/RipClipShip.Tests.csproj -c Release
 dotnet build src/RipClipShip.csproj -c Release
 ```
 
-The executable is `src/bin/Release/net8.0-windows/RipClipShip.exe`. That build uses the .NET 8 runtime already installed on the machine.
+The framework-dependent build lands at `src/bin/Release/net8.0-windows/RipClipShip.exe`.
 
-The release zip includes the runtime. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds it. To make the same kind of build locally:
+To match the self-contained archive produced by [`.github/workflows/release.yml`](.github/workflows/release.yml):
 
-```
+```powershell
 ./tools/fetch-ffmpeg.ps1
 dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained true -o publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false
 ```
 
-`tools/fetch-ffmpeg.ps1` downloads FFmpeg and checks it before using it. The publish folder contains `RipClipShip.exe` and an `ffmpeg` folder. If that folder is missing, the app downloads FFmpeg on first launch. A zip built on GitHub can have a different file hash, because the build machine writes its own timestamps into the archive.
+`tools/fetch-ffmpeg.ps1` downloads and verifies FFmpeg. If the `ffmpeg` folder isn't next to `RipClipShip.exe` on first launch, the app fetches it then. Local builds may have different zip hashes than GitHub releases because archive timestamps differ.
 
-## License
+## Tech stack
 
-The application is [MIT](LICENSE). FFmpeg is LGPL-2.1-or-later. See [THIRD_PARTY.md](THIRD_PARTY.md).
+- C# / WPF on .NET 8
+- FFmpeg
+- Hardware video encoding (NVIDIA, AMD, Intel)
+
+## License and security
+
+- App: [MIT License](LICENSE). See [SECURITY.md](SECURITY.md) and use the repository's [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new) to report security issues.
+- FFmpeg: Separate binary under LGPL-2.1-or-later; downloaded and verified on first launch if not bundled. See [THIRD_PARTY.md](THIRD_PARTY.md).
