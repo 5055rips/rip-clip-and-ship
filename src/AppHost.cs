@@ -32,7 +32,7 @@ public sealed class AppHost : IDisposable
     private EncoderKind _encoder = EncoderKind.None;
     private string? _microphone;
     private bool _toldStartError;
-    private int _startMisses;
+    private DateTime _startFailedAt;
     private EventWaitHandle? _show;
     private Thread? _showListener;
     private Window? _open;
@@ -197,7 +197,10 @@ public sealed class AppHost : IDisposable
         {
             _paused = pause.Checked;
             if (_paused)
+            {
                 _capture?.Stop();
+                _startFailedAt = DateTime.MinValue;
+            }
             else if (_focused)
                 TryStart();
             UpdateTip();
@@ -288,7 +291,7 @@ public sealed class AppHost : IDisposable
         _logs?.Update(_settings.ClientLogs);
         _microphone = null;
         _capture?.Stop();
-        _startMisses = 0;
+        _startFailedAt = DateTime.MinValue;
         _toldStartError = false;
         if (_focused && !_paused)
             TryStart();
@@ -447,7 +450,7 @@ public sealed class AppHost : IDisposable
             TryStart();
         else
         {
-            _startMisses = 0;
+            _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
             if (Volatile.Read(ref _deathHold) == 0)
                 _capture?.Stop();
@@ -493,18 +496,22 @@ public sealed class AppHost : IDisposable
 
         if (_capture.Start(_ffmpeg, _settings, _encoder, mic, _games?.ForegroundId() ?? 0))
         {
-            _startMisses = 0;
+            _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
             return;
         }
 
-        // The game window is often still opening. Keep trying, and mention it only if it stays unusable.
-        _startMisses++;
-        if (_startMisses < 8 || _toldStartError)
+        // The game window is often still opening. Keep trying, and mention it only
+        // when a later try has not started capture.
+        var now = DateTime.UtcNow;
+        if (_startFailedAt == DateTime.MinValue)
+            _startFailedAt = now;
+        if (_toldStartError || now - _startFailedAt < TimeSpan.FromSeconds(30))
             return;
         _toldStartError = true;
-        Balloon(_capture.LastError ?? "Capture did not start.");
-        Log(_capture.LastError ?? "Capture did not start.");
+        var error = _capture.LastError ?? "Capture did not start.";
+        Balloon(error);
+        Log(error);
     }
 
     private void OnLogLine(string line)
