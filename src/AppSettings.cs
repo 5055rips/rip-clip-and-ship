@@ -98,7 +98,9 @@ public static class SettingsStore
         settings.BufferSeconds = Math.Clamp(settings.BufferSeconds, 30, 300);
         settings.Resolution = settings.Resolution switch
         {
-            "720p" or "1440p" or "Native" => settings.Resolution,
+            "720p" or "1440p" or "2160p" or "Native" => settings.Resolution,
+            "2K" => "1440p",
+            "4K" => "2160p",
             _ => "1080p",
         };
         settings.Quality = settings.Quality switch
@@ -118,6 +120,7 @@ public static class SettingsStore
         {
             "720p" => 720,
             "1440p" => 1440,
+            "2160p" => 2160,
             "Native" => 0,
             _ => 1080,
         };

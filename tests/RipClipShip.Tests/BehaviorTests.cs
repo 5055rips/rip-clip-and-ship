@@ -25,6 +25,17 @@ public class BitrateTests
     {
         Assert.Equal(12, Bitrate.PresetMbps("Medium", "1080p"));
         Assert.Equal(32, Bitrate.PresetMbps("High", "1440p"));
+        Assert.Equal(48, Bitrate.PresetMbps("High", "2160p"));
+        Assert.Equal(1080, Bitrate.OutputHeight("2160p", 1080));
+        Assert.Equal(2160, Bitrate.OutputHeight("2160p", 2160));
+        Assert.Equal("modest", Bitrate.LoadLabel(1080, 60));
+        Assert.Equal("higher", Bitrate.LoadLabel(1440, 60));
+        Assert.Equal("high", Bitrate.LoadLabel(2160, 60));
+        Assert.Contains("stays 1080p", Bitrate.ResolutionNote("2160p", 1920, 1080));
+        var picture = Bitrate.Picture("Low", "AV1", "2160p", 60, 3440, 1440, 300, 12, true);
+        Assert.Contains("Low at 4K", picture);
+        Assert.Contains("AV1", picture);
+        Assert.Contains("1440p tall", picture);
         Assert.Equal(7, Bitrate.Av1Mbps(12));
         Assert.Equal(12, Bitrate.Av1Mbps(20));
         var guide = Bitrate.Choices("Medium", "AV1", "1080p", 60, 12, av1Available: true);
@@ -74,7 +85,9 @@ public class BitrateTests
         var preview = CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, hardwareDecode: true);
         Assert.Contains("av1_cuvid", preview);
         Assert.Contains("h264_nvenc", preview);
-        Assert.Contains("scale=-2:min(720\\,ih)", preview);
+        Assert.DoesNotContain(preview, arg => arg.Contains("720", StringComparison.Ordinal));
+        Assert.Contains("16000k", CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, true, 16000));
+        Assert.InRange(Bitrate.PreviewKbps(3440, 1440), 20000, 28000);
         Assert.DoesNotContain("av1_nvenc", preview);
         var still = ClipExport.Still("clip.mp4");
         Assert.Contains("pipe:1", still);

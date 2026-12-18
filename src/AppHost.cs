@@ -734,7 +734,7 @@ public sealed class AppHost : IDisposable
                 : _encoder == EncoderKind.None
                     ? "No hardware encoder"
                     : _capture?.IsRunning == true
-                        ? "Buffering"
+                        ? "Recording"
                         : _games?.IsGameRunning() == true
                             ? "Game is open"
                             : "Waiting for a game";

@@ -13,7 +13,7 @@ public static class CaptureArguments
         string? discordPipe = null)
     {
         var fps = settings.FrameRate;
-        var kbps = settings.EffectiveMbps * 1000;
+        var kbps = Bitrate.MbpsForHeight(settings, height) * 1000;
         var args = new List<string>
         {
             "-hide_banner",
@@ -207,7 +207,7 @@ public static class CaptureArguments
     }
 
     // The editor player cannot open AV1. This is a smaller H.264 copy used only for that preview.
-    public static IReadOnlyList<string> Preview(string source, string dest, EncoderKind encoder, bool hardwareDecode)
+    public static IReadOnlyList<string> Preview(string source, string dest, EncoderKind encoder, bool hardwareDecode, int kbps = 16000)
     {
         var args = new List<string>
         {
@@ -230,9 +230,7 @@ public static class CaptureArguments
         args.Add("0:v:0");
         args.Add("-map");
         args.Add("0:a?");
-        args.Add("-vf");
-        args.Add("scale=-2:min(720\\,ih)");
-        args.AddRange(VideoEncoder(encoder, 2500, discord: true, av1: false, fast: true));
+        args.AddRange(VideoEncoder(encoder, Math.Clamp(kbps, 6000, 40000), discord: true, av1: false, fast: true));
         args.Add("-c:a");
         args.Add("copy");
         // A keyframe every quarter second, so dragging the playhead can show that frame.

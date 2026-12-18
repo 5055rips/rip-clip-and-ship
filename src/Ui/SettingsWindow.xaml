@@ -15,6 +15,21 @@
                 <TextBlock x:Name="EncoderText" Style="{StaticResource MutedText}"/>
                 <Button x:Name="UpdateButton" Content="Check for updates" HorizontalAlignment="Left" Margin="0,0,0,12" Click="OnCheckUpdates"/>
 
+                <TextBlock Text="Picture" FontSize="16" Margin="0,4,0,8"/>
+                <TextBlock Text="Resolution" Margin="0,0,0,4"/>
+                <WrapPanel Margin="0,0,0,4">
+                    <Button x:Name="Res720" Content="720p" Tag="720p" Click="OnResolution"/>
+                    <Button x:Name="Res1080" Content="1080p" Tag="1080p" Click="OnResolution"/>
+                    <Button x:Name="Res1440" Content="2K" Tag="1440p" Click="OnResolution"/>
+                    <Button x:Name="Res2160" Content="4K" Tag="2160p" Click="OnResolution"/>
+                    <Button x:Name="ResNative" Content="Native" Tag="Native" Click="OnResolution"/>
+                </WrapPanel>
+                <TextBlock Text="Frame rate" Margin="0,4,0,4"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                    <Button x:Name="Fps30" Content="30" Click="OnFrameRate"/>
+                    <Button x:Name="Fps60" Content="60" Click="OnFrameRate"/>
+                    <Button x:Name="Fps120" Content="120" Click="OnFrameRate"/>
+                </StackPanel>
                 <TextBlock Text="Quality" Margin="0,4,0,4"/>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                     <Button x:Name="QualLow" Content="Low" Click="OnQuality"/>
@@ -22,14 +37,15 @@
                     <Button x:Name="QualHigh" Content="High" Click="OnQuality"/>
                     <Button x:Name="QualCustom" Content="Custom" Click="OnQuality"/>
                 </StackPanel>
-                <TextBlock x:Name="QualityDetail" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
-
                 <TextBlock Text="Codec" Margin="0,4,0,4"/>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                     <Button x:Name="CodecH264" Content="H.264" Click="OnCodec"/>
                     <Button x:Name="CodecAv1" Content="AV1" Click="OnCodec"/>
                 </StackPanel>
-                <TextBlock x:Name="CodecHint" Style="{StaticResource MutedText}" Text="H.264 plays everywhere. AV1 makes a smaller file at a similar picture."/>
+                <TextBlock Text="Replay length, seconds" Margin="0,4,0,4"/>
+                <TextBox x:Name="BufferBox" TextChanged="OnEstimate"/>
+                <TextBlock Style="{StaticResource MutedText}" Text="300 keeps the last 5 minutes."/>
+                <TextBlock x:Name="PictureSummary" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
 
                 <TextBlock Text="Save folder" Margin="0,0,0,4"/>
                 <Grid Margin="0,0,0,8">
@@ -42,28 +58,6 @@
                 </Grid>
 
                 <TextBlock Style="{StaticResource MutedText}" Text="Finished clips are written here. Nothing is uploaded."/>
-
-                <TextBlock Text="Replay length, seconds" Margin="0,4,0,4"/>
-                <TextBox x:Name="BufferBox" TextChanged="OnEstimate"/>
-                <TextBlock x:Name="RamText" Style="{StaticResource MutedText}"/>
-                <TextBlock Style="{StaticResource MutedText}" Text="How much of the game is kept before you press the hotkey. 300 is the last 5 minutes."/>
-
-                <TextBlock Text="Resolution" Margin="0,4,0,4"/>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                    <Button x:Name="Res720" Content="720p" Click="OnResolution"/>
-                    <Button x:Name="Res1080" Content="1080p" Click="OnResolution"/>
-                    <Button x:Name="Res1440" Content="1440p" Click="OnResolution"/>
-                    <Button x:Name="ResNative" Content="Native" Click="OnResolution"/>
-                </StackPanel>
-                <TextBlock Style="{StaticResource MutedText}" Text="Native keeps the size of your screen. The others shrink the recording to that height."/>
-
-                <TextBlock Text="Frame rate" Margin="0,4,0,4"/>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                    <Button x:Name="Fps30" Content="30" Click="OnFrameRate"/>
-                    <Button x:Name="Fps60" Content="60" Click="OnFrameRate"/>
-                    <Button x:Name="Fps120" Content="120" Click="OnFrameRate"/>
-                </StackPanel>
-                <TextBlock Style="{StaticResource MutedText}" Text="Frames per second. 60 is the usual choice. 120 uses a bit more of the encoder."/>
 
                 <TextBlock Text="Discord file size, MB" Margin="0,4,0,4"/>
                 <TextBox x:Name="DiscordBox"/>

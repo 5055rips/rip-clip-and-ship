@@ -34,10 +34,7 @@ public partial class SettingsWindow : ToolWindow
         _codec = av1Available && settings.Codec == "AV1" ? "AV1" : "H.264";
         _frameRate = settings.FrameRate;
         if (!av1Available)
-        {
             CodecAv1.Visibility = Visibility.Collapsed;
-            CodecHint.Text = "This GPU encodes H.264. AV1 needs a newer NVIDIA, AMD, or Intel encoder.";
-        }
 
         MarkChoices();
         MonitorBox.Text = settings.MonitorIndex.ToString(CultureInfo.InvariantCulture);
@@ -72,8 +69,8 @@ public partial class SettingsWindow : ToolWindow
 
     private void OnResolution(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Content: string label })
-            _resolution = label;
+        if (sender is Button { Tag: string tag })
+            _resolution = tag;
         MarkChoices();
         UpdateEstimate();
     }
@@ -107,6 +104,7 @@ public partial class SettingsWindow : ToolWindow
         Mark(Res720, _resolution == "720p");
         Mark(Res1080, _resolution == "1080p");
         Mark(Res1440, _resolution == "1440p");
+        Mark(Res2160, _resolution == "2160p");
         Mark(ResNative, _resolution == "Native");
         Mark(Fps30, _frameRate == 30);
         Mark(Fps60, _frameRate == 60);
@@ -127,30 +125,24 @@ public partial class SettingsWindow : ToolWindow
 
     private void OnEstimate(object sender, System.Windows.Controls.TextChangedEventArgs e) => UpdateEstimate();
 
+    private PixelSize CurrentScreen()
+    {
+        var index = 0;
+        if (MonitorBox != null)
+            int.TryParse(MonitorBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out index);
+        return FrameSize.Screen(index);
+    }
+
     private void UpdateEstimate()
     {
-        if (QualityDetail != null)
-            QualityDetail.Text = Bitrate.Choices(_quality, _codec, _resolution, _frameRate, Parse(MbpsBox.Text, 12), CodecAv1.Visibility == Visibility.Visible);
-        if (RamText == null)
+        if (PictureSummary == null)
             return;
-        if (!int.TryParse(BufferBox.Text, out var seconds))
-        {
-            RamText.Text = "";
-            return;
-        }
-
-        var draft = new AppSettings
-        {
-            Resolution = _resolution,
-            Quality = _quality,
-            Codec = _codec,
-            FrameRate = _frameRate,
-            RecordMbps = Parse(MbpsBox.Text, 12),
-            BufferSeconds = seconds,
-        };
-        SettingsStore.Normalize(draft);
-        var bytes = Bitrate.BufferBytes(draft.RecordBitsPerSecond, draft.BufferSeconds);
-        RamText.Text = "About " + Bitrate.FormatMegabytes(bytes) + " of memory while a game is being recorded. Nothing is written until you save a clip.";
+        var screen = CurrentScreen();
+        var seconds = Parse(BufferBox.Text, 300);
+        PictureSummary.Text = Bitrate.Picture(
+            _quality, _codec, _resolution, _frameRate,
+            screen.Width, screen.Height, seconds,
+            Parse(MbpsBox.Text, 12), CodecAv1.Visibility == Visibility.Visible);
     }
 
     private void OnBrowseFolder(object sender, RoutedEventArgs e)

@@ -32,10 +32,7 @@ public partial class SetupWindow : ToolWindow
         _frameRate = settings.FrameRate;
         InitializeComponent();
         if (!av1Available)
-        {
             CodecAv1.Visibility = Visibility.Collapsed;
-            CodecHint.Text = "This GPU encodes H.264. AV1 needs a newer NVIDIA, AMD, or Intel encoder.";
-        }
         _pages = [PageHotkey, PageGames, PagePicture, PageSound, PageClips];
         EncoderText.Text = encoderLine;
         _committedHotkey = settings.Hotkey;
@@ -109,7 +106,7 @@ public partial class SetupWindow : ToolWindow
         {
             "This saves the buffer and opens the editor.",
             "The buffer keeps running while the game is open, even if you minimize it or use another window. The picture stays that game window. The program name is enough, on any drive.",
-            "1080p, 60 fps, and Medium is the usual choice. Native keeps the game window's size.",
+            "Resolution, frame rate, quality, and codec are one picture. The line under them describes that combination.",
             "The microphone and Discord stay off unless you turn them on.",
             "Clips stay in this folder. Nothing is uploaded.",
         };
@@ -232,8 +229,8 @@ public partial class SetupWindow : ToolWindow
 
     private void OnResolution(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Content: string label })
-            _resolution = label;
+        if (sender is Button { Tag: string tag })
+            _resolution = tag;
         MarkChoices();
         UpdateEstimate();
     }
@@ -267,6 +264,7 @@ public partial class SetupWindow : ToolWindow
         Mark(Res720, _resolution == "720p");
         Mark(Res1080, _resolution == "1080p");
         Mark(Res1440, _resolution == "1440p");
+        Mark(Res2160, _resolution == "2160p");
         Mark(ResNative, _resolution == "Native");
         Mark(Fps30, _frameRate == 30);
         Mark(Fps60, _frameRate == 60);
@@ -289,22 +287,14 @@ public partial class SetupWindow : ToolWindow
 
     private void UpdateEstimate()
     {
-        if (QualityDetail != null)
-            QualityDetail.Text = Bitrate.Choices(_quality, _codec, _resolution, _frameRate, Parse(MbpsBox.Text, 12), CodecAv1.Visibility == Visibility.Visible);
-        if (RamText == null || BufferBox == null)
+        if (PictureSummary == null)
             return;
-        var draft = new AppSettings
-        {
-            Resolution = _resolution,
-            Quality = _quality,
-            Codec = _codec,
-            FrameRate = _frameRate,
-            RecordMbps = Parse(MbpsBox.Text, 12),
-            BufferSeconds = Parse(BufferBox.Text, 300),
-        };
-        SettingsStore.Normalize(draft);
-        var bytes = Bitrate.BufferBytes(draft.RecordBitsPerSecond, draft.BufferSeconds);
-        RamText.Text = "About " + Bitrate.FormatMegabytes(bytes) + " of memory while a game is being recorded.";
+        var screen = FrameSize.Screen(0);
+        var seconds = BufferBox == null ? 300 : Parse(BufferBox.Text, 300);
+        PictureSummary.Text = Bitrate.Picture(
+            _quality, _codec, _resolution, _frameRate,
+            screen.Width, screen.Height, seconds,
+            Parse(MbpsBox.Text, 12), CodecAv1.Visibility == Visibility.Visible);
     }
 
     private void OnBrowseFolder(object sender, RoutedEventArgs e)

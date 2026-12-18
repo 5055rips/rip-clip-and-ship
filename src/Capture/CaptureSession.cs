@@ -65,7 +65,7 @@ public sealed class CaptureSession : IDisposable
                 return false;
             }
 
-            var bytes = Bitrate.BufferBytes(settings.RecordBitsPerSecond, settings.BufferSeconds);
+            var bytes = Bitrate.BufferBytes((long)Bitrate.MbpsForHeight(settings, window.Height) * 1_000_000, settings.BufferSeconds);
             Ring = settings.Codec == "AV1"
                 ? new Mp4Ring(settings.BufferSeconds, bytes)
                 : new TsRing(settings.BufferSeconds, bytes);
