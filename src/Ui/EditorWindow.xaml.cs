@@ -25,7 +25,6 @@ public partial class EditorWindow : ToolWindow
     private readonly DispatcherTimer _scrub;
     private double _needle;
     private bool _followDrag;
-    private bool _primed;
     private bool _holding;
     private int _drag;
     private bool _playing;
@@ -34,6 +33,9 @@ public partial class EditorWindow : ToolWindow
     private string? _pendingDelete;
     private Border? _processing;
     private int _previewTicket;
+    private int _mediaEpoch;
+    private int _boundEpoch = -1;
+    private bool _opened;
     private string _playback = "";
     private readonly string _idleStatus;
     private readonly SemaphoreSlim _thumbs = new(2);
@@ -61,7 +63,7 @@ public partial class EditorWindow : ToolWindow
     {
         var trash = TrashButton();
         var layer = new Grid();
-        var picture = new System.Windows.Controls.Image { Stretch = Stretch.UniformToFill, Height = 135 };
+        var picture = new System.Windows.Controls.Image { Stretch = Stretch.Uniform, Height = 135 };
         layer.Children.Add(ThumbCard(picture, masterPath));
         layer.Children.Add(trash);
         var frame = new Border
@@ -119,15 +121,14 @@ public partial class EditorWindow : ToolWindow
         }
 
         width = Math.Max(160, width);
-        var picture = width * 9 / 16;
         foreach (var child in ClipStrip.Children)
         {
             if (child is Border card)
-                ResizeCard(card, width, picture);
+                ResizeCard(card, width);
         }
     }
 
-    private static void ResizeCard(Border card, double width, double picture)
+    private static void ResizeCard(Border card, double width)
     {
         card.Width = width;
         if (card.Child is not Grid grid)
@@ -135,15 +136,18 @@ public partial class EditorWindow : ToolWindow
         var foundPicture = false;
         foreach (var item in grid.Children)
         {
-            if (item is StackPanel stack && stack.Children.Count > 0 && stack.Children[0] is FrameworkElement element)
+            if (item is StackPanel stack && stack.Children.Count > 0 && stack.Children[0] is System.Windows.Controls.Image element)
             {
-                element.Height = picture;
+                var aspect = 9d / 16;
+                if (element.Source is BitmapSource source && source.PixelWidth > 0)
+                    aspect = (double)source.PixelHeight / source.PixelWidth;
+                element.Height = Math.Max(90, width * aspect);
                 foundPicture = true;
             }
         }
 
         if (!foundPicture)
-            grid.Height = picture;
+            grid.Height = width * 9 / 16;
     }
 
     private static Button TrashButton()
@@ -325,7 +329,10 @@ public partial class EditorWindow : ToolWindow
             image.Dispatcher.Invoke(() =>
             {
                 if (_clips.Any(clip => string.Equals(clip.Tag as string, path, StringComparison.OrdinalIgnoreCase)))
+                {
                     image.Source = Bitmap(bytes);
+                    LayoutClips();
+                }
             });
         }
         finally
@@ -496,24 +503,56 @@ public partial class EditorWindow : ToolWindow
         if (ticket != _previewTicket || !string.Equals(_master, master, StringComparison.OrdinalIgnoreCase))
             return;
         _playback = playback;
-        StatusText.Text = _idleStatus;
         AttachPlayer();
     }
 
     private void AttachPlayer()
     {
         if (string.IsNullOrEmpty(_playback) || !File.Exists(_playback))
+        {
+            StatusText.Text = _idleStatus;
             return;
-        _primed = false;
+        }
+
+        // Close() leaves this player unable to open another file. Each clip gets a new one.
         _holding = false;
-        Player.Source = new Uri(_playback);
+        _opened = false;
+        MountPlayer();
         BeginPreview();
+        StatusText.Text = _idleStatus;
+        Player.Source = new Uri(_playback);
+    }
+
+    private void MountPlayer()
+    {
+        if (Player.Parent is not Grid parent)
+            return;
+        var index = parent.Children.IndexOf(Player);
+        Player.MediaOpened -= OnMediaOpened;
+        Player.MediaFailed -= OnMediaFailed;
+        parent.Children.RemoveAt(index);
+
+        var fresh = new MediaElement
+        {
+            LoadedBehavior = MediaState.Manual,
+            UnloadedBehavior = MediaState.Manual,
+            ScrubbingEnabled = false,
+            Stretch = Stretch.Uniform,
+            Volume = 0,
+        };
+        fresh.MediaOpened += OnMediaOpened;
+        fresh.MediaFailed += OnMediaFailed;
+        parent.Children.Insert(index, fresh);
+        Player = fresh;
+        _boundEpoch = _mediaEpoch;
     }
 
     private void StopPlayback()
     {
         _playing = false;
+        _opened = false;
         _rewinding = false;
+        _mediaEpoch++;
         PlayButton.Content = "Play";
         try
         {
@@ -550,33 +589,52 @@ public partial class EditorWindow : ToolWindow
     {
         _playing = false;
         PlayButton.Content = "Play";
-        ShowFrame(_in);
         _playhead.Start();
+        if (_opened)
+            ShowFrame(_in);
     }
 
     private void OnMediaOpened(object sender, RoutedEventArgs e)
     {
-        Poster.Visibility = Visibility.Collapsed;
-        if (!Player.NaturalDuration.HasTimeSpan)
+        if (!ReferenceEquals(sender, Player) || _mediaEpoch != _boundEpoch)
             return;
-        var duration = Math.Max(0.05, Player.NaturalDuration.TimeSpan.TotalSeconds);
-        if (!_durationReady)
+        _opened = true;
+        Poster.Visibility = Visibility.Collapsed;
+        StatusText.Text = _idleStatus;
+        if (Player.NaturalDuration.HasTimeSpan)
         {
-            _duration = duration;
-            _out = duration;
-            _durationReady = true;
-        }
-        else
-        {
-            _duration = duration;
-            _out = Math.Min(_out, duration);
-            _in = Math.Min(_in, Math.Max(0, _out - 0.05));
+            var duration = Math.Max(0.05, Player.NaturalDuration.TimeSpan.TotalSeconds);
+            if (!_durationReady)
+            {
+                _duration = duration;
+                _out = duration;
+                _durationReady = true;
+            }
+            else
+            {
+                _duration = duration;
+                _out = Math.Min(_out, duration);
+                _in = Math.Min(_in, Math.Max(0, _out - 0.05));
+            }
+
+            UpdateLabels();
+            DrawTimeline();
         }
 
-        UpdateLabels();
-        DrawTimeline();
+        // Play was already requested. Seeking again here drops the clock into a slow scrub.
         if (!_playing)
-            ShowFrame(Math.Clamp(Player.Position.TotalSeconds, _in, _out));
+            ShowFrame(_in);
+    }
+
+    private void OnMediaFailed(object? sender, ExceptionRoutedEventArgs e)
+    {
+        if (!ReferenceEquals(sender, Player) || _mediaEpoch != _boundEpoch)
+            return;
+        _opened = false;
+        _playing = false;
+        PlayButton.Content = "Play";
+        Poster.Visibility = Visibility.Collapsed;
+        StatusText.Text = e.ErrorException?.Message ?? "The preview could not be opened.";
     }
 
     private void OnKeyDown(object sender, KeyEventArgs e)
@@ -611,8 +669,18 @@ public partial class EditorWindow : ToolWindow
             }
 
             _playing = false;
+            _needle = held;
             PlayButton.Content = "Play";
-            ShowFrame(held);
+            try
+            {
+                Player.ScrubbingEnabled = false;
+                Player.Pause();
+            }
+            catch
+            {
+                // The file is still opening.
+            }
+
             return;
         }
 
@@ -641,15 +709,40 @@ public partial class EditorWindow : ToolWindow
         _scrub.Stop();
         try
         {
-            Player.ScrubbingEnabled = true;
+            Player.ScrubbingEnabled = false;
             Player.Volume = 1;
-            Player.Position = TimeSpan.FromSeconds(_needle);
-            Player.Play();
-            _primed = true;
+            // Seeking while a play is starting, or after a pause, stalls this player.
+            // Only move the clock when the viewer actually asked for a different moment.
+            double pos = _needle;
+            var havePos = false;
+            try
+            {
+                pos = Player.Position.TotalSeconds;
+                havePos = true;
+            }
+            catch
+            {
+                // Not open yet. Play() is what opens it.
+            }
+
+            if (_opened && (!havePos || Math.Abs(pos - _needle) > 0.08))
+                Player.Position = TimeSpan.FromSeconds(_needle);
         }
         catch
         {
-            // The file is still opening.
+            // The clock is not ready yet. Play still has to be called.
+        }
+
+        try
+        {
+            Player.Play();
+            StatusText.Text = _idleStatus;
+        }
+        catch (Exception ex)
+        {
+            _playing = false;
+            PlayButton.Content = "Play";
+            StatusText.Text = ex.Message;
         }
     }
 
@@ -670,27 +763,20 @@ public partial class EditorWindow : ToolWindow
         ApplySeek(pause: true);
     }
 
-    private void ApplySeek(bool pause)
+    private void ApplySeek(bool pause, bool scrub = false)
     {
+        if (!_opened)
+            return;
         try
         {
-            Player.ScrubbingEnabled = true;
+            Player.ScrubbingEnabled = scrub || pause || _drag != 0;
             Player.Position = TimeSpan.FromSeconds(Math.Clamp(_needle, 0, _duration));
             if (!pause)
                 return;
             Player.Volume = 0;
             if (_holding)
                 return;
-            if (!_primed)
-            {
-                Player.Play();
-                Player.Pause();
-                _primed = true;
-            }
-            else
-            {
-                Player.Pause();
-            }
+            Player.Pause();
 
             _holding = true;
         }
@@ -791,7 +877,16 @@ if (_playing && !_rewinding)
         _drag = 0;
         _followDrag = false;
         _scrub.Stop();
-        ApplySeek(pause: true);
+        ApplySeek(pause: true, scrub: true);
+        try
+        {
+            Player.ScrubbingEnabled = false;
+        }
+        catch
+        {
+            // The file is still opening.
+        }
+
         Timeline.ReleaseMouseCapture();
     }
 

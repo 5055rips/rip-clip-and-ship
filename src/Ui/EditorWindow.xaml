@@ -39,7 +39,7 @@
             <Border Background="#0C0C0C">
                 <Grid>
                     <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close"
-                                  ScrubbingEnabled="True" Stretch="Uniform" Volume="0" MediaOpened="OnMediaOpened"/>
+                                  ScrubbingEnabled="False" Stretch="Uniform" Volume="0" MediaOpened="OnMediaOpened"/>
                     <Image x:Name="Poster" Stretch="Uniform" Visibility="Collapsed" IsHitTestVisible="False"/>
                 </Grid>
             </Border>

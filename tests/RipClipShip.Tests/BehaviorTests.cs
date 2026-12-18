@@ -60,6 +60,7 @@ public class BitrateTests
         Assert.Contains(@"\\.\pipe\discord", args);
         Assert.Contains("rawvideo", args);
         Assert.Contains("nv12", args);
+        Assert.Contains("cfr", args);
         Assert.Contains("12000k", args);
         Assert.Contains("ll", args);
         Assert.Contains("h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0", args);
@@ -87,11 +88,14 @@ public class BitrateTests
         Assert.Contains("h264_nvenc", preview);
         Assert.DoesNotContain(preview, arg => arg.Contains("720", StringComparison.Ordinal));
         Assert.Contains("16000k", CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, true, 16000));
+        Assert.Contains("scale=in_range=tv:out_range=pc", preview);
+        Assert.Contains(preview, arg => arg.Contains("video_full_range_flag=1", StringComparison.Ordinal));
         Assert.InRange(Bitrate.PreviewKbps(3440, 1440), 20000, 28000);
         Assert.DoesNotContain("av1_nvenc", preview);
         var still = ClipExport.Still("clip.mp4");
         Assert.Contains("pipe:1", still);
         Assert.Contains("mjpeg", still);
+        Assert.Contains(still, arg => arg.Contains("min(1920", StringComparison.Ordinal));
         Assert.Contains("1", still);
         Assert.DoesNotContain(still, arg => arg.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
     }

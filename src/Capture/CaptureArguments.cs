@@ -230,7 +230,20 @@ public static class CaptureArguments
         args.Add("0:v:0");
         args.Add("-map");
         args.Add("0:a?");
+        // The editor player shows studio black (16) as gray. Expand to full range so black stays black.
+        args.Add("-vf");
+        args.Add("scale=in_range=tv:out_range=pc");
         args.AddRange(VideoEncoder(encoder, Math.Clamp(kbps, 6000, 40000), discord: true, av1: false, fast: true));
+        args.Add("-bsf:v");
+        args.Add("h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=1");
+        args.Add("-colorspace");
+        args.Add("bt709");
+        args.Add("-color_primaries");
+        args.Add("bt709");
+        args.Add("-color_trc");
+        args.Add("bt709");
+        args.Add("-color_range");
+        args.Add("pc");
         args.Add("-c:a");
         args.Add("copy");
         // A keyframe every quarter second, so dragging the playhead can show that frame.

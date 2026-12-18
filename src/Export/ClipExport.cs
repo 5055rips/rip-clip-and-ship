@@ -80,7 +80,9 @@ public static class ClipExport
         "-ss", seconds,
         "-i", video,
         "-frames:v", "1",
-        "-vf", "scale=320:-2",
+        // The card and the player show this still until playback starts. 320 wide was being stretched over the whole frame.
+        "-vf", "scale=min(1920\\,iw):-2",
+        "-q:v", "2",
         "-f", "image2pipe",
         "-c:v", "mjpeg",
         "pipe:1",

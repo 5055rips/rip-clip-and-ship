@@ -590,6 +590,8 @@ public sealed class WindowCapture : IDisposable
             _context.Unmap(_staging, 0);
         }
 
+        // While the game is covered, a blank must not replace the last real picture.
+        // A dark scene while it is in front is still a frame, and dropping it lets the sound run ahead.
         if (!keepBlank && IsStudioBlack(_scratch, _outputWidth, _outputHeight))
             return false;
         lock (_gate)

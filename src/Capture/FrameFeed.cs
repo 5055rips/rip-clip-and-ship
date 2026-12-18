@@ -76,20 +76,26 @@ public sealed class FrameFeed : IDisposable
             write = (write + 1) % _slots.Length;
             if (count < _slots.Length)
                 count++;
-            var picture = count > delay ? _slots[read] : _black;
-            if (count > delay)
+            var ready = count > delay;
+            var picture = ready ? _slots[read] : _black;
+            if (ready)
             {
                 read = (read + 1) % _slots.Length;
                 count--;
             }
 
-            try
+            // The first frames only fill the same short cushion the audio uses.
+            // Writing them now would start the picture late and leave the sound ahead.
+            if (ready || !seen)
             {
-                _pipe.Write(picture, 0, picture.Length);
-            }
-            catch
-            {
-                return;
+                try
+                {
+                    _pipe.Write(picture, 0, picture.Length);
+                }
+                catch
+                {
+                    return;
+                }
             }
 
             next += ticksPerFrame;

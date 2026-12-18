@@ -39,7 +39,7 @@ public static class PreviewFile
         Directory.CreateDirectory(folder);
         var dest = Path.Combine(
             folder,
-            Path.GetFileNameWithoutExtension(source) + "-" + File.GetLastWriteTimeUtc(source).Ticks.ToString(CultureInfo.InvariantCulture) + "-full.mp4");
+            Path.GetFileNameWithoutExtension(source) + "-" + File.GetLastWriteTimeUtc(source).Ticks.ToString(CultureInfo.InvariantCulture) + "-pc.mp4");
         if (File.Exists(dest) && new FileInfo(dest).Length > 0)
             return dest;
 
