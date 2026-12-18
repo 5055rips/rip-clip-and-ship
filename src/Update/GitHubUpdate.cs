@@ -259,7 +259,7 @@ public static class UpdateClient
             + "  ping 127.0.0.1 -n 2 >nul\r\n"
             + "  goto wait\r\n"
             + ")\r\n"
-            + "robocopy \"" + staging + "\" \"" + install + "\" /E /NFL /NDL /NJH /NJS /nc /ns /np\r\n"
+            + "robocopy \"" + staging + "\" \"" + install + "\" /MIR /NFL /NDL /NJH /NJS /nc /ns /np\r\n"
             + "if errorlevel 8 (\r\n"
             + "  echo Update failed. The app was not restarted.> \"%TEMP%\\RipClipShip-update.log\"\r\n"
             + "  exit /b 1\r\n"

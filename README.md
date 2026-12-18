@@ -30,7 +30,7 @@ AMD and Intel CPUs are fine. The app reads the GPU and uses that card's encoder.
 
 ## Install
 
-Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases) and run `RipClipShip.exe`. The build is not signed, so Windows SmartScreen warns the first time.
+Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases), unzip it, and run `RipClipShip.exe`. The zip is that program plus an `ffmpeg` folder. The build is not signed, so Windows SmartScreen warns the first time.
 
 Clips go to `Videos\Rips`. Settings and the capture log are in `%AppData%\RipClipShip`.
 
