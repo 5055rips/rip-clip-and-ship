@@ -40,13 +40,13 @@ You can also choose the save folder, the Discord size limit, and the volume. Mic
 ## Preview and trimming
 
 <p align="center">
-  <img src="docs/clips.png" alt="Clips saved in this session" width="860">
+  <img src="docs/clip-list.png" alt="Clips saved in this session" width="860">
 </p>
 
 Saved clips show up in this list, with a thumbnail, the time, and the length. Open a clip to trim it, or delete it.
 
 <p align="center">
-  <img src="docs/editor.png" alt="The editor, with a piece of the clip selected" width="860">
+  <img src="docs/editor-view.png" alt="The editor, with a piece of the clip selected" width="860">
 </p>
 
 Open a clip to play it back, then drag the ends of the timeline to keep the part you want. The start, length, and end of the selection are shown under the timeline.
