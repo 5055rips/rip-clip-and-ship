@@ -20,7 +20,7 @@ Video settings are easy to set to your preference, with an estimate of file size
 
 Recording keeps going while your game is open, even if you minimize it or switch to another window. It captures the game window, or the whole monitor when the game is fullscreen. Press your hotkey to save the clip and open the editor. The default shortcut is Ctrl+Alt+F9.
 
-You can also choose the save folder, the Discord size limit, the hotkey, and the volume. Microphone and Discord audio are optional. Discord is recorded as one mix of everyone in the call. Your clips stay on your computer.
+You can also choose the save folder, the Discord size limit, the hotkey, and the volume. Microphone and Discord audio are optional. Discord is recorded as one mix of everyone in the call.
 
 </td>
 <td valign="top" width="340">
