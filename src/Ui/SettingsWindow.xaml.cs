@@ -9,6 +9,61 @@ namespace RipClipShip.Ui;
 
 public partial class SettingsWindow : ToolWindow
 {
+    internal void SetCaptureStatus(string status) => CaptureStatusText.Text = status;
+
+    private void OnCopyCapture(object sender, RoutedEventArgs e)
+    {
+        // Explicit allowlist. OBS logs can contain credentials and personal paths.
+        var report = string.Join(Environment.NewLine,
+            $"Rip Clip & Ship {StackInfo.Version}", $"Windows build {Environment.OSVersion.Version.Build}",
+            $"Portable OBS {(ObsPortable.IsInstalled ? ObsPortable.Version : "not installed")}",
+            $"Saved preference: {(Settings.UseObs ? "Game Capture" : "Window Capture")}",
+            $"Current status: {CaptureStatusText.Text}");
+        try
+        {
+            System.Windows.Clipboard.SetText(report);
+            System.Windows.MessageBox.Show(this, "Copied to the clipboard.\n\n" + report, "Capture diagnostics");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            System.Windows.MessageBox.Show(this, "Clipboard busy. Please try again.", "Capture diagnostics");
+        }
+    }
+
+    private bool _removeShortcut;
+
+    private void RefreshShortcut()
+    {
+        try
+        {
+            var shortcut = DesktopShortcut.Current;
+            _removeShortcut = shortcut.Exists;
+            ShortcutButton.Content = _removeShortcut ? "Remove desktop shortcut" : "Create desktop shortcut";
+            ShortcutButton.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            ShortcutButton.IsEnabled = false;
+            ShortcutButton.ToolTip = ex.Message;
+        }
+    }
+
+    private void OnShortcut(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var shortcut = DesktopShortcut.Current;
+            if (_removeShortcut) shortcut.Remove();
+            else shortcut.Create();
+            shortcut.Remember();
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(this, ex.Message, "Desktop shortcut");
+        }
+        RefreshShortcut();
+    }
+
     private bool _listeningHotkey;
     private string _committedHotkey = "";
     private string _resolution = "1080p";
@@ -25,6 +80,10 @@ public partial class SettingsWindow : ToolWindow
         _checkUpdates = checkUpdates;
         Settings = settings;
         InitializeComponent();
+        RefreshShortcut();
+        CaptureMethod.UseObs = settings.UseObs;
+        CaptureMethod.InstallingChanged += busy => SaveButton.IsEnabled = !busy;
+        Closed += (_, _) => CaptureMethod.CancelInstall();
         EncoderText.Text = encoderLine;
         SaveFolderBox.Text = settings.SaveFolder;
         BufferBox.Text = settings.BufferSeconds.ToString(CultureInfo.InvariantCulture);
@@ -34,6 +93,8 @@ public partial class SettingsWindow : ToolWindow
         _frameRate = settings.FrameRate;
         if (!av1Available)
             CodecAv1.Visibility = Visibility.Collapsed;
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            CaptureBorderHelp.Visibility = Visibility.Collapsed;
 
         MarkChoices();
         MonitorBox.Text = settings.MonitorIndex.ToString(CultureInfo.InvariantCulture);
@@ -68,6 +129,19 @@ public partial class SettingsWindow : ToolWindow
     }
 
     private void OnCheckUpdates(object sender, RoutedEventArgs e) => _checkUpdates?.Invoke();
+
+    private void OnCaptureBorderSettings(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:privacy-graphicscapturewithoutborder") { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            System.Windows.MessageBox.Show(this, "Open Windows Settings > Privacy & security > Screenshot borders.",
+                "Screenshot borders");
+        }
+    }
 
     private void OnResolution(object sender, RoutedEventArgs e)
     {
@@ -221,8 +295,11 @@ public partial class SettingsWindow : ToolWindow
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
+        if (CaptureMethod.IsInstalling)
+            return;
         var next = new AppSettings
         {
+            UseObs = CaptureMethod.UseObs,
             SaveFolder = SaveFolderBox.Text.Trim(),
             BufferSeconds = Parse(BufferBox.Text, 300),
             Resolution = _resolution,

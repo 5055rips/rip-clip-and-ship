@@ -19,6 +19,20 @@ This variant includes `h264_nvenc`, `h264_amf`, and `h264_qsv`, and the matching
 
 `tools/fetch-ffmpeg.ps1` downloads that zip and refuses it if the SHA-256 does not match. The DLLs next to `ffmpeg.exe` come from the same zip and are covered by the same LGPL terms. If you distribute a build, ship this notice with it and offer the corresponding FFmpeg source from the link above.
 
+## OBS Studio
+
+Game Capture can download OBS Studio 33.0.3 as a separate portable package after you click Install. It is not bundled with Rip Clip & Ship, and it keeps its own settings folder. Game Capture updates the shared OBS capture hook in `%ProgramData%\obs-studio-hook` so it matches that portable copy, then restores the previous hook after the game releases it.
+
+| | |
+|---|---|
+| Version | 33.0.3 |
+| File | OBS-Studio-33.0.3-Windows-x64.zip |
+| Size | 235774237 bytes |
+| SHA-256 | 18a68c325adbda6f6082d5281021a8d1e35a6432842800618e8690b71925c107 |
+| License | GPL-2.0-or-later |
+| Source | https://github.com/obsproject/obs-studio |
+| Download | https://github.com/obsproject/obs-studio/releases/download/33.0.3/OBS-Studio-33.0.3-Windows-x64.zip |
+
 ## .NET
 
 The app targets the .NET 8 Windows runtime, which the user installs separately. It is not bundled.

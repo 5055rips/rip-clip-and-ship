@@ -295,7 +295,8 @@ public sealed class WindowCapture : IDisposable
         _pool.FrameArrived += OnFrame;
         _session = _pool.CreateCaptureSession(item);
         _session.IsCursorCaptureEnabled = false;
-        TryHideBorder(_session);
+        // Apply immediately when already allowed, but never wait to start recording.
+        _ = CaptureBorder.TryHideAsync(CaptureBorder.Permission, HideBorder);
         item.Closed += OnClosed;
         _session.StartCapture();
         _pump = new Thread(PumpWindow) { IsBackground = true, Name = "RipClipShip window" };
@@ -765,42 +766,13 @@ public sealed class WindowCapture : IDisposable
         }
     }
 
-    private static void TryHideBorder(GraphicsCaptureSession session)
+    private void HideBorder()
     {
-        var unknown = IntPtr.Zero;
-        var session3 = IntPtr.Zero;
-        try
+        lock (_gate)
         {
-            unknown = Marshal.GetIUnknownForObject(session);
-            var iid = typeof(IGraphicsCaptureSession3).GUID;
-            if (Marshal.QueryInterface(unknown, in iid, out session3) != 0 || session3 == IntPtr.Zero)
-                return;
-            var border = (IGraphicsCaptureSession3)Marshal.GetObjectForIUnknown(session3);
-            border.put_IsBorderRequired(0);
+            if (!_stop && _session != null && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
+                _session.IsBorderRequired = false;
         }
-        catch
-        {
-            // Windows 10 always draws the capture border.
-        }
-        finally
-        {
-            if (session3 != IntPtr.Zero)
-                Marshal.Release(session3);
-            if (unknown != IntPtr.Zero)
-                Marshal.Release(unknown);
-        }
-    }
-
-    [ComImport]
-    [Guid("F2CDD966-22AE-5EA1-9596-3A289344C3BE")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IGraphicsCaptureSession3
-    {
-        void GetIids(out uint iidCount, out IntPtr iids);
-        void GetRuntimeClassName(out IntPtr className);
-        void GetTrustLevel(out int trustLevel);
-        void get_IsBorderRequired(out byte value);
-        void put_IsBorderRequired(byte value);
     }
 
     [ComImport]

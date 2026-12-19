@@ -1,0 +1,88 @@
+<UserControl x:Class="RipClipShip.Ui.CaptureMethodCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="#B9B9B9"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Face" Background="{StaticResource Bg}" CornerRadius="4"
+                                BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="6,7">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Grid Width="12" Height="12" Margin="0,0,7,0">
+                                    <Ellipse Stroke="{TemplateBinding Foreground}"/>
+                                    <Ellipse x:Name="Dot" Fill="{StaticResource Accent}" Margin="3" Visibility="Hidden"/>
+                                </Grid>
+                                <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="#352C21"/>
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Foreground" Value="#E3B170"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="BorderBrush" Value="#B9B9B9"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Face" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.65"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <Border Background="#212121" BorderBrush="#353535" BorderThickness="1" CornerRadius="5" Padding="15,12">
+        <StackPanel>
+            <TextBlock Text="Capture method" FontSize="16" FontWeight="SemiBold"/>
+            <UniformGrid x:Name="Methods" Rows="1" Columns="2" Margin="0,9">
+                <RadioButton x:Name="GameOption" Content="Game Capture" Margin="0,0,4,0" Checked="OnMethodChanged"/>
+                <RadioButton x:Name="WindowOption" Content="Window Capture" Margin="4,0,0,0" Checked="OnMethodChanged"/>
+            </UniformGrid>
+            <TextBlock x:Name="Description" Style="{StaticResource Hint}"/>
+            <Border x:Name="PortablePanel" Margin="0,10,0,0" Padding="0,10,0,0"
+                    BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+                <StackPanel>
+                    <DockPanel x:Name="InstallRow">
+                        <Button x:Name="InstallButton" Style="{StaticResource PrimaryButton}" Click="OnInstall"
+                                FontSize="14" Padding="12,6" Margin="0,0,12,0" Content="Install portable OBS"
+                                FocusVisualStyle="{DynamicResource {x:Static SystemParameters.FocusVisualStyleKey}}"/>
+                        <TextBlock x:Name="PackageInfo" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel x:Name="ProgressRow" Visibility="Collapsed">
+                        <Button x:Name="CancelButton" DockPanel.Dock="Right" Margin="12,0,0,0"
+                                Background="{StaticResource Bg}" Content="Cancel" Click="OnCancel"
+                                FocusVisualStyle="{DynamicResource {x:Static SystemParameters.FocusVisualStyleKey}}"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="ProgressText" FontSize="13" TextWrapping="Wrap"/>
+                            <ProgressBar x:Name="ProgressBar" Height="5" Margin="0,6,0,0" Maximum="1"
+                                         Foreground="{StaticResource Accent}" Background="{StaticResource Line}"
+                                         BorderThickness="0" AutomationProperties.Name="Portable OBS installation"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock x:Name="ErrorText" Foreground="#FFB0A5" FontSize="13" TextWrapping="Wrap"
+                               Margin="0,6,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock x:Name="InstallHint" Style="{StaticResource Hint}" Margin="0,6,0,0"
+                               Text="We verify the download and leave your existing OBS setup untouched."/>
+                    <TextBlock x:Name="Fallback" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Text="Window Capture stays active until you install portable OBS and save."/>
+                    <TextBlock x:Name="ReadyText" Foreground="#E3B170" FontSize="13" TextWrapping="Wrap"
+                               Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</UserControl>

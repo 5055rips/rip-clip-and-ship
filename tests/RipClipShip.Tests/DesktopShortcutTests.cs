@@ -1,0 +1,47 @@
+using System.IO;
+using Xunit;
+
+namespace RipClipShip.Tests;
+
+public sealed class DesktopShortcutTests : IDisposable
+{
+    private readonly string folder = Directory.CreateTempSubdirectory("RcsShortcut").FullName;
+    private DesktopShortcut App => new(folder, Environment.ProcessPath!, folder);
+
+    [Fact]
+    public void DeferInGameAndRememberDeclineAcrossLaunches()
+    {
+        Assert.False(App.ShouldOffer(true));
+        Assert.True(App.ShouldOffer(false));
+        App.Remember();
+        Assert.False(App.ShouldOffer(false));
+        Assert.False(File.Exists(App.Link));
+    }
+
+    [Fact]
+    public void CreateOnceDetectExistingAndRemoveWithoutReprompt()
+    {
+        App.Create();
+        App.Create();
+        Assert.True(App.Exists);
+        Assert.False(App.ShouldOffer(false));
+        App.Remove();
+        Assert.False(File.Exists(App.Link));
+        Assert.False(App.ShouldOffer(false));
+        App.Create();
+        Assert.True(App.Exists);
+    }
+
+    [Fact]
+    public void DifferentTargetIsNeverDeletedOrOverwritten()
+    {
+        App.Create();
+        var other = new DesktopShortcut(folder, typeof(DesktopShortcut).Assembly.Location, folder);
+        Assert.False(other.Exists);
+        other.Remove();
+        Assert.Throws<IOException>(() => other.Create());
+        Assert.True(App.Exists);
+    }
+
+    public void Dispose() => Directory.Delete(folder, true);
+}
