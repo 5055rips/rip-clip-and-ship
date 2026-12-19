@@ -12,6 +12,9 @@ internal sealed class ObsCapture : IDisposable
     private Process? _process;
     private ObsSocket? _socket;
     private CancellationTokenSource? _start;
+    private CancellationTokenSource? _hide;
+    private User32.WinEventProc? _hideCallback;
+    private IntPtr _hideHook;
     private ObsTarget _target;
     private DateTime _startedUtc;
     private bool _starting;
@@ -128,6 +131,11 @@ internal sealed class ObsCapture : IDisposable
             if (!string.IsNullOrWhiteSpace(saved) && !saved.Equals(previous, StringComparison.OrdinalIgnoreCase) && File.Exists(saved))
             {
                 await WaitStableAsync(saved, cancel).ConfigureAwait(false);
+                Process? process;
+                lock (_gate)
+                    process = _process;
+                if (process != null)
+                    HideObsWindows(process);
                 return saved;
             }
             await Task.Delay(150, cancel).ConfigureAwait(false);
@@ -159,6 +167,7 @@ internal sealed class ObsCapture : IDisposable
             var port = FreePort();
             var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
             process = Launch(port, password);
+            StartHiding(process);
             HideObsWindows(process);
             socket = Connect(port, password, process, cancel);
             HideObsWindows(process);
@@ -206,6 +215,8 @@ internal sealed class ObsCapture : IDisposable
         finally
         {
             socket?.Dispose();
+            if (process != null)
+                StopHiding();
             Kill(process);
         }
     }
@@ -314,6 +325,7 @@ internal sealed class ObsCapture : IDisposable
         _starting = false;
         _socket?.Dispose();
         _socket = null;
+        StopHiding();
         Kill(_process);
         _process = null;
         _target = default;
@@ -374,6 +386,73 @@ internal sealed class ObsCapture : IDisposable
         }
 
         return false;
+    }
+
+    private void StartHiding(Process process)
+    {
+        StopHiding();
+        var cancel = new CancellationTokenSource();
+        _hide = cancel;
+        var pid = (uint)process.Id;
+        var thread = new Thread(() => HideLoop(process, pid, cancel.Token))
+        {
+            IsBackground = true,
+            Name = "Hide OBS",
+        };
+        thread.Start();
+    }
+
+    private void StopHiding()
+    {
+        var cancel = _hide;
+        _hide = null;
+        if (cancel == null)
+            return;
+        cancel.Cancel();
+        cancel.Dispose();
+    }
+
+    private void HideLoop(Process process, uint pid, CancellationToken cancel)
+    {
+        _hideCallback = (_, _, hwnd, idObject, _, _, _) =>
+        {
+            if (hwnd != IntPtr.Zero && idObject == User32.ObjIdWindow)
+                User32.ShowWindow(hwnd, User32.HideWindow);
+        };
+        _hideHook = User32.SetWinEventHook(User32.EventObjectShow, User32.EventObjectShow, IntPtr.Zero,
+            _hideCallback, pid, 0, User32.WinEventOutOfContext);
+        try
+        {
+            while (!cancel.IsCancellationRequested)
+            {
+                while (User32.PeekMessage(out var message, IntPtr.Zero, 0, 0, User32.PmRemove))
+                {
+                    User32.TranslateMessage(ref message);
+                    User32.DispatchMessage(ref message);
+                }
+
+                try
+                {
+                    if (process.HasExited)
+                        break;
+                }
+                catch (InvalidOperationException)
+                {
+                    break;
+                }
+
+                HideObsWindows(process);
+                Thread.Sleep(20);
+            }
+        }
+        finally
+        {
+            if (_hideHook != IntPtr.Zero)
+            {
+                User32.UnhookWinEvent(_hideHook);
+                _hideHook = IntPtr.Zero;
+            }
+        }
     }
 
     private static void HideObsWindows(Process process)

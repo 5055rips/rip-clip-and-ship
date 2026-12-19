@@ -91,6 +91,9 @@ internal static class ObsConfig
         SysTrayWhenStarted=false
         SysTrayMinimizeToTray=false
         WarnBeforeStartingStream=false
+
+        [Video]
+        AutoRemux=false
         WarnBeforeStoppingStream=false
         WarnBeforeStoppingRecord=false
         """;
@@ -192,9 +195,17 @@ internal static class ObsConfig
         var windowId = Guid.NewGuid().ToString();
         var sceneId = Guid.NewGuid().ToString();
         var audioId = Guid.NewGuid().ToString();
+        var micSourceId = Guid.NewGuid().ToString();
+        var discordSourceId = Guid.NewGuid().ToString();
+        var audioItems = new List<(string Name, string Id)> { ("Game", audioId) };
+        if (!string.IsNullOrWhiteSpace(microphoneId))
+            audioItems.Add(("Microphone", micSourceId));
+        if (!string.IsNullOrWhiteSpace(discordWindow))
+            audioItems.Add(("Discord", discordSourceId));
         var sources = new List<object>
         {
-            SceneSource(sceneId, canvasW, canvasH, gameId, windowId),
+            // Audio sources only stay active while they are in the scene.
+            SceneSource(sceneId, canvasW, canvasH, gameId, windowId, audioItems),
             Input("Game Capture", gameId, "game_capture", new Dictionary<string, object?>
             {
                 ["capture_mode"] = "window",
@@ -223,7 +234,7 @@ internal static class ObsConfig
         var next = 3;
         if (!string.IsNullOrWhiteSpace(microphoneId))
         {
-            sources.Add(Input("Microphone", Guid.NewGuid().ToString(), "wasapi_input_capture", new Dictionary<string, object?>
+            sources.Add(Input("Microphone", micSourceId, "wasapi_input_capture", new Dictionary<string, object?>
             {
                 ["device_id"] = microphoneId,
             }, 2, settings.MicrophoneVolume / 100d));
@@ -231,7 +242,7 @@ internal static class ObsConfig
         }
         if (!string.IsNullOrWhiteSpace(discordWindow))
         {
-            sources.Add(Input("Discord", Guid.NewGuid().ToString(), "wasapi_process_output_capture", new Dictionary<string, object?>
+            sources.Add(Input("Discord", discordSourceId, "wasapi_process_output_capture", new Dictionary<string, object?>
             {
                 ["window"] = discordWindow,
                 ["priority"] = 2,
@@ -257,8 +268,20 @@ internal static class ObsConfig
         return JsonSerializer.Serialize(root);
     }
 
-    private static Dictionary<string, object?> SceneSource(string uuid, int width, int height, string gameId, string windowId) => new()
+    private static Dictionary<string, object?> SceneSource(string uuid, int width, int height, string gameId, string windowId,
+        IReadOnlyList<(string Name, string Id)> audio)
     {
+        var items = new List<object>
+        {
+            SceneItem("Window Capture", windowId, width, height, 1, visible: false),
+            SceneItem("Game Capture", gameId, width, height, 2, visible: true),
+        };
+        var id = 3;
+        foreach (var source in audio)
+            items.Add(SceneItem(source.Name, source.Id, width, height, id++, visible: true));
+
+        return new()
+        {
         ["prev_ver"] = 536870914,
         ["name"] = Scene,
         ["uuid"] = uuid,
@@ -266,13 +289,9 @@ internal static class ObsConfig
         ["versioned_id"] = "scene",
         ["settings"] = new Dictionary<string, object?>
         {
-            ["id_counter"] = 2,
+            ["id_counter"] = id - 1,
             ["custom_size"] = false,
-            ["items"] = new[]
-            {
-                SceneItem("Window Capture", windowId, width, height, 1, visible: false),
-                SceneItem("Game Capture", gameId, width, height, 2, visible: true),
-            },
+            ["items"] = items,
         },
         ["mixers"] = 0,
         ["sync"] = 0,
@@ -290,7 +309,8 @@ internal static class ObsConfig
         ["deinterlace_field_order"] = 0,
         ["monitoring_type"] = 0,
         ["private_settings"] = new Dictionary<string, object?>(),
-    };
+        };
+    }
 
     private static Dictionary<string, object?> SceneItem(string name, string sourceId, int width, int height, int id, bool visible) => new()
     {
