@@ -59,9 +59,6 @@ You'll need **Windows 10 22H2 or Windows 11** and an NVIDIA, AMD, or Intel GPU w
 2. Run `RipClipShip.exe` and choose the games you want to record. If a game isn't listed, enter its executable name, such as `Game.exe`.
 3. Launch your game and press `Ctrl+Alt+F9` to save your first clip. You'll find it in `Videos\Rips` by default.
 
-> [!WARNING]
-> **Upgrading from v0.1.20 or earlier?** If the app shares a folder with other files, skip the in-app update. Older updaters can delete unrelated files. Exit the app from the system tray and extract the new ZIP into a separate, empty folder.
-
 <details>
 <summary><strong>Recording tips and troubleshooting</strong></summary>
 
