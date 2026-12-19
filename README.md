@@ -5,7 +5,7 @@
 <h1 align="center">You ripped? Let's see it.</h1>
 
 <p align="center">
-  Rip Clip &amp; Ship automatically saves your Hardcore deaths in Path of Exile.<br>
+  Rip Clip &amp; Ship automatically saves your deaths in Path of Exile.<br>
   Trim the replay and paste it straight into Discord.
 </p>
 
