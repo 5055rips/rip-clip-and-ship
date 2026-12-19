@@ -7,7 +7,8 @@ namespace RipClipShip.Capture;
 internal static class ObsConfig
 {
     public const string Profile = "RipClipShip";
-    public const string Scene = "Game";
+    // The scene name cannot be "Game". OBS treats that name as the game-audio input.
+    public const string Scene = "Capture";
 
     public static string ConfigRoot(string installRoot) => Path.Combine(installRoot, "config", "obs-studio");
     public static string ReplayFolder(string installRoot) => Path.Combine(installRoot, "replays");
@@ -73,7 +74,7 @@ internal static class ObsConfig
     private static string GlobalIni() =>
         """
         [General]
-        FirstRun=true
+        FirstRun=false
         EnableAutoUpdates=false
         LastVersion=553648131
         MaxLogs=3
@@ -97,13 +98,19 @@ internal static class ObsConfig
     private static string UserIni() =>
         """
         [General]
-        FirstRun=true
+        FirstRun=false
 
         [Basic]
         Profile=RipClipShip
         ProfileDir=RipClipShip
         SceneCollection=RipClipShip
         SceneCollectionFile=RipClipShip
+
+        [BasicWindow]
+        PreviewEnabled=false
+        SysTrayEnabled=false
+        SysTrayWhenStarted=false
+        SysTrayMinimizeToTray=false
         """;
 
     private static string BasicIni(int canvasW, int canvasH, int outputW, int outputH, int fps, int tracks,

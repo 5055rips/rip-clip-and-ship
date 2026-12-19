@@ -37,7 +37,11 @@ public class ObsCaptureTests
             Assert.Contains("window_capture", scene);
             Assert.Contains("\"method\":2", scene);
             Assert.Contains("wasapi_process_output_capture", scene);
+            Assert.Contains("\"name\":\"Capture\"", scene);
+            Assert.Contains("\"name\":\"Game\"", scene);
             Assert.Contains("PathOfExile_x64.exe", scene);
+            var userIni = File.ReadAllText(Path.Combine(root, "config", "obs-studio", "user.ini"));
+            Assert.Contains("SysTrayEnabled=false", userIni);
             Assert.DoesNotContain("monitor_capture", scene);
             Assert.DoesNotContain("wasapi_output_capture", scene);
             Assert.Contains("RecRB=true", profile);

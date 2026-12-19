@@ -161,6 +161,7 @@ internal sealed class ObsCapture : IDisposable
             process = Launch(port, password);
             HideObsWindows(process);
             socket = Connect(port, password, process, cancel);
+            HideObsWindows(process);
             WaitReady(socket, cancel);
             HideObsWindows(process);
             var notice = WaitForPicture(socket, hookReady, staleHook, cancel);
