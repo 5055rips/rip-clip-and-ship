@@ -5,21 +5,49 @@ public static class Bitrate
     // Container and mux overhead. The video bitrate is what remains after AAC.
     public const double SizeFactor = 0.92;
     public const long DiscordAudioBits = 128_000;
+    public const long MinimumVideoBits = 150_000;
     public const long RecordAudioBits = 160_000;
 
     // The Discord number is the largest file that can be pasted. A shorter clip keeps the recording's size.
     public static long ShareBudget(long capBytes, long selectionBytes) =>
         selectionBytes > 0 && selectionBytes < capBytes ? selectionBytes : capBytes;
 
-    public static long VideoBitsPerSecond(long targetBytes, double durationSeconds, long audioBitsPerSecond = DiscordAudioBits)
+    private static double AvailableBits(long targetBytes, double durationSeconds) =>
+        targetBytes * 8d * SizeFactor / Math.Max(0.25, durationSeconds);
+
+    public static bool CanFit(long targetBytes, double durationSeconds, long audioBitsPerSecond = DiscordAudioBits) =>
+        durationSeconds > 0 && AvailableBits(targetBytes, durationSeconds) >= MinimumVideoBits + audioBitsPerSecond;
+
+    public static long VideoBitsPerSecond(long targetBytes, double durationSeconds, long audioBitsPerSecond = DiscordAudioBits) =>
+        Math.Max(MinimumVideoBits, (long)AvailableBits(targetBytes, durationSeconds) - audioBitsPerSecond);
+
+    // Scale the entire measured file, then subtract the fixed AAC cost. The encoder
+    // takes whole kbps; zero signals that a lower setting is no longer possible.
+    public static long RetryVideoBits(long videoBits, long audioBits, long targetBytes, long measuredBytes)
     {
-        if (durationSeconds < 0.25)
-            durationSeconds = 0.25;
-        var total = (long)(targetBytes * 8 * SizeFactor / durationSeconds);
-        var video = total - audioBitsPerSecond;
-        if (video < 150_000)
-            video = 150_000;
-        return video;
+        if (videoBits / 1000 <= MinimumVideoBits / 1000 || measuredBytes <= targetBytes)
+            return 0;
+        var next = (videoBits + audioBits) * (0.96 * targetBytes / measuredBytes) - audioBits;
+        return Math.Max(MinimumVideoBits, (long)next / 1000 * 1000);
+    }
+
+    // Favor fluid gameplay over spending the available bits on a large, blocky
+    // picture. These are upper bounds, never requests to enlarge slower/smaller input.
+    public static (int MaxHeight, int MaxFps) DiscordPicture(long videoBits, bool av1)
+    {
+        var h264Bits = av1 ? videoBits / 0.6 : videoBits;
+        return h264Bits switch
+        {
+            >= 20_000_000 => (0, 0),
+            >= 12_000_000 => (1440, 60),
+            >= 6_000_000 => (1080, 60),
+            >= 3_000_000 => (720, 60),
+            >= 2_000_000 => (720, 30),
+            >= 1_100_000 => (540, 30),
+            >= 600_000 => (432, 30),
+            >= 350_000 => (360, 30),
+            _ => (270, 24),
+        };
     }
 
     // Low / Medium / High at 720p, 1080p, 1440p (2K), 2160p (4K), and native.

@@ -2,64 +2,35 @@ namespace RipClipShip;
 
 static class InstallFolder
 {
-    private static readonly HashSet<string> DumpDirectories = new(StringComparer.OrdinalIgnoreCase)
+    public static void CheckUpdateDestination(string install, string staging)
     {
-        "cs", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "tr", "zh-Hans", "zh-Hant", "runtimes",
-    };
-
-    public static void RemoveRuntimeDump()
-    {
-#pragma warning disable IL3000
-        var bundled = string.IsNullOrEmpty(typeof(InstallFolder).Assembly.Location);
-#pragma warning restore IL3000
-        if (!bundled)
-            return;
-
-        var root = AppContext.BaseDirectory;
-        try
+        // Don't follow an existing link (including an ffmpeg junction) into
+        // another directory when replacing files from the release.
+        foreach (var entry in Directory.EnumerateFileSystemEntries(staging, "*", SearchOption.AllDirectories))
         {
-            foreach (var file in Directory.EnumerateFiles(root))
+            var target = Path.Combine(install, Path.GetRelativePath(staging, entry));
+            try
             {
-                var name = Path.GetFileName(file);
-                if (name.Equals("RipClipShip.exe", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var ext = Path.GetExtension(name);
-                if (ext.Equals(".dll", StringComparison.OrdinalIgnoreCase)
-                    || ext.Equals(".json", StringComparison.OrdinalIgnoreCase)
-                    || ext.Equals(".pdb", StringComparison.OrdinalIgnoreCase)
-                    || name.Equals("createdump.exe", StringComparison.OrdinalIgnoreCase))
-                    TryDeleteFile(file);
+                if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("The update would overwrite a link: " + target);
             }
-
-            foreach (var dir in Directory.EnumerateDirectories(root))
+            catch (FileNotFoundException)
             {
-                if (!DumpDirectories.Contains(Path.GetFileName(dir)))
-                    continue;
-                try
-                {
-                    Directory.Delete(dir, recursive: true);
-                }
-                catch
-                {
-                    // A file still in use can be removed on the next launch.
-                }
+            }
+            catch (DirectoryNotFoundException)
+            {
             }
         }
-        catch
-        {
-            // Leave the folder alone if it cannot be listed.
-        }
-    }
 
-    private static void TryDeleteFile(string path)
-    {
+        var probe = Path.Combine(install, Path.GetRandomFileName());
         try
         {
-            File.Delete(path);
+            using var file = new FileStream(probe, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 1, FileOptions.DeleteOnClose);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A file still in use can be removed on the next launch.
+            throw new InvalidOperationException("Can't write the app folder. Move it somewhere your account can write, then try again. " + ex.Message, ex);
         }
     }
 }

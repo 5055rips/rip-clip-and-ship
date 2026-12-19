@@ -71,7 +71,7 @@ public static class FfmpegLocator
 
 public static class FfmpegRun
 {
-    public static Process Start(string ffmpeg, IReadOnlyList<string> args, bool redirectStdout)
+    public static Process Start(string ffmpeg, IReadOnlyList<string> args, bool redirectStdout, bool redirectStdin = false)
     {
         var start = new ProcessStartInfo(ffmpeg)
         {
@@ -79,6 +79,7 @@ public static class FfmpegRun
             CreateNoWindow = true,
             RedirectStandardError = true,
             RedirectStandardOutput = redirectStdout,
+            RedirectStandardInput = redirectStdin,
             WorkingDirectory = Path.GetDirectoryName(ffmpeg) ?? AppContext.BaseDirectory,
         };
         foreach (var arg in args)

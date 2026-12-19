@@ -12,18 +12,18 @@ namespace RipClipShip.Capture;
 
 // One game picture, converted on the GPU from full-range sRGB to BT.709 studio NV12.
 // The picture is the game window, including while that window is minimized or covered.
-// The desktop is used only when the window capture itself is black and nothing else is drawn on top of the game.
+// Failure to capture the game must never switch the source to the desktop.
 public sealed class WindowCapture : IDisposable
 {
     public const int JitterMilliseconds = 150;
 
     private readonly object _gate = new();
-    private readonly object _draw = new();
     private readonly int _outputWidth;
     private readonly int _outputHeight;
     private readonly int _fps;
-    private readonly byte[] _latest;
-    private readonly byte[] _scratch;
+    private byte[] _latest;
+    private byte[] _scratch;
+    private readonly VideoProcessorStream[] _streams = new VideoProcessorStream[1];
     private readonly Dictionary<IntPtr, ID3D11VideoProcessorInputView> _views = new();
     private ID3D11Device? _device;
     private ID3D11DeviceContext? _context;
@@ -38,15 +38,9 @@ public sealed class WindowCapture : IDisposable
     private GraphicsCaptureItem? _item;
     private Direct3D11CaptureFramePool? _pool;
     private GraphicsCaptureSession? _session;
-    private GraphicsCaptureItem? _monitorItem;
-    private Direct3D11CaptureFramePool? _monitorPool;
-    private GraphicsCaptureSession? _monitorSession;
-    private ID3D11Texture2D? _crop;
+    private Direct3D11CaptureFrame? _pending;
+    private Direct3D11CaptureFrame? _requested;
     private IntPtr _hwnd;
-    private int _monitorStarting;
-    private int _monitorFailed;
-    private int _monitorStop;
-    private long _frontSince;
     private IDXGIOutput1? _displayOutput;
     private IDXGIOutputDuplication? _duplication;
     private ID3D11Texture2D? _screen;
@@ -57,7 +51,6 @@ public sealed class WindowCapture : IDisposable
     private int _needsRestart;
     private uint _outputFrame;
     private bool _hasFrame;
-    private bool _disposed;
     private string? _fault;
 
     public string? Fault => _fault;
@@ -76,33 +69,17 @@ public sealed class WindowCapture : IDisposable
         _fps = Math.Clamp(fps, 1, 240);
         _latest = new byte[FrameBytes];
         _scratch = new byte[FrameBytes];
-        FillStudioBlack(_latest, outputWidth, outputHeight);
     }
 
     public static WindowCapture Start(IntPtr hwnd, int maxHeight, int fps = 60)
     {
         if (hwnd == IntPtr.Zero)
             throw new InvalidOperationException("The game window is not open.");
-        try
-        {
-            return StartWindow(hwnd, maxHeight, fps);
-        }
-        catch (Exception windowError)
-        {
-            if (!TryFullscreenMonitor(hwnd, out var monitor))
-                throw;
-            try
-            {
-                return StartDisplay(monitor, maxHeight, hwnd, fps);
-            }
-            catch
-            {
-                throw new InvalidOperationException(windowError.Message);
-            }
-        }
+        return StartWindow(hwnd, maxHeight, fps);
     }
 
-    public static WindowCapture StartDisplay(IntPtr monitor, int maxHeight, IntPtr hwnd = default, int fps = 60)
+    // Explicit display diagnostic only. No HWND or route from game capture.
+    public static WindowCapture StartDisplay(IntPtr monitor, int maxHeight, int fps = 60)
     {
         if (monitor == IntPtr.Zero)
             throw new InvalidOperationException("The game's monitor is not available.");
@@ -120,7 +97,7 @@ public sealed class WindowCapture : IDisposable
             output = null!;
             try
             {
-                capture.OpenDisplay(adapter, owned, width, height, hwnd);
+                capture.OpenDisplay(adapter, owned, width, height);
                 return capture;
             }
             catch
@@ -162,11 +139,39 @@ public sealed class WindowCapture : IDisposable
     {
         lock (_gate)
         {
+            RequestPicture();
             if (!_hasFrame || dest.Length < _latest.Length)
                 return false;
             Buffer.BlockCopy(_latest, 0, dest, 0, _latest.Length);
             return true;
         }
+    }
+
+    // Single feed: trade a retired delay slot for the completed frame. The
+    // producer never writes to a slot while the mux/pipe still owns it.
+    internal bool TryTakeFrame(ref byte[] slot, out bool requested)
+    {
+        lock (_gate)
+        {
+            requested = RequestPicture();
+            if (!_hasFrame)
+                return false;
+            (_latest, slot) = (slot, _latest);
+            _hasFrame = false;
+            return true;
+        }
+    }
+
+    private bool RequestPicture()
+    {
+        if (_pending == null || _requested != null || _stop || NeedsRestart)
+            return false;
+        // Select on the clock edge. A later callback must not replace this
+        // sample just because the readback thread hasn't woken up yet.
+        _requested = _pending;
+        _pending = null;
+        Monitor.Pulse(_gate);
+        return true;
     }
 
     public static void FillStudioBlack(byte[] nv12, int width, int height)
@@ -198,35 +203,51 @@ public sealed class WindowCapture : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
-        _stop = true;
-        Volatile.Write(ref _needsRestart, 1);
-        try
+        lock (_gate)
         {
-            _pump?.Join(2000);
-        }
-        catch
-        {
-            // The grab thread already left.
+            if (_stop)
+                return;
+            _stop = true;
+            Volatile.Write(ref _needsRestart, 1);
+            Monitor.Pulse(_gate);
         }
 
-        StopMonitor();
+        if (_pump is { IsAlive: true } pump && !pump.Join(2000))
+        {
+            // A driver may still be inside Map. Don't dispose live D3D objects
+            // underneath it or hold up the UI during device recovery.
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                pump.Join();
+                ReleaseResources();
+            });
+            return;
+        }
+        ReleaseResources();
+    }
+
+    private void ReleaseResources()
+    {
+        Close(_requested);
+        _requested = null;
+        Close(_pending);
+        _pending = null;
         try
         {
+            if (_item != null)
+                _item.Closed -= OnClosed;
             if (_pool != null)
                 _pool.FrameArrived -= OnFrame;
-            _session?.Dispose();
-            _pool?.Dispose();
-            _item = null;
-            _winrtDevice = null;
         }
         catch
         {
             // The window can already be gone.
         }
 
+        Close(_session);
+        Close(_pool);
+        Close(_winrtDevice);
+        _item = null;
         ReleaseViews();
         _outputView?.Dispose();
         _output?.Dispose();
@@ -250,6 +271,12 @@ public sealed class WindowCapture : IDisposable
         _device?.Dispose();
     }
 
+    private static void Close(IDisposable? resource)
+    {
+        try { resource?.Dispose(); }
+        catch { /* The window or graphics device can already be gone. */ }
+    }
+
     private void Open(GraphicsCaptureItem item, int inputWidth, int inputHeight, IntPtr hwnd)
     {
         _hwnd = hwnd;
@@ -258,7 +285,7 @@ public sealed class WindowCapture : IDisposable
         _inputHeight = inputHeight;
         CreateDevice(IntPtr.Zero, DriverType.Hardware);
         BuildProcessor(inputWidth, inputHeight, ColorSpaceType.RgbFullG22NoneP709);
-        _winrtDevice = WrapDevice(_device);
+        _winrtDevice = WrapDevice(_device!);
 
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
             _winrtDevice,
@@ -269,13 +296,16 @@ public sealed class WindowCapture : IDisposable
         _session = _pool.CreateCaptureSession(item);
         _session.IsCursorCaptureEnabled = false;
         TryHideBorder(_session);
-        item.Closed += (_, _) => Volatile.Write(ref _needsRestart, 1);
+        item.Closed += OnClosed;
         _session.StartCapture();
+        _pump = new Thread(PumpWindow) { IsBackground = true, Name = "RipClipShip window" };
+        _pump.Start();
     }
 
-    private void OpenDisplay(IDXGIAdapter1 adapter, IDXGIOutput1 output, int width, int height, IntPtr hwnd)
+    private void OnClosed(GraphicsCaptureItem sender, object args) => Volatile.Write(ref _needsRestart, 1);
+
+    private void OpenDisplay(IDXGIAdapter1 adapter, IDXGIOutput1 output, int width, int height)
     {
-        _hwnd = hwnd;
         UsesDisplay = true;
         _inputWidth = width;
         _inputHeight = height;
@@ -359,10 +389,7 @@ public sealed class WindowCapture : IDisposable
         {
             var result = _duplication!.AcquireNextFrame(100, out var info, out resource);
             if (result.Code == Vortice.DXGI.ResultCode.WaitTimeout.Code)
-            {
-                NoteFocus();
                 return;
-            }
             if (result.Code == Vortice.DXGI.ResultCode.AccessLost.Code)
             {
                 _duplication.Dispose();
@@ -379,10 +406,7 @@ public sealed class WindowCapture : IDisposable
 
             held = true;
             if (info.AccumulatedFrames == 0 || resource == null || _screen == null)
-            {
-                NoteFocus();
                 return;
-            }
             using var texture = resource.QueryInterface<ID3D11Texture2D>();
             var desc = texture.Description;
             if (desc.Width != (uint)_inputWidth || desc.Height != (uint)_inputHeight || desc.Format != _screen.Description.Format)
@@ -392,14 +416,7 @@ public sealed class WindowCapture : IDisposable
             }
 
             _context!.CopyResource(_screen, texture);
-            // Desktop duplication includes the Start menu and anything else in front. Keep the last game frame instead.
-            if (!WindowInFront())
-            {
-                NoteFocus();
-                return;
-            }
-
-            HoldIfAway(Blit(_screen, keepBlank: true));
+            Draw(_screen, keepBlank: true);
         }
         catch (Exception ex)
         {
@@ -487,27 +504,6 @@ public sealed class WindowCapture : IDisposable
         return _device!.CreateTexture2D(desc);
     }
 
-    private static bool TryFullscreenMonitor(IntPtr hwnd, out IntPtr monitor)
-    {
-        monitor = IntPtr.Zero;
-        var nearest = User32.MonitorFromWindow(hwnd, User32.MonitorDefaultToNearest);
-        if (nearest == IntPtr.Zero)
-            return false;
-        var info = new User32.MonitorInfo { Size = Marshal.SizeOf<User32.MonitorInfo>() };
-        if (!User32.GetMonitorInfo(nearest, ref info))
-            return false;
-        if (!User32.GetClientRect(hwnd, out var rect))
-            return false;
-        var width = rect.Right - rect.Left;
-        var height = rect.Bottom - rect.Top;
-        var monitorWidth = info.Monitor.Right - info.Monitor.Left;
-        var monitorHeight = info.Monitor.Bottom - info.Monitor.Top;
-        if (!WindowGrab.FillsMonitor(width, height, monitorWidth, monitorHeight))
-            return false;
-        monitor = nearest;
-        return true;
-    }
-
     private static bool TryBindOutput(IntPtr monitor, out IDXGIOutput1 output, out IDXGIAdapter1 adapter)
     {
         output = null!;
@@ -538,51 +534,84 @@ public sealed class WindowCapture : IDisposable
 
     private void OnFrame(Direct3D11CaptureFramePool sender, object args)
     {
-        if (_disposed || NeedsRestart)
-            return;
         try
         {
-            using var frame = sender.TryGetNextFrame();
-            if (frame == null)
-                return;
-            var size = frame.ContentSize;
-            if (size.Width < 64 || size.Height < 64)
-                return;
-            if (size.Width != _inputWidth || size.Height != _inputHeight)
+            lock (_gate)
             {
-                _fault = "size " + size.Width + "x" + size.Height + " expected " + _inputWidth + "x" + _inputHeight;
-                Volatile.Write(ref _needsRestart, 1);
-                return;
+                if (_stop || NeedsRestart)
+                    return;
+                var frame = sender.TryGetNextFrame();
+                if (frame == null)
+                    return;
+                // Lease just the newest surface. Superseded frames go straight
+                // back to WGC without a GPU conversion, map or CPU readback.
+                var old = _pending;
+                _pending = frame;
+                old?.Dispose();
             }
-
-            using var texture = OpenTexture(frame.Surface);
-            // Keep the game window's picture while it is covered or unfocused. A blank is not a frame of another window.
-            HoldIfAway(Blit(texture, keepBlank: WindowInFront()));
         }
         catch (Exception ex)
         {
-            // Keep the last good picture. One bad frame is not a reason to tear the recording down.
-            _fault = ex.ToString();
+            _fault = ex.Message;
         }
     }
 
-    private bool Blit(ID3D11Texture2D texture, bool keepBlank)
+    // One outstanding request, driven by the feed clock rather than a second
+    // rate limiter. Keep GPU waits off the clock and the WGC callback thread.
+    private void PumpWindow()
     {
-        lock (_draw)
-            return Draw(texture, keepBlank);
+        while (true)
+        {
+            Direct3D11CaptureFrame frame;
+            lock (_gate)
+            {
+                while (!_stop && _requested == null)
+                    Monitor.Wait(_gate);
+                if (_stop)
+                    return;
+                frame = _requested!;
+                _requested = null;
+            }
+
+            try
+            {
+                using var lease = frame;
+                var size = frame.ContentSize;
+                if (size.Width < 64 || size.Height < 64)
+                    continue;
+                if (size.Width != _inputWidth || size.Height != _inputHeight)
+                {
+                    if (User32.IsIconic(_hwnd))
+                        continue;
+                    _fault = "size " + size.Width + "x" + size.Height + " expected " + _inputWidth + "x" + _inputHeight;
+                    Volatile.Write(ref _needsRestart, 1);
+                    return;
+                }
+
+                using var texture = OpenTexture(frame.Surface);
+                Draw(texture, keepBlank: WindowInFront() && !User32.IsIconic(_hwnd));
+            }
+            catch (Exception ex)
+            {
+                // A bad frame must not replace the last good picture.
+                _fault = ex.Message;
+            }
+        }
     }
 
-    private bool Draw(ID3D11Texture2D texture, bool keepBlank)
+    private void Draw(ID3D11Texture2D texture, bool keepBlank)
     {
         var view = ViewFor(texture);
-        var stream = new VideoProcessorStream
+        _streams[0] = new VideoProcessorStream
         {
             Enable = true,
             InputSurface = view,
         };
-        _videoContext!.VideoProcessorBlt(_processor, _outputView, _outputFrame++, 1, [stream]);
+        _videoContext!.VideoProcessorBlt(_processor, _outputView, _outputFrame++, 1, _streams);
         _context!.CopyResource(_staging, _output);
         _context.Map(_staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out MappedSubresource mapped);
+        if (mapped.DataPointer == IntPtr.Zero)
+            throw new InvalidOperationException("The GPU did not return a capture surface.");
         try
         {
             Pack(mapped.DataPointer, (int)mapped.RowPitch, _scratch, _outputWidth, _outputHeight);
@@ -595,14 +624,12 @@ public sealed class WindowCapture : IDisposable
         // While the game is covered, a blank must not replace the last real picture.
         // A dark scene while it is in front is still a frame, and dropping it lets the sound run ahead.
         if (!keepBlank && IsStudioBlack(_scratch, _outputWidth, _outputHeight))
-            return false;
+            return;
         lock (_gate)
         {
-            Buffer.BlockCopy(_scratch, 0, _latest, 0, _scratch.Length);
+            (_latest, _scratch) = (_scratch, _latest);
             _hasFrame = true;
         }
-
-        return true;
     }
 
     private ID3D11VideoProcessorInputView ViewFor(ID3D11Texture2D texture)
@@ -610,6 +637,9 @@ public sealed class WindowCapture : IDisposable
         var key = texture.NativePointer;
         if (_views.TryGetValue(key, out var existing))
             return existing;
+        // A driver can replace the surfaces behind a three-frame pool.
+        if (_views.Count >= 3)
+            ReleaseViews();
         var desc = new VideoProcessorInputViewDescription
         {
             FourCC = 0,
@@ -623,20 +653,15 @@ public sealed class WindowCapture : IDisposable
 
     private static void Pack(IntPtr source, int pitch, byte[] dest, int width, int height)
     {
-        var offset = 0;
-        for (var row = 0; row < height; row++)
+        if (pitch == width)
         {
-            Marshal.Copy(IntPtr.Add(source, row * pitch), dest, offset, width);
-            offset += width;
+            Marshal.Copy(source, dest, 0, dest.Length);
+            return;
         }
 
-        var uv = IntPtr.Add(source, pitch * height);
-        var uvRows = height / 2;
-        for (var row = 0; row < uvRows; row++)
-        {
-            Marshal.Copy(IntPtr.Add(uv, row * pitch), dest, offset, width);
-            offset += width;
-        }
+        // NV12's Y and interleaved UV planes share the same row pitch.
+        for (var row = 0; row < height + height / 2; row++)
+            Marshal.Copy(IntPtr.Add(source, row * pitch), dest, row * width, width);
     }
 
     private static ID3D11Texture2D OpenTexture(IDirect3DSurface surface)
@@ -686,32 +711,6 @@ public sealed class WindowCapture : IDisposable
         }
     }
 
-    private void HoldIfAway(bool kept)
-    {
-        // A covered or minimized game stays on the window capture. The monitor would record whatever is in front.
-        if (!kept && _hwnd != IntPtr.Zero && !User32.IsIconic(_hwnd) && !AnotherWindowCoversGame())
-            RequestMonitor();
-        NoteFocus();
-    }
-
-    private void NoteFocus()
-    {
-        if (!WindowInFront())
-        {
-            _frontSince = 0;
-            return;
-        }
-
-        var now = Stopwatch.GetTimestamp();
-        if (_frontSince == 0)
-            _frontSince = now;
-        if (now - _frontSince < Stopwatch.Frequency / 2)
-            return;
-        Interlocked.Exchange(ref _monitorFailed, 0);
-        if (_monitorSession != null)
-            RequestMonitorStop();
-    }
-
     private bool WindowInFront()
     {
         if (_hwnd == IntPtr.Zero)
@@ -726,283 +725,6 @@ public sealed class WindowCapture : IDisposable
         return gamePid != 0 && gamePid == foregroundPid;
     }
 
-    private bool AnotherWindowCoversGame()
-    {
-        if (_hwnd == IntPtr.Zero || !User32.TryExtendedFrame(_hwnd, out var game))
-            return false;
-        User32.GetWindowThreadProcessId(_hwnd, out var gamePid);
-        var covered = false;
-        User32.EnumWindows((hwnd, _) =>
-        {
-            if (hwnd == _hwnd)
-                return false;
-            if (Covers(hwnd, gamePid, game))
-                covered = true;
-            return true;
-        }, IntPtr.Zero);
-        return covered;
-    }
-
-    private static bool Covers(IntPtr hwnd, uint gamePid, User32.Rect game)
-    {
-        if (hwnd == IntPtr.Zero || !User32.IsWindowVisible(hwnd) || User32.IsIconic(hwnd) || User32.IsCloaked(hwnd))
-            return false;
-        User32.GetWindowThreadProcessId(hwnd, out var pid);
-        if (pid == 0 || pid == gamePid)
-            return false;
-        if (!User32.TryWindowRect(hwnd, out var rect))
-            return false;
-        return WindowGrab.Overlaps(
-            game.Left,
-            game.Top,
-            game.Right - game.Left,
-            game.Bottom - game.Top,
-            rect.Left,
-            rect.Top,
-            rect.Right - rect.Left,
-            rect.Bottom - rect.Top);
-    }
-
-    private void RequestMonitor()
-    {
-        if (_monitorFailed != 0 || _monitorStop != 0 || _device == null || _monitorSession != null)
-            return;
-        if (Interlocked.CompareExchange(ref _monitorStarting, 1, 0) != 0)
-            return;
-        ThreadPool.QueueUserWorkItem(_ =>
-        {
-            try
-            {
-                StartMonitor();
-            }
-            catch (Exception ex)
-            {
-                if (!_disposed)
-                {
-                    _fault = ex.Message;
-                    Interlocked.Exchange(ref _monitorFailed, 1);
-                }
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _monitorStarting, 0);
-            }
-        });
-    }
-
-    private void StartMonitor()
-    {
-        if (_disposed || _device == null || _hwnd == IntPtr.Zero || WindowInFront())
-            return;
-        var monitor = User32.MonitorFromWindow(_hwnd, User32.MonitorDefaultToNearest);
-        if (monitor == IntPtr.Zero)
-            throw new InvalidOperationException("The game's monitor is not available.");
-        _winrtDevice ??= WrapDevice(_device);
-        var item = CreateItem(monitor, forMonitor: true);
-        var size = item.Size;
-        if (size.Width < 64 || size.Height < 64)
-            throw new InvalidOperationException("The game's monitor is not available.");
-        var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-            _winrtDevice,
-            DirectXPixelFormat.B8G8R8A8UIntNormalized,
-            2,
-            item.Size);
-        GraphicsCaptureSession? session = null;
-        ID3D11Texture2D? crop = null;
-        try
-        {
-            session = pool.CreateCaptureSession(item);
-            session.IsCursorCaptureEnabled = false;
-            TryHideBorder(session);
-            crop = CreateColor(_inputWidth, _inputHeight, Format.B8G8R8A8_UNorm);
-            lock (_draw)
-            {
-                if (_disposed || _monitorSession != null)
-                {
-                    crop.Dispose();
-                    session.Dispose();
-                    pool.Dispose();
-                    return;
-                }
-
-                _monitorItem = item;
-                _crop = crop;
-                _monitorPool = pool;
-                _monitorSession = session;
-                pool.FrameArrived += OnMonitorFrame;
-            }
-
-            session.StartCapture();
-        }
-        catch
-        {
-            lock (_draw)
-            {
-                if (ReferenceEquals(_monitorPool, pool))
-                {
-                    pool.FrameArrived -= OnMonitorFrame;
-                    _monitorSession = null;
-                    _monitorPool = null;
-                    _monitorItem = null;
-                    _crop = null;
-                }
-            }
-
-            crop?.Dispose();
-            session?.Dispose();
-            pool.Dispose();
-            throw;
-        }
-    }
-
-    private void OnMonitorFrame(Direct3D11CaptureFramePool sender, object args)
-    {
-        if (_disposed || NeedsRestart)
-            return;
-        try
-        {
-            using var frame = sender.TryGetNextFrame();
-            if (frame == null)
-                return;
-            if (WindowInFront())
-            {
-                NoteFocus();
-                return;
-            }
-
-            var size = frame.ContentSize;
-            if (size.Width < 64 || size.Height < 64)
-                return;
-            if (User32.IsIconic(_hwnd) || !User32.IsWindowVisible(_hwnd) || AnotherWindowCoversGame())
-                return;
-            using var texture = OpenTexture(frame.Surface);
-            lock (_draw)
-            {
-                if (_disposed || _monitorSession == null || WindowInFront())
-                    return;
-                if (size.Width == _inputWidth && size.Height == _inputHeight)
-                {
-                    Draw(texture, keepBlank: false);
-                    return;
-                }
-
-                if (_crop == null || !TryGameBox(size.Width, size.Height, out var box))
-                    return;
-                _context!.CopySubresourceRegion(_crop, 0, 0, 0, 0, texture, 0, box);
-                Draw(_crop, keepBlank: false);
-            }
-        }
-        catch (Exception ex)
-        {
-            _fault = ex.Message;
-        }
-    }
-
-    private bool TryGameBox(int frameWidth, int frameHeight, out Box box)
-    {
-        box = default;
-        if (!User32.TryExtendedFrame(_hwnd, out var frame))
-            return false;
-        var monitor = User32.MonitorFromWindow(_hwnd, User32.MonitorDefaultToNearest);
-        if (monitor == IntPtr.Zero)
-            return false;
-        var info = new User32.MonitorInfo { Size = Marshal.SizeOf<User32.MonitorInfo>() };
-        if (!User32.GetMonitorInfo(monitor, ref info))
-            return false;
-        var monitorWidth = info.Monitor.Right - info.Monitor.Left;
-        var monitorHeight = info.Monitor.Bottom - info.Monitor.Top;
-        if (!WindowGrab.TryRegion(
-                frame.Left,
-                frame.Top,
-                frame.Right - frame.Left,
-                frame.Bottom - frame.Top,
-                info.Monitor.Left,
-                info.Monitor.Top,
-                monitorWidth,
-                monitorHeight,
-                out var region))
-            return false;
-        var x = region.OffsetX;
-        var y = region.OffsetY;
-        var width = region.Width;
-        var height = region.Height;
-        if ((monitorWidth != frameWidth || monitorHeight != frameHeight) && monitorWidth > 1 && monitorHeight > 1)
-        {
-            x = (int)((long)x * frameWidth / monitorWidth);
-            y = (int)((long)y * frameHeight / monitorHeight);
-            width = (int)((long)width * frameWidth / monitorWidth);
-            height = (int)((long)height * frameHeight / monitorHeight);
-        }
-
-        if (Math.Abs(width - _inputWidth) > 8 || Math.Abs(height - _inputHeight) > 8)
-            return false;
-        width = _inputWidth;
-        height = _inputHeight;
-        if (x + width > frameWidth)
-            x = frameWidth - width;
-        if (y + height > frameHeight)
-            y = frameHeight - height;
-        if (x < 0 || y < 0)
-            return false;
-        box = new Box(x, y, 0, x + width, y + height, 1);
-        return true;
-    }
-
-    private void RequestMonitorStop()
-    {
-        if (_monitorSession == null)
-            return;
-        if (Interlocked.CompareExchange(ref _monitorStop, 1, 0) != 0)
-            return;
-        ThreadPool.QueueUserWorkItem(_ =>
-        {
-            try
-            {
-                StopMonitor();
-            }
-            catch (Exception ex)
-            {
-                _fault = ex.Message;
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _monitorStop, 0);
-            }
-        });
-    }
-
-    private void StopMonitor()
-    {
-        Direct3D11CaptureFramePool? pool;
-        GraphicsCaptureSession? session;
-        ID3D11Texture2D? crop;
-        lock (_draw)
-        {
-            pool = _monitorPool;
-            session = _monitorSession;
-            crop = _crop;
-            if (pool != null)
-                pool.FrameArrived -= OnMonitorFrame;
-            _monitorPool = null;
-            _monitorSession = null;
-            _monitorItem = null;
-            _crop = null;
-            ReleaseViews();
-        }
-
-        try
-        {
-            session?.Dispose();
-            pool?.Dispose();
-        }
-        catch
-        {
-            // The monitor can already be gone.
-        }
-
-        crop?.Dispose();
-    }
-
     private void ReleaseViews()
     {
         foreach (var view in _views.Values)
@@ -1010,7 +732,7 @@ public sealed class WindowCapture : IDisposable
         _views.Clear();
     }
 
-    private static GraphicsCaptureItem CreateItem(IntPtr handle, bool forMonitor = false)
+    private static GraphicsCaptureItem CreateItem(IntPtr handle)
     {
         var name = "Windows.Graphics.Capture.GraphicsCaptureItem";
         var hr = WindowsCreateString(name, name.Length, out var className);
@@ -1025,14 +747,9 @@ public sealed class WindowCapture : IDisposable
             var factory = (IGraphicsCaptureItemInterop)Marshal.GetObjectForIUnknown(factoryPtr);
             Marshal.Release(factoryPtr);
             var itemId = new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760");
-            IntPtr itemPtr;
-            hr = forMonitor
-                ? factory.CreateForMonitor(handle, ref itemId, out itemPtr)
-                : factory.CreateForWindow(handle, ref itemId, out itemPtr);
+            hr = factory.CreateForWindow(handle, ref itemId, out var itemPtr);
             if (hr < 0)
-                throw new InvalidOperationException(forMonitor
-                    ? "The game's monitor is not available."
-                    : "Couldn't capture that game window.");
+                throw new InvalidOperationException("Couldn't capture that game window.");
             try
             {
                 return GraphicsCaptureItem.FromAbi(itemPtr);
@@ -1093,9 +810,6 @@ public sealed class WindowCapture : IDisposable
     {
         [PreserveSig]
         int CreateForWindow(IntPtr window, ref Guid iid, out IntPtr item);
-
-        [PreserveSig]
-        int CreateForMonitor(IntPtr monitor, ref Guid iid, out IntPtr item);
     }
 
     [DllImport("d3d11.dll", ExactSpelling = true)]

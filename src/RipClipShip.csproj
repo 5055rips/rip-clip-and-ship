@@ -18,6 +18,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="RipClipShip.Tests" />
     <Resource Include="Assets\icon.png" />
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\flash.wav" />

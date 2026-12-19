@@ -8,7 +8,6 @@ public partial class App : Application
 
     private void OnStartup(object sender, StartupEventArgs e)
     {
-        InstallFolder.RemoveRuntimeDump();
         _host = new AppHost();
         if (!_host.Start())
         {

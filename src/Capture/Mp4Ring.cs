@@ -1,15 +1,13 @@
 namespace RipClipShip.Capture;
 
-// Fragmented MP4 ring. One fragment is one keyframe interval.
-// The init boxes stay, and older fragments fall off the back.
+// FFmpeg writes a separate moof/mdat for each video or audio sample.
+// Commit only complete pairs and evict whole video keyframe groups.
 public sealed class Mp4Ring : IClipBuffer
 {
     private readonly object _gate = new();
-    private readonly double _seconds;
-    private readonly long _maxBytes;
+    private readonly ReplayBuffer _replay;
     private readonly List<byte[]> _init = [];
-    private readonly List<Fragment> _closed = [];
-    private Fragment? _current;
+    private int _untimedFrames;
     private byte[] _pending = new byte[1024 * 1024];
     private int _pendingLen;
     private bool _started;
@@ -18,8 +16,7 @@ public sealed class Mp4Ring : IClipBuffer
 
     public Mp4Ring(double seconds, long maxBytes)
     {
-        _seconds = Math.Max(1, seconds);
-        _maxBytes = Math.Max(64 * 1024, maxBytes);
+        _replay = new ReplayBuffer(Math.Max(1, seconds), Math.Max(64 * 1024, maxBytes));
     }
 
     public double DurationSeconds
@@ -27,7 +24,16 @@ public sealed class Mp4Ring : IClipBuffer
         get
         {
             lock (_gate)
-                return SpanSeconds();
+                return _replay.DurationSeconds;
+        }
+    }
+
+    public double LatestSeconds
+    {
+        get
+        {
+            lock (_gate)
+                return _replay.LatestSeconds;
         }
     }
 
@@ -41,68 +47,47 @@ public sealed class Mp4Ring : IClipBuffer
             data.CopyTo(_pending.AsSpan(_pendingLen));
             _pendingLen += data.Length;
             Drain();
-            Trim();
         }
     }
 
-    public byte[] Snapshot()
+    public ClipSnapshot Snapshot(double throughSeconds = double.PositiveInfinity)
     {
         lock (_gate)
-        {
-            var parts = new List<byte[]>();
-            parts.AddRange(_init);
-            foreach (var fragment in _closed)
-                AddComplete(parts, fragment);
-            if (_current != null)
-                AddComplete(parts, _current);
-            var total = parts.Sum(p => p.Length);
-            var output = new byte[total];
-            var at = 0;
-            foreach (var part in parts)
-            {
-                Buffer.BlockCopy(part, 0, output, at, part.Length);
-                at += part.Length;
-            }
-
-            return output;
-        }
+            return _replay.Snapshot(throughSeconds, _init);
     }
 
     private void Drain()
     {
         var offset = 0;
-        while (_pendingLen - offset >= 8)
+        while (TrySlice(_pending, offset, _pendingLen, out var box))
         {
-            var size = ReadU32(offset);
-            var header = 8;
-            if (size == 1)
+            var type = _pending.AsSpan(offset + 4, 4);
+            if (type.SequenceEqual("moof"u8))
             {
-                if (_pendingLen - offset < 16)
+                _started = true;
+                var next = offset + box.Size;
+                if (!TrySlice(_pending, next, _pendingLen, out var media))
                     break;
-                var large = ReadU64(offset + 8);
-                if (large > int.MaxValue)
-                {
-                    offset++;
-                    continue;
-                }
-
-                size = (int)large;
-                header = 16;
-            }
-
-            if (size < header)
-            {
-                offset++;
+                if (!_pending.AsSpan(next + 4, 4).SequenceEqual("mdat"u8))
+                    throw new InvalidDataException("Expected media data after an MP4 fragment.");
+                var video = TryReadVideo(box, out var time, out var keyframe);
+                if (video)
+                    _replay.BeginVideo(time, keyframe);
+                _replay.Write(_pending.AsSpan(offset, box.Size + media.Size));
+                if (video)
+                    _replay.CompleteVideo();
+                offset = next + media.Size;
                 continue;
             }
-
-            if (_pendingLen - offset < size)
-                break;
-            var type = System.Text.Encoding.ASCII.GetString(_pending, offset + 4, 4);
-            var box = new byte[size];
-            Buffer.BlockCopy(_pending, offset, box, 0, size);
-            Take(type, box);
-            offset += size;
+            if (!_started)
+            {
+                var init = _pending.AsSpan(offset, box.Size).ToArray();
+                if (type.SequenceEqual("moov"u8))
+                    ReadMovie(init);
+                _init.Add(init);
+            }
+            // A terminal mfra indexes the original file, not the retained slice.
+            offset += box.Size;
         }
 
         if (offset > 0)
@@ -110,83 +95,6 @@ public sealed class Mp4Ring : IClipBuffer
             Buffer.BlockCopy(_pending, offset, _pending, 0, _pendingLen - offset);
             _pendingLen -= offset;
         }
-    }
-
-    private void Take(string type, byte[] box)
-    {
-        if (type == "moov")
-            ReadMovie(box);
-        if (type == "moof")
-        {
-            if (_current != null)
-                _closed.Add(_current);
-            _current = new Fragment { Start = ReadFragmentStart(box) };
-            _started = true;
-        }
-
-        if (!_started)
-            _init.Add(box);
-        else
-            _current?.Boxes.Add(box);
-    }
-
-    private void Trim()
-    {
-        while (_closed.Count > 0 && (OverTime() || ByteCount() > _maxBytes))
-            _closed.RemoveAt(0);
-    }
-
-    // Each frame is its own fragment. Count only when the file has no timestamps.
-    private bool OverTime()
-    {
-        if (_timescale > 0 && TrySpan(out var span))
-            return span > _seconds;
-        return _closed.Count > _seconds;
-    }
-
-    private double SpanSeconds()
-    {
-        if (_timescale > 0 && TrySpan(out var span))
-            return span;
-        return _closed.Count + (_current == null ? 0 : 1);
-    }
-
-    private bool TrySpan(out double seconds)
-    {
-        long first = -1;
-        long last = -1;
-        foreach (var fragment in _closed)
-            Note(fragment, ref first, ref last);
-        if (_current != null)
-            Note(_current, ref first, ref last);
-        if (first < 0 || last < first)
-        {
-            seconds = 0;
-            return false;
-        }
-
-        seconds = (last - first) / (double)_timescale;
-        return true;
-    }
-
-    private static void Note(Fragment fragment, ref long first, ref long last)
-    {
-        if (fragment.Start < 0)
-            return;
-        if (first < 0)
-            first = fragment.Start;
-        last = fragment.Start;
-    }
-
-    // A moof that has not received its mdat is still inside the current frame.
-    private static void AddComplete(List<byte[]> parts, Fragment fragment)
-    {
-        var boxes = fragment.Boxes;
-        var count = boxes.Count;
-        if (count > 0 && BoxType(boxes[count - 1]) == "moof")
-            count--;
-        for (var i = 0; i < count; i++)
-            parts.Add(boxes[i]);
     }
 
     private void ReadMovie(byte[] box)
@@ -225,30 +133,64 @@ public sealed class Mp4Ring : IClipBuffer
         }
     }
 
-    private long ReadFragmentStart(byte[] box)
+    private bool TryReadVideo(Slice moof, out double seconds, out bool keyframe)
     {
-        foreach (var child in Children(box, 0, box.Length))
+        seconds = 0;
+        keyframe = true;
+        if (_timescale <= 0)
         {
-            if (BoxType(box, child) != "traf")
+            seconds = _untimedFrames++;
+            return true;
+        }
+
+        var at = moof.Offset + HeaderSize(_pending, moof.Offset, _pendingLen);
+        while (TrySlice(_pending, at, moof.Offset + moof.Size, out var child))
+        {
+            at += child.Size;
+            if (!_pending.AsSpan(child.Offset + 4, 4).SequenceEqual("traf"u8))
                 continue;
             var track = 0;
             long time = -1;
-            foreach (var part in Children(box, child.Offset, child.Size))
+            var flags = 0;
+            var partAt = child.Offset + HeaderSize(_pending, child.Offset, at);
+            while (TrySlice(_pending, partAt, at, out var part))
             {
-                var kind = BoxType(box, part);
-                if (kind == "tfhd")
-                    track = TrackId(box, part);
-                else if (kind == "tfdt")
-                    time = DecodeTime(box, part);
+                var kind = _pending.AsSpan(partAt + 4, 4);
+                var end = partAt + part.Size;
+                if (part.Size >= 16 && kind.SequenceEqual("tfhd"u8))
+                {
+                    track = ReadU32At(_pending, partAt + 12);
+                    if (track != _videoTrackId)
+                        break;
+                    var fields = ReadU32At(_pending, partAt + 8);
+                    var pos = partAt + 16 + ((fields & 1) != 0 ? 8 : 0)
+                        + ((fields & 2) != 0 ? 4 : 0) + ((fields & 8) != 0 ? 4 : 0)
+                        + ((fields & 16) != 0 ? 4 : 0);
+                    if ((fields & 32) != 0 && pos + 4 <= end)
+                        flags = ReadU32At(_pending, pos);
+                }
+                else if (part.Size >= 16 && kind.SequenceEqual("tfdt"u8))
+                    time = DecodeTime(_pending, part);
+                else if (part.Size >= 16 && kind.SequenceEqual("trun"u8))
+                {
+                    // first_sample_flags or per-sample flags override tfhd's default.
+                    var fields = ReadU32At(_pending, partAt + 8);
+                    var pos = partAt + 16 + ((fields & 1) != 0 ? 4 : 0);
+                    if ((fields & 4) == 0)
+                        pos += ((fields & 0x100) != 0 ? 4 : 0) + ((fields & 0x200) != 0 ? 4 : 0);
+                    if ((fields & 0x404) != 0 && pos + 4 <= end)
+                        flags = ReadU32At(_pending, pos);
+                }
+                partAt = end;
             }
 
-            if (time < 0)
+            if (time < 0 || track != _videoTrackId)
                 continue;
-            if (_videoTrackId == 0 || track == _videoTrackId)
-                return time;
+            seconds = time / (double)_timescale;
+            keyframe = (flags & 0x00010000) == 0 && (flags & 0x03000000) != 0x01000000;
+            return true;
         }
-
-        return -1;
+        return false;
     }
 
     private readonly record struct Slice(int Offset, int Size);
@@ -302,9 +244,6 @@ public sealed class Mp4Ring : IClipBuffer
     {
         var version = data[box.Offset + 8];
         var at = box.Offset + (version == 1 ? 28 : 20);
-        // tfhd stores the track id immediately after the version and flags.
-        if (BoxType(data, box) == "tfhd")
-            at = box.Offset + 12;
         if (at + 4 > box.Offset + box.Size)
             return 0;
         return ReadU32At(data, at);
@@ -345,8 +284,6 @@ public sealed class Mp4Ring : IClipBuffer
 
     private static string BoxType(byte[] data, Slice box) => BoxTypeAt(data, box.Offset + 4);
 
-    private static string BoxType(byte[] box) => box.Length >= 8 ? BoxTypeAt(box, 4) : "";
-
     private static string BoxTypeAt(byte[] data, int offset) =>
         System.Text.Encoding.ASCII.GetString(data, offset, 4);
 
@@ -361,16 +298,6 @@ public sealed class Mp4Ring : IClipBuffer
         return value;
     }
 
-    private long ByteCount()
-    {
-        long bytes = _init.Sum(b => (long)b.Length);
-        foreach (var fragment in _closed)
-            bytes += fragment.Boxes.Sum(b => (long)b.Length);
-        if (_current != null)
-            bytes += _current.Boxes.Sum(b => (long)b.Length);
-        return bytes;
-    }
-
     private void Ensure(int incoming)
     {
         if (_pendingLen + incoming <= _pending.Length)
@@ -380,26 +307,4 @@ public sealed class Mp4Ring : IClipBuffer
         _pending = grown;
     }
 
-    private int ReadU32(int offset)
-    {
-        var value = ((uint)_pending[offset] << 24)
-            | ((uint)_pending[offset + 1] << 16)
-            | ((uint)_pending[offset + 2] << 8)
-            | _pending[offset + 3];
-        return value > int.MaxValue ? 0 : (int)value;
-    }
-
-    private long ReadU64(int offset)
-    {
-        long value = 0;
-        for (var i = 0; i < 8; i++)
-            value = (value << 8) | _pending[offset + i];
-        return value;
-    }
-
-    private sealed class Fragment
-    {
-        public List<byte[]> Boxes { get; } = [];
-        public long Start { get; set; } = -1;
-    }
 }

@@ -56,6 +56,14 @@ public sealed class AppSettings
     }
 
     public long RecordBitsPerSecond => (long)EffectiveMbps * 1_000_000;
+
+    public bool SameRecordingAs(AppSettings other) =>
+        BufferSeconds == other.BufferSeconds && MaxHeight == other.MaxHeight &&
+        FrameRate == other.FrameRate && Codec == other.Codec && Quality == other.Quality &&
+        GameVolume == other.GameVolume && Microphone == other.Microphone &&
+        MicrophoneMuted == other.MicrophoneMuted && MicrophoneDevice == other.MicrophoneDevice &&
+        MicrophoneVolume == other.MicrophoneVolume && RecordDiscord == other.RecordDiscord &&
+        DiscordMuted == other.DiscordMuted && DiscordVolume == other.DiscordVolume;
 }
 
 public static class SettingsStore

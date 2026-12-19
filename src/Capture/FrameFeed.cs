@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace RipClipShip.Capture;
 
@@ -9,30 +10,43 @@ public sealed class FrameFeed : IDisposable
 {
     private readonly NamedPipeServerStream _pipe;
     private readonly WindowCapture _capture;
+    private readonly NutMux _mux;
     private readonly CancellationTokenSource _cancel = new();
     private readonly Task _task;
     private readonly int _fps;
-    private readonly byte[] _frame;
     private readonly byte[][] _slots;
-    private readonly byte[] _black;
+    private long _start;
+    private int _clockStarted;
 
     public string ClientPath { get; }
+
+    public double ElapsedSeconds
+    {
+        get
+        {
+            if (Volatile.Read(ref _clockStarted) == 0)
+                return 0;
+            var start = Volatile.Read(ref _start);
+            return (Stopwatch.GetTimestamp() - start) / (double)Stopwatch.Frequency;
+        }
+    }
 
     public FrameFeed(WindowCapture capture, int fps)
     {
         _capture = capture;
         _fps = Math.Clamp(fps, 1, 240);
-        _frame = new byte[capture.FrameBytes];
-        _black = new byte[capture.FrameBytes];
-        WindowCapture.FillStudioBlack(_black, capture.Width, capture.Height);
-        Buffer.BlockCopy(_black, 0, _frame, 0, _frame.Length);
+        _mux = new NutMux(capture.Width, capture.Height, _fps);
         var delay = Math.Clamp(_fps * WindowCapture.JitterMilliseconds / 1000, 3, 30);
-        _slots = new byte[delay + 2][];
+        // The first tick of the delay belongs to the asynchronous GPU readback.
+        _slots = new byte[delay - 1][];
         for (var i = 0; i < _slots.Length; i++)
             _slots[i] = new byte[capture.FrameBytes];
         var name = "RipClipShip" + Guid.NewGuid().ToString("N");
         ClientPath = @"\\.\pipe\" + name;
-        var pipeBytes = Math.Max(1 << 20, capture.FrameBytes);
+        // One frame in the pipe makes every encoder pause stop the clock, and the
+        // clip then freezes. Hold about a fifth of a second so a short pause can pass.
+        var bufferedFrames = Math.Max(8, _fps / 5);
+        var pipeBytes = (int)Math.Clamp((long)capture.FrameBytes * bufferedFrames, 1 << 20, 128 << 20);
         _pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, pipeBytes);
         _task = Task.Run(Loop);
     }
@@ -62,83 +76,82 @@ public sealed class FrameFeed : IDisposable
         }
 
         // The default Windows timer wakes in ~15ms steps. At 60 and 120 fps that
-        // makes frames late, and a late frame used to disappear from the clip.
+        // makes frames late. The picture still carries the clock time, so a late
+        // frame holds instead of shortening the clip.
         timeBeginPeriod(1);
         try
         {
+            // High-resolution, one-shot wait: sleep to the deadline instead of
+            // burning the last 1-3 ms of every frame in a spin loop.
+            using var timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, 2, 0x00100002);
+            var picture = new byte[_capture.FrameBytes];
+            WindowCapture.FillStudioBlack(picture, _capture.Width, _capture.Height);
+            var changed = new bool[_slots.Length];
+            _mux.WriteHeader(_pipe);
             var ticksPerFrame = Math.Max(1, Stopwatch.Frequency / _fps);
             var next = Stopwatch.GetTimestamp();
-            var write = 0;
-            var read = 0;
-            var count = 0;
+            var slot = 0;
+            var filling = _slots.Length + 1;
             var seen = false;
-            var delay = _slots.Length - 2;
-            var started = false;
-            var start = 0L;
-            var written = 0L;
+            var lastPts = -1L;
             while (!_cancel.IsCancellationRequested)
             {
-                if (_capture.CopyInto(_frame))
-                    seen = true;
-                else if (!seen)
-                    Buffer.BlockCopy(_black, 0, _frame, 0, _frame.Length);
-                Buffer.BlockCopy(_frame, 0, _slots[write], 0, _frame.Length);
-                write = (write + 1) % _slots.Length;
-                if (count < _slots.Length)
-                    count++;
-                var ready = count > delay;
-                var picture = ready ? _slots[read] : _black;
-                if (ready)
-                {
-                    read = (read + 1) % _slots.Length;
-                    count--;
-                }
+                // An empty tick repeats the last picture without copying it.
+                // Only recycle it after the previous synchronous write finished.
+                if (changed[slot])
+                    (picture, _slots[slot]) = (_slots[slot], picture);
+                changed[slot] = _capture.TryTakeFrame(ref _slots[slot], out var requested);
+                seen |= changed[slot] || requested;
+                slot = (slot + 1) % _slots.Length;
 
                 // The first frames only fill the same short cushion the audio uses.
                 // Writing them now would start the picture late and leave the sound ahead.
-                if (!ready && seen)
+                if (filling > 0)
                 {
-                    next += ticksPerFrame;
-                    var filling = Stopwatch.GetTimestamp();
-                    if (next > filling)
-                        WaitUntil(next);
-                    else
-                        next = filling;
-                    continue;
+                    filling--;
+                    if (seen)
+                    {
+                        next = Math.Max(next + ticksPerFrame, Stopwatch.GetTimestamp());
+                        WaitUntil(timer, next);
+                        continue;
+                    }
                 }
 
-                if (!started)
+                var now = Stopwatch.GetTimestamp();
+                if (Volatile.Read(ref _clockStarted) == 0)
                 {
-                    start = Stopwatch.GetTimestamp();
-                    started = true;
+                    Volatile.Write(ref _start, now);
+                    Volatile.Write(ref _clockStarted, 1);
                 }
 
-                // FFmpeg stamps each raw frame as one slot. A slot that is not written
-                // shortens the clip, and playback runs fast. If a write waited on the
-                // encoder, write the missed slots now so the frame count still matches
-                // the time that passed. The picture held for those slots is the latest
-                // delayed frame. Same at 30, 60, and 120.
+                // Stamp the picture with the time it belongs to. If the encoder is
+                // still busy, this write waits. The next picture then carries the
+                // later clock time, and playback stays at real speed.
+                var start = Volatile.Read(ref _start);
+                var pts = (now - start) * 1_000_000 / Stopwatch.Frequency;
+                if (pts <= lastPts)
+                    pts = lastPts + 1;
                 try
                 {
-                    while (!_cancel.IsCancellationRequested)
-                    {
-                        var due = 1 + (Stopwatch.GetTimestamp() - start) * _fps / Stopwatch.Frequency;
-                        if (written >= due)
-                            break;
-                        _pipe.Write(picture, 0, picture.Length);
-                        written++;
-                    }
+                    _mux.WriteFrame(_pipe, picture, pts);
+                    lastPts = pts;
                 }
                 catch
                 {
                     return;
                 }
 
-                var deadline = start + written * ticksPerFrame;
-                var now = Stopwatch.GetTimestamp();
-                if (deadline > now)
-                    WaitUntil(deadline);
+                next += ticksPerFrame;
+                now = Stopwatch.GetTimestamp();
+                if (next > now)
+                    WaitUntil(timer, next);
+                else
+                    next = now;
             }
+        }
+        catch
+        {
+            // The encoder closed the pipe.
         }
         finally
         {
@@ -146,20 +159,30 @@ public sealed class FrameFeed : IDisposable
         }
     }
 
-    private static void WaitUntil(long deadline)
+    private static void WaitUntil(SafeWaitHandle timer, long deadline)
     {
         while (true)
         {
             var left = deadline - Stopwatch.GetTimestamp();
             if (left <= 0)
                 return;
-            var milliseconds = left * 1000 / Stopwatch.Frequency;
-            if (milliseconds > 2)
-                Thread.Sleep((int)Math.Min(1000, milliseconds - 1));
-            else
-                Thread.SpinWait(80);
+            // Negative due times are relative, in 100 ns units.
+            var due = -Math.Max(1, left * TimeSpan.TicksPerSecond / Stopwatch.Frequency);
+            if (!timer.IsInvalid && SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)
+                && WaitForSingleObject(timer, 1100) == 0)
+                return;
+            Thread.Sleep(Math.Max(1, (int)(left * 1000 / Stopwatch.Frequency)));
         }
     }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern SafeWaitHandle CreateWaitableTimerExW(IntPtr attributes, IntPtr name, uint flags, uint access);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetWaitableTimer(SafeWaitHandle timer, ref long due, int period, IntPtr callback, IntPtr state, bool resume);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint WaitForSingleObject(SafeWaitHandle handle, uint milliseconds);
 
     [DllImport("winmm.dll")]
     private static extern uint timeBeginPeriod(uint period);

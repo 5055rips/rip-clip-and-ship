@@ -1,12 +1,5 @@
 namespace RipClipShip.Capture;
 
-public interface IClipBuffer
-{
-    double DurationSeconds { get; }
-    void Append(ReadOnlySpan<byte> data);
-    byte[] Snapshot();
-}
-
 // MPEG-TS ring. One segment is one GOP. Capture asks for a keyframe every second,
 // and the muxer marks that packet with random_access_indicator.
 public sealed class TsRing : IClipBuffer
@@ -14,21 +7,19 @@ public sealed class TsRing : IClipBuffer
     public const int PacketSize = 188;
 
     private readonly object _gate = new();
-    private readonly double _seconds;
-    private readonly long _maxBytes;
-    private readonly List<Segment> _closed = [];
-    private Segment _current = new();
-    private byte[] _pending = new byte[1024 * 1024];
+    private readonly ReplayBuffer _replay;
+    private readonly byte[] _pending = new byte[PacketSize];
     private int _pendingLen;
     private int _videoPid = -1;
     private int _pmtPid = -1;
+    private long _lastPts = -1;
+    private long _wrap;
     private byte[]? _pat;
     private byte[]? _pmt;
 
     public TsRing(double seconds, long maxBytes)
     {
-        _seconds = Math.Max(1, seconds);
-        _maxBytes = Math.Max(PacketSize * 32, maxBytes);
+        _replay = new ReplayBuffer(Math.Max(1, seconds), Math.Max(PacketSize * 32, maxBytes));
     }
 
     public double DurationSeconds
@@ -36,7 +27,16 @@ public sealed class TsRing : IClipBuffer
         get
         {
             lock (_gate)
-                return SpanSeconds();
+                return _replay.DurationSeconds;
+        }
+    }
+
+    public double LatestSeconds
+    {
+        get
+        {
+            lock (_gate)
+                return _replay.LatestSeconds;
         }
     }
 
@@ -46,157 +46,83 @@ public sealed class TsRing : IClipBuffer
             return;
         lock (_gate)
         {
-            EnsurePending(data.Length);
-            data.CopyTo(_pending.AsSpan(_pendingLen));
-            _pendingLen += data.Length;
-            var offset = 0;
-            while (_pendingLen - offset >= PacketSize)
+            if (_pendingLen != 0)
             {
-                if (_pending[offset] != 0x47)
-                {
-                    offset++;
-                    continue;
-                }
-
-                var packet = new byte[PacketSize];
-                Buffer.BlockCopy(_pending, offset, packet, 0, PacketSize);
-                Consume(packet);
-                offset += PacketSize;
-            }
-
-            if (offset > 0)
-            {
-                Buffer.BlockCopy(_pending, offset, _pending, 0, _pendingLen - offset);
-                _pendingLen -= offset;
-            }
-
-            if (_pendingLen > 1024 * 1024)
+                var take = Math.Min(data.Length, PacketSize - _pendingLen);
+                data[..take].CopyTo(_pending.AsSpan(_pendingLen));
+                data = data[take..];
+                _pendingLen += take;
+                if (_pendingLen < PacketSize)
+                    return;
+                Consume(_pending);
                 _pendingLen = 0;
-            Trim();
+            }
+            while (!data.IsEmpty)
+            {
+                var sync = data.IndexOf((byte)0x47);
+                if (sync < 0)
+                    return;
+                data = data[sync..];
+                if (data.Length < PacketSize)
+                {
+                    data.CopyTo(_pending);
+                    _pendingLen = data.Length;
+                    return;
+                }
+                Consume(data[..PacketSize]);
+                data = data[PacketSize..];
+            }
         }
     }
 
-    public byte[] Snapshot()
+    public ClipSnapshot Snapshot(double throughSeconds = double.PositiveInfinity)
     {
         lock (_gate)
-        {
-            var parts = new List<byte[]>();
-            if (_closed.Count == 0 && _current.Packets.Count == 0)
-                return [];
-            var first = _closed.Count > 0 ? _closed[0] : _current;
-            if (first.Packets.Count == 0 || Pid(first.Packets[0]) != 0)
-            {
-                if (_pat != null)
-                    parts.Add(_pat);
-                if (_pmt != null)
-                    parts.Add(_pmt);
-            }
-
-            foreach (var segment in _closed)
-                parts.AddRange(segment.Packets);
-            parts.AddRange(_current.Packets);
-            var total = parts.Sum(p => p.Length);
-            var output = new byte[total];
-            var at = 0;
-            foreach (var part in parts)
-            {
-                Buffer.BlockCopy(part, 0, output, at, part.Length);
-                at += part.Length;
-            }
-
-            return output;
-        }
+            return _replay.Snapshot(throughSeconds, _pat != null && _pmt != null ? [_pat.ToArray(), _pmt.ToArray()] : null);
     }
 
-    private void Consume(byte[] packet)
+    private void Consume(ReadOnlySpan<byte> packet)
     {
         var pid = Pid(packet);
         var payloadStart = (packet[1] & 0x40) != 0;
 
         if (pid == 0 && payloadStart)
         {
-            _pat = packet;
+            _pat ??= new byte[PacketSize];
+            packet.CopyTo(_pat);
             var psi = Payload(packet, psi: true);
             if (TryProgramMapPid(psi, out var pmt))
                 _pmtPid = pmt;
         }
         else if (_pmtPid >= 0 && pid == _pmtPid && payloadStart)
         {
-            _pmt = packet;
+            _pmt ??= new byte[PacketSize];
+            packet.CopyTo(_pmt);
             var psi = Payload(packet, psi: true);
             if (TryVideoPid(psi, out var video))
                 _videoPid = video;
         }
 
-        var keyframe = _videoPid >= 0 && pid == _videoPid && RandomAccess(packet);
-        if (keyframe && _current.Packets.Count > 0)
+        if (pid == _videoPid && payloadStart)
         {
-            _closed.Add(_current);
-            _current = new Segment();
-            if (_pat != null)
-                _current.Packets.Add(_pat);
-            if (_pmt != null)
-                _current.Packets.Add(_pmt);
-        }
-
-        if (_current.StartPts < 0 && pid == _videoPid && payloadStart)
-        {
+            // The next PES confirms all packets of the previous picture arrived.
+            _replay.CompleteVideo();
             var pts = ReadPts(Payload(packet, psi: false));
             if (pts >= 0)
-                _current.StartPts = pts;
+            {
+                if (_lastPts - pts > (1L << 32))
+                    _wrap += 1L << 33;
+                _lastPts = pts;
+                _replay.BeginVideo((_wrap + pts) / 90000d, RandomAccess(packet));
+            }
         }
-
-        _current.Packets.Add(packet);
+        _replay.Write(packet);
     }
 
-    private void Trim()
-    {
-        while (_closed.Count > 0 && (ByteCount() > _maxBytes || SpanSeconds() > _seconds))
-            _closed.RemoveAt(0);
-    }
-
-    private long ByteCount()
-    {
-        long bytes = (long)_current.Packets.Count * PacketSize;
-        foreach (var segment in _closed)
-            bytes += (long)segment.Packets.Count * PacketSize;
-        return bytes;
-    }
-
-    private double SpanSeconds()
-    {
-        long first = -1;
-        long last = -1;
-        foreach (var segment in _closed)
-            Note(segment, ref first, ref last);
-        Note(_current, ref first, ref last);
-        if (first >= 0 && last > first)
-            return (last - first) / 90000d;
-        return _closed.Count;
-    }
-
-    private static void Note(Segment segment, ref long first, ref long last)
-    {
-        if (segment.StartPts < 0)
-            return;
-        if (first < 0)
-            first = segment.StartPts;
-        last = segment.StartPts;
-    }
-
-    private void EnsurePending(int incoming)
-    {
-        if (_pendingLen + incoming <= _pending.Length)
-            return;
-        var grown = new byte[Math.Max(_pending.Length * 2, _pendingLen + incoming)];
-        Buffer.BlockCopy(_pending, 0, grown, 0, _pendingLen);
-        _pending = grown;
-    }
-
-    public static int Pid(byte[] packet) =>
+    public static int Pid(ReadOnlySpan<byte> packet) =>
         ((packet[1] & 0x1F) << 8) | packet[2];
 
-    private static bool RandomAccess(byte[] packet)
+    private static bool RandomAccess(ReadOnlySpan<byte> packet)
     {
         var afc = (packet[3] >> 4) & 0x3;
         if (afc != 2 && afc != 3)
@@ -206,7 +132,7 @@ public sealed class TsRing : IClipBuffer
         return (packet[5] & 0x40) != 0;
     }
 
-    private static ReadOnlySpan<byte> Payload(byte[] packet, bool psi)
+    private static ReadOnlySpan<byte> Payload(ReadOnlySpan<byte> packet, bool psi)
     {
         var afc = (packet[3] >> 4) & 0x3;
         var offset = 4;
@@ -223,7 +149,7 @@ public sealed class TsRing : IClipBuffer
 
         if (offset >= packet.Length)
             return ReadOnlySpan<byte>.Empty;
-        return packet.AsSpan(offset);
+        return packet[offset..];
     }
 
     private static bool TryProgramMapPid(ReadOnlySpan<byte> payload, out int pid)
@@ -288,9 +214,4 @@ public sealed class TsRing : IClipBuffer
             | ((long)(payload[13] & 0xFE) >> 1);
     }
 
-    private sealed class Segment
-    {
-        public List<byte[]> Packets { get; } = [];
-        public long StartPts { get; set; } = -1;
-    }
 }

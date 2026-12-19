@@ -101,9 +101,9 @@
                         <TextBlock Text="Advanced" FontSize="15"/>
                     </Expander.Header>
                     <StackPanel>
-                        <TextBlock Text="Screen" Margin="0,0,0,4"/>
+                        <TextBlock Text="Screen for size estimates" Margin="0,0,0,4"/>
                         <TextBox x:Name="MonitorBox"/>
-                        <TextBlock Style="{StaticResource MutedText}" Text="Which monitor to record. 0 is the first, 1 is the second. Leave this at 0 if you play on your main screen."/>
+                        <TextBlock Style="{StaticResource MutedText}" Text="0 is the first screen, 1 is the second. Recording follows the game window, not the screen."/>
 
                         <TextBlock Text="Games" Margin="0,4,0,4"/>
                         <TextBox x:Name="ProcessBox" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto"/>

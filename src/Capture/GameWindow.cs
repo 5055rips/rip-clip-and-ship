@@ -71,7 +71,7 @@ public static class GameWindow
         return IsWatched(pid, names) ? pid : 0;
     }
 
-    private static bool IsWatched(uint pid, IEnumerable<string> names)
+    internal static bool IsWatched(uint pid, IEnumerable<string> names)
     {
         if (pid == 0)
             return false;

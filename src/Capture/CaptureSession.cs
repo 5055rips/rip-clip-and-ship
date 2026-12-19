@@ -1,4 +1,4 @@
-using System.Text;
+using RipClipShip.Native;
 
 namespace RipClipShip.Capture;
 
@@ -12,12 +12,44 @@ public sealed class CaptureSession : IDisposable
     private LoopbackFeed? _micFeed;
     private WindowCapture? _window;
     private FrameFeed? _frames;
-    private readonly StringBuilder _stderr = new();
     private GrabSourceSize _grab;
 
     public IClipBuffer Ring { get; private set; } = new TsRing(300, Bitrate.BufferBytes(12_000_000, 300));
     public string? LastError { get; private set; }
     public IReadOnlyList<string> AudioTitles { get; private set; } = ["Game"];
+
+    public double RecordedSeconds
+    {
+        get
+        {
+            lock (_gate)
+                return _frames?.ElapsedSeconds ?? 0;
+        }
+    }
+
+    // The hotkey can land while the encoder is still finishing the last pictures.
+    // Wait until those pictures are in the buffer, and stop if encoding stalls.
+    public ClipSnapshot SnapshotAt(IClipBuffer ring, double seconds)
+    {
+        var waiting = Stopwatch.StartNew();
+        var latest = ring.LatestSeconds;
+        var progressed = TimeSpan.Zero;
+        while (latest < seconds && waiting.Elapsed < TimeSpan.FromSeconds(8))
+        {
+            if (!IsRunning || !ReferenceEquals(Ring, ring))
+                break;
+            Thread.Sleep(15);
+            var now = ring.LatestSeconds;
+            if (now > latest)
+            {
+                latest = now;
+                progressed = waiting.Elapsed;
+            }
+            else if (waiting.Elapsed - progressed >= TimeSpan.FromSeconds(2))
+                break;
+        }
+        return ring.Snapshot(seconds);
+    }
 
     public uint GameProcessId
     {
@@ -43,6 +75,8 @@ public sealed class CaptureSession : IDisposable
         {
             if (_process is { HasExited: false })
                 return true;
+            if (_process != null)
+                Stop();
             if (encoder == EncoderKind.None)
             {
                 LastError = "No hardware encoder found.";
@@ -55,90 +89,80 @@ public sealed class CaptureSession : IDisposable
                 return false;
             }
 
-            WindowCapture window;
             try
             {
-                window = WindowCapture.Start(source.Window, settings.MaxHeight, settings.FrameRate);
+                _window = WindowCapture.Start(source.Window, settings.MaxHeight, settings.FrameRate);
+                _frames = new FrameFeed(_window, settings.FrameRate);
+                LastError = null;
+                StartEncoder(ffmpeg, settings, encoder, microphone, source, _window, _frames);
             }
             catch (Exception ex)
             {
+                Stop();
                 LastError = ex.Message;
-                return false;
-            }
-
-            var bytes = Bitrate.BufferBytes((long)Bitrate.MbpsForHeight(settings, window.Height) * 1_000_000, settings.BufferSeconds);
-            Ring = settings.Codec == "AV1"
-                ? new Mp4Ring(settings.BufferSeconds, bytes)
-                : new TsRing(settings.BufferSeconds, bytes);
-            _window = window;
-            _frames = new FrameFeed(window, settings.FrameRate);
-            string? discordPipe = null;
-            if (settings.RecordDiscord && !settings.DiscordMuted)
-            {
-                var discord = LoopbackFeed.FindDiscord();
-                if (discord != 0)
-                {
-                    try
-                    {
-                        _discordFeed = LoopbackFeed.Start(discord, exclude: false, settings.DiscordVolume);
-                        discordPipe = _discordFeed.ClientPath;
-                    }
-                    catch (Exception ex)
-                    {
-                        _discordFeed?.Dispose();
-                        _discordFeed = null;
-                        LastError = ex.Message;
-                    }
-                }
-            }
-
-            _gameFeed = LoopbackFeed.Start(source.ProcessId, exclude: false, settings.GameVolume);
-            var gamePipe = _gameFeed.ClientPath;
-
-            string? micPipe = null;
-            if (!string.IsNullOrWhiteSpace(microphone) && !settings.MicrophoneMuted)
-            {
-                _micFeed = LoopbackFeed.StartMicrophone(microphone, settings.MicrophoneVolume);
-                micPipe = _micFeed.ClientPath;
-            }
-
-            var titles = new List<string> { "Game" };
-            if (!string.IsNullOrEmpty(micPipe))
-                titles.Add("Microphone");
-            if (!string.IsNullOrEmpty(discordPipe))
-                titles.Add("Discord");
-            AudioTitles = titles;
-            var args = CaptureArguments.Record(settings, encoder, window.Width, window.Height, _frames.ClientPath, micPipe, gamePipe, discordPipe);
-            try
-            {
-                _stderr.Clear();
-                _process = FfmpegRun.Start(ffmpeg, args, redirectStdout: true);
-                try
-                {
-                    _process.PriorityClass = ProcessPriorityClass.Normal;
-                }
-                catch
-                {
-                    // The process can exit before the priority sticks.
-                }
-            }
-            catch (Exception ex)
-            {
-                LastError = ex.Message;
-                _process = null;
-                ReleaseFeeds();
                 return false;
             }
 
             _readCancel = new CancellationTokenSource();
-            var process = _process;
+            var process = _process!;
             var token = _readCancel.Token;
-            LastError = null;
+            var ring = Ring;
             _grab = source;
-            Task.Run(() => PumpStdout(process, token));
+            // A read from the previous process may finish after a restart.
+            Task.Run(() => PumpStdout(process, ring, token));
             Task.Run(() => PumpStderr(process, token));
             return true;
         }
+    }
+
+    private void StartEncoder(string ffmpeg, AppSettings settings, EncoderKind encoder, string? microphone,
+        GrabSourceSize source, WindowCapture window, FrameFeed frames)
+    {
+        string? discordPipe = null;
+        if (settings.RecordDiscord && !settings.DiscordMuted)
+        {
+            var discord = LoopbackFeed.FindDiscord();
+            if (discord != 0)
+            {
+                try
+                {
+                    _discordFeed = LoopbackFeed.Start(discord, exclude: false, settings.DiscordVolume);
+                    discordPipe = _discordFeed.ClientPath;
+                }
+                catch (Exception ex)
+                {
+                    _discordFeed?.Dispose();
+                    _discordFeed = null;
+                    LastError = ex.Message;
+                }
+            }
+        }
+
+        _gameFeed = LoopbackFeed.Start(source.ProcessId, exclude: false, settings.GameVolume);
+        var gamePipe = _gameFeed.ClientPath;
+
+        string? micPipe = null;
+        if (!string.IsNullOrWhiteSpace(microphone) && !settings.MicrophoneMuted)
+        {
+            _micFeed = LoopbackFeed.StartMicrophone(microphone, settings.MicrophoneVolume);
+            micPipe = _micFeed.ClientPath;
+        }
+
+        var titles = new List<string> { "Game" };
+        if (!string.IsNullOrEmpty(micPipe))
+            titles.Add("Microphone");
+        if (!string.IsNullOrEmpty(discordPipe))
+            titles.Add("Discord");
+        AudioTitles = titles;
+        var av1 = settings.Codec == "AV1";
+        var videoBits = (long)Bitrate.MbpsForHeight(settings, window.Height) * 1_000_000;
+        // Include every active input, transport headers and a keyframe burst.
+        // Duration is the normal eviction criterion; bytes are a safety limit.
+        var payload = Bitrate.BufferBytes(videoBits, settings.BufferSeconds + 1, titles.Count * Bitrate.RecordAudioBits);
+        var bytes = payload + payload / (av1 ? 16 : 8);
+        Ring = av1 ? new Mp4Ring(settings.BufferSeconds, bytes) : new TsRing(settings.BufferSeconds, bytes);
+        var args = CaptureArguments.Record(settings, encoder, window.Width, window.Height, frames.ClientPath, micPipe, gamePipe, discordPipe);
+        _process = FfmpegRun.Start(ffmpeg, args, redirectStdout: true);
     }
 
     public bool SourceChanged(AppSettings settings)
@@ -146,6 +170,10 @@ public sealed class CaptureSession : IDisposable
         lock (_gate)
         {
             if (_process is not { HasExited: false })
+                return false;
+            // Minimized windows can report temporary dimensions. Re-evaluate
+            // the real client size on restore without discarding the replay.
+            if (User32.IsIconic(_grab.Window))
                 return false;
             if (_window?.NeedsRestart == true)
                 return true;
@@ -160,6 +188,8 @@ public sealed class CaptureSession : IDisposable
         lock (_gate)
         {
             _readCancel?.Cancel();
+            _readCancel?.Dispose();
+            _readCancel = null;
             if (_process is { HasExited: false } process)
             {
                 try
@@ -172,8 +202,11 @@ public sealed class CaptureSession : IDisposable
                 }
             }
 
+            _process?.Dispose();
             _process = null;
+            _grab = default;
             ReleaseFeeds();
+            Ring = new TsRing(1, 0);
         }
     }
 
@@ -207,7 +240,7 @@ public sealed class CaptureSession : IDisposable
         return true;
     }
 
-    private void PumpStdout(Process process, CancellationToken token)
+    private void PumpStdout(Process process, IClipBuffer ring, CancellationToken token)
     {
         try
         {
@@ -218,12 +251,19 @@ public sealed class CaptureSession : IDisposable
                 var read = stream.Read(buffer, 0, buffer.Length);
                 if (read <= 0)
                     break;
-                Ring.Append(buffer.AsSpan(0, read));
+                ring.Append(buffer.AsSpan(0, read));
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // The process was stopped.
+            lock (_gate)
+            {
+                if (!token.IsCancellationRequested && ReferenceEquals(process, _process))
+                {
+                    LastError = ex.Message;
+                    Stop();
+                }
+            }
         }
     }
 
@@ -232,20 +272,19 @@ public sealed class CaptureSession : IDisposable
         try
         {
             var reader = process.StandardError;
-            var text = reader.ReadToEnd();
+            string? last = null;
+            while (reader.ReadLine() is { } line)
+                if (!string.IsNullOrWhiteSpace(line))
+                    last = line;
             lock (_gate)
             {
-                if (text.Length > 0)
-                    _stderr.Append(text);
-                if (_stderr.Length > 0)
-                    LastError = FfmpegRun.Tail(_stderr.ToString());
+                if (!token.IsCancellationRequested && ReferenceEquals(process, _process) && last != null)
+                    LastError = FfmpegRun.Tail(last);
             }
         }
         catch
         {
             // The process was stopped.
         }
-
-        _ = token;
     }
 }

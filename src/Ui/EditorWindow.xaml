@@ -17,7 +17,8 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
             <TextBlock Text="Choose a clip" FontSize="18" Margin="0,0,0,12"/>
-            <ScrollViewer x:Name="ClipScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" SizeChanged="OnClipStripSize">
+            <ScrollViewer x:Name="ClipScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          SizeChanged="OnClipStripSize" ScrollChanged="OnClipScroll">
                 <WrapPanel x:Name="ClipStrip"/>
             </ScrollViewer>
             <TextBlock x:Name="EmptyText" Grid.Row="1" Text="No saved clips." Foreground="{StaticResource Muted}"
@@ -34,12 +35,16 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Button Content="Back" HorizontalAlignment="Left" Margin="0,0,0,12" Click="OnBack"/>
+        <DockPanel Margin="0,0,0,12">
+            <Button Content="Back" Click="OnBack"/>
+            <TextBlock x:Name="PreviewStatus" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </DockPanel>
         <Grid Grid.Row="1">
             <Border Background="#0C0C0C">
-                <Grid>
+                <Grid x:Name="PreviewHost" SizeChanged="OnPreviewSize" ClipToBounds="True">
                     <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close"
-                                  ScrubbingEnabled="False" Stretch="Uniform" Volume="0" MediaOpened="OnMediaOpened"/>
+                                  ScrubbingEnabled="True" Stretch="Uniform" Volume="0"/>
                     <Image x:Name="Poster" Stretch="Uniform" Visibility="Collapsed" IsHitTestVisible="False"/>
                 </Grid>
             </Border>
@@ -47,8 +52,13 @@
         </Grid>
         <Border x:Name="Timeline" Grid.Row="2" Height="48" Margin="0,14,0,6" Background="#232323" Cursor="Arrow"
                 MouseLeftButtonDown="OnTimelineDown" MouseMove="OnTimelineMove" MouseLeftButtonUp="OnTimelineUp"
-                SizeChanged="OnTimelineSize">
-            <Canvas x:Name="TimelineCanvas" ClipToBounds="True"/>
+                SizeChanged="OnTimelineSize" LostMouseCapture="OnTimelineLostCapture">
+            <Canvas ClipToBounds="True" IsHitTestVisible="False">
+                <Rectangle x:Name="SelectionRange" Fill="#CCD7A15F"/>
+                <Rectangle x:Name="InHandle" Width="12" Fill="White"/>
+                <Rectangle x:Name="OutHandle" Width="12" Fill="White"/>
+                <Rectangle x:Name="Playhead" Width="2" Fill="White"/>
+            </Canvas>
         </Border>
         <DockPanel Grid.Row="3" Margin="0,0,0,8">
             <TextBlock x:Name="InText" DockPanel.Dock="Left"/>
@@ -56,11 +66,11 @@
             <TextBlock x:Name="LengthText" HorizontalAlignment="Center"/>
         </DockPanel>
         <StackPanel Grid.Row="4" Margin="0,0,0,12">
-            <TextBlock x:Name="FitText"/>
-            <TextBlock x:Name="AudioLabel" Text="Audio to include" Margin="0,8,0,0" Visibility="Collapsed"/>
-            <StackPanel x:Name="AudioPanel" Orientation="Horizontal" Margin="0,4,0,0"/>
+            <TextBlock x:Name="FitText" TextWrapping="Wrap"/>
+            <TextBlock x:Name="AudioLabel" Text="Audio for preview and Discord" Margin="0,8,0,0" Visibility="Collapsed"/>
+            <WrapPanel x:Name="AudioPanel" Margin="0,4,0,0"/>
         </StackPanel>
-        <DockPanel Grid.Row="5" Margin="0,0,0,8">
+        <DockPanel x:Name="SizeControls" Grid.Row="5" Margin="0,0,0,8">
             <TextBox x:Name="SizeBox" Width="80" DockPanel.Dock="Right" Margin="8,0,0,0" TextChanged="OnSizeChanged"/>
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                 <Button x:Name="Size20" Content="20 MB" Click="OnPreset"/>

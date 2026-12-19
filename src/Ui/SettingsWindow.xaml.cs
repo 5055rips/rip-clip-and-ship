@@ -250,6 +250,11 @@ public partial class SettingsWindow : ToolWindow
             LastUpdateCheckUtc = Settings.LastUpdateCheckUtc,
         };
         SettingsStore.Normalize(next);
+        if (next.AutoClipOnDeath && next.ClientLogs.Count == 0)
+        {
+            EncoderText.Text = "Add a Client.txt game log under Advanced or turn off death clips.";
+            return;
+        }
         if (!GlobalHotkey.TryParse(next.Hotkey, out _, out _))
         {
             EncoderText.Text = "Hotkey needs a modifier and a key, like Ctrl+Alt+F9.";

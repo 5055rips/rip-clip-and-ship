@@ -37,7 +37,7 @@ public sealed class LoopbackFeed : IDisposable
         _gain = Math.Clamp(volumePercent, 0, 200) / 100f;
         var name = "RipClipShip" + Guid.NewGuid().ToString("N");
         ClientPath = @"\\.\pipe\" + name;
-        _pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 1 << 20, 0);
+        _pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 1 << 20, 1 << 18);
         _task = Task.Run(Loop);
     }
 
@@ -87,24 +87,36 @@ public sealed class LoopbackFeed : IDisposable
 
     public static uint FindDiscord()
     {
-        Process? oldest = null;
+        var oldest = DateTime.MaxValue;
+        uint id = 0;
         foreach (var name in new[] { "Discord", "DiscordCanary", "DiscordPTB" })
         {
             foreach (var process in Process.GetProcessesByName(name))
             {
                 try
                 {
-                    if (oldest == null || process.StartTime < oldest.StartTime)
-                        oldest = process;
+                    // Retain a usable PID even if every helper hides its start time.
+                    if (id == 0)
+                        id = (uint)process.Id;
+                    var started = process.StartTime;
+                    if (started < oldest)
+                    {
+                        id = (uint)process.Id;
+                        oldest = started;
+                    }
                 }
                 catch
                 {
                     // Some Discord helper processes hide their start time.
                 }
+                finally
+                {
+                    process.Dispose();
+                }
             }
         }
 
-        return oldest == null ? 0 : (uint)oldest.Id;
+        return id;
     }
 
     public void Dispose()
@@ -176,6 +188,9 @@ public sealed class LoopbackFeed : IDisposable
 
     private void Drain(IAudioCaptureClient capture, PcmQueue queue)
     {
+        // The queue copies each packet before the next GetBuffer. Reuse one
+        // scratch array even when WASAPI alternates between packet lengths.
+        var pcm = new byte[48000 / 50 * 4];
         while (!_cancel.IsCancellationRequested)
         {
             capture.GetNextPacketSize(out var frames);
@@ -188,10 +203,26 @@ public sealed class LoopbackFeed : IDisposable
             while (frames > 0 && !_cancel.IsCancellationRequested)
             {
                 capture.GetBuffer(out var data, out frames, out var flags, out _, out _);
-                var pcm = TakeSamples(data, frames, flags);
-                capture.ReleaseBuffer(frames);
-                if (pcm.Length > 0)
-                    queue.Add(pcm);
+                int bytes;
+                try
+                {
+                    bytes = checked(frames * 4);
+                    if (bytes > pcm.Length)
+                        pcm = new byte[bytes];
+                    if ((flags & 2) != 0 || data == IntPtr.Zero || (_hearsOurApp && OmittingOwnSound))
+                        Array.Clear(pcm, 0, bytes);
+                    else
+                    {
+                        Marshal.Copy(data, pcm, 0, bytes);
+                        ApplyGain(pcm, bytes);
+                    }
+                }
+                finally
+                {
+                    capture.ReleaseBuffer(frames);
+                }
+                if (bytes > 0)
+                    queue.Add(pcm, bytes);
                 capture.GetNextPacketSize(out frames);
             }
         }
@@ -213,22 +244,44 @@ public sealed class LoopbackFeed : IDisposable
             {
                 if (!primed && (queue.Count >= cushionBytes || clock.ElapsedMilliseconds >= WindowCapture.JitterMilliseconds))
                     primed = true;
-                var got = 0;
-                if (primed)
+
+                // Until the cushion is ready, keep sending silence so FFmpeg can open the pipe.
+                if (!primed)
                 {
-                    var wait = Stopwatch.StartNew();
-                    while (queue.Count < tickBytes && wait.ElapsedMilliseconds < 15 && !_cancel.IsCancellationRequested)
-                        Thread.Sleep(1);
-                    got = queue.Take(block, tickBytes);
+                    Array.Clear(block);
+                    _pipe.Write(block, 0, tickBytes);
+                    next += 20;
+                    PauseUntil(clock, next);
+                    continue;
                 }
 
-                if (got < tickBytes)
-                    Array.Clear(block, got, tickBytes - got);
-                _pipe.Write(block, 0, tickBytes);
-                next += 20;
-                var pause = (int)(next - clock.ElapsedMilliseconds);
-                if (pause > 0)
-                    Thread.Sleep(pause);
+                // Captured audio goes out as soon as a tick is ready. Holding it for
+                // the next 20 ms leaves the pipe empty, and the encoder waits and
+                // the clip freezes.
+                var wrote = false;
+                while (queue.Count >= tickBytes && !_cancel.IsCancellationRequested)
+                {
+                    queue.Take(block, tickBytes);
+                    _pipe.Write(block, 0, tickBytes);
+                    next += 20;
+                    wrote = true;
+                }
+
+                if (clock.ElapsedMilliseconds >= next)
+                {
+                    var wait = Stopwatch.GetTimestamp();
+                    while (queue.Count < tickBytes && Stopwatch.GetElapsedTime(wait).TotalMilliseconds < 15 && !_cancel.IsCancellationRequested)
+                        Thread.Sleep(1);
+                    var got = queue.Take(block, tickBytes);
+                    if (got < tickBytes)
+                        Array.Clear(block, got, tickBytes - got);
+                    _pipe.Write(block, 0, tickBytes);
+                    next += 20;
+                    wrote = true;
+                }
+
+                if (!wrote)
+                    PauseUntil(clock, next);
             }
         }
         catch
@@ -237,16 +290,11 @@ public sealed class LoopbackFeed : IDisposable
         }
     }
 
-    private byte[] TakeSamples(IntPtr data, int frames, int flags)
+    private static void PauseUntil(Stopwatch clock, long next)
     {
-        if ((flags & 2) != 0 || data == IntPtr.Zero || (_hearsOurApp && OmittingOwnSound))
-            return new byte[frames * 4];
-
-        var bytes = frames * 4;
-        var packed = new byte[bytes];
-        Marshal.Copy(data, packed, 0, bytes);
-        ApplyGain(packed);
-        return packed;
+        var pause = (int)(next - clock.ElapsedMilliseconds);
+        if (pause > 0)
+            Thread.Sleep(pause);
     }
 
     private void WaitUntilStopped()
@@ -339,10 +387,7 @@ public sealed class LoopbackFeed : IDisposable
             var flags = convert | src;
             if (loopback)
                 flags |= loop;
-            var format = MakePcm16();
-            var hr = client.Initialize(0, flags, 0, 0, format, IntPtr.Zero);
-            Marshal.FreeCoTaskMem(format);
-            if (hr < 0)
+            if (!InitializePcm16(client, flags, 0))
                 return false;
             var serviceId = typeof(IAudioCaptureClient).GUID;
             client.GetService(ref serviceId, out var service);
@@ -368,13 +413,10 @@ public sealed class LoopbackFeed : IDisposable
         var iid = typeof(IAudioClient).GUID;
         device.Activate(ref iid, 23, IntPtr.Zero, out var activated);
         client = (IAudioClient)activated;
-        var format = MakePcm16();
         uint flags = 0x80000000 | 0x08000000;
         if (renderLoopback)
             flags |= 0x00020000;
-        var hr = client.Initialize(0, flags, 10_000_000, 0, format, IntPtr.Zero);
-        Marshal.FreeCoTaskMem(format);
-        if (hr < 0)
+        if (!InitializePcm16(client, flags, 10_000_000))
             return false;
         var serviceId = typeof(IAudioCaptureClient).GUID;
         client.GetService(ref serviceId, out var service);
@@ -421,11 +463,11 @@ public sealed class LoopbackFeed : IDisposable
         return name;
     }
 
-    private void ApplyGain(byte[] pcm)
+    private void ApplyGain(byte[] pcm, int bytes)
     {
         if (Math.Abs(_gain - 1f) < 0.001f)
             return;
-        for (var i = 0; i + 1 < pcm.Length; i += 2)
+        for (var i = 0; i + 1 < bytes; i += 2)
         {
             var sample = BitConverter.ToInt16(pcm, i) * _gain;
             var clipped = (short)Math.Clamp(sample, short.MinValue, short.MaxValue);
@@ -434,7 +476,7 @@ public sealed class LoopbackFeed : IDisposable
         }
     }
 
-    private static IntPtr MakePcm16()
+    private static bool InitializePcm16(IAudioClient client, uint flags, long duration)
     {
         var format = new WaveFormat16
         {
@@ -447,8 +489,15 @@ public sealed class LoopbackFeed : IDisposable
             Size = 0,
         };
         var ptr = Marshal.AllocCoTaskMem(Marshal.SizeOf<WaveFormat16>());
-        Marshal.StructureToPtr(format, ptr, false);
-        return ptr;
+        try
+        {
+            Marshal.StructureToPtr(format, ptr, false);
+            return client.Initialize(0, flags, duration, 0, ptr, IntPtr.Zero) >= 0;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(ptr);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 2)]
@@ -548,11 +597,10 @@ public sealed class LoopbackFeed : IDisposable
             }
         }
 
-        public void Add(byte[] data)
+        public void Add(byte[] data, int length)
         {
             lock (_gate)
             {
-                var length = data.Length;
                 if (length >= _buffer.Length)
                 {
                     Buffer.BlockCopy(data, length - _buffer.Length, _buffer, 0, _buffer.Length);

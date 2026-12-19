@@ -8,6 +8,19 @@ using RipClipShip.Hotkey;
 
 namespace RipClipShip.Tests;
 
+// Hardware tests must never look green just because the developer's local
+// FFmpeg path doesn't exist on a runner.
+public sealed class NvencFactAttribute : FactAttribute
+{
+    public static string Ffmpeg => Environment.GetEnvironmentVariable("RIPCLIPSHIP_TEST_FFMPEG") ?? "";
+
+    public NvencFactAttribute()
+    {
+        if (!File.Exists(Ffmpeg) || FfmpegLocator.ProbeBeside(Ffmpeg) == null)
+            Skip = "Set RIPCLIPSHIP_TEST_FFMPEG to the pinned ffmpeg.exe on an NVENC test host.";
+    }
+}
+
 public class BitrateTests
 {
     [Fact]
@@ -57,11 +70,16 @@ public class BitrateTests
         Assert.Contains("title=Microphone", args);
         Assert.Contains("title=Discord", args);
         Assert.Contains(@"\\.\pipe\discord", args);
-        Assert.Contains("rawvideo", args);
-        Assert.Contains("nv12", args);
-        Assert.Contains("cfr", args);
+        Assert.Contains("nut", args);
+        Assert.Contains("passthrough", args);
         Assert.Contains("0:v:0", args);
+        Assert.DoesNotContain("rawvideo", args);
+        Assert.DoesNotContain("cfr", args);
+        var probeAt = args.ToList().IndexOf("-probesize");
+        Assert.True(probeAt >= 0 && int.Parse(args[probeAt + 1]) > 1920 * 1080);
         Assert.DoesNotContain("-use_wallclock_as_timestamps", args);
+        Assert.Contains("passthrough", CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, hardwareDecode: true));
+        Assert.Contains("passthrough", CaptureArguments.Fit("in.mp4", "out.mp4", EncoderKind.Nvenc, 2_000_000));
         Assert.DoesNotContain(args, arg => arg.Contains("fps=60", StringComparison.Ordinal));
         Assert.Contains("12000k", args);
         Assert.Contains("ll", args);
@@ -94,6 +112,13 @@ public class BitrateTests
         Assert.Contains("16000k", CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, true, 16000));
         Assert.Contains("scale=in_range=tv:out_range=pc", preview);
         Assert.Contains(preview, arg => arg.Contains("video_full_range_flag=1", StringComparison.Ordinal));
+        var mixed = CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, hardwareDecode: true, audioTracks: 3);
+        Assert.Contains(mixed, arg => arg.Contains("amix=inputs=3", StringComparison.Ordinal));
+        Assert.DoesNotContain("0:a?", mixed);
+        Assert.Contains("aac", mixed);
+        var copied = CaptureArguments.PreviewMix("in.mp4", "out.mp4", 3);
+        Assert.Contains("copy", copied);
+        Assert.Contains(copied, arg => arg.Contains("amix=inputs=3", StringComparison.Ordinal));
         Assert.InRange(Bitrate.PreviewKbps(3440, 1440), 20000, 28000);
         Assert.DoesNotContain("av1_nvenc", preview);
         var still = ClipExport.Still("clip.mp4");
@@ -110,15 +135,12 @@ public class BitrateTests
         Assert.Contains("title=Discord", remux);
     }
 
-    [Fact]
+    [NvencFact]
     public void SavedClipKeepsNamedAudioTracks()
     {
-        var ffmpeg = @"C:\Users\gormu\AppData\Local\Temp\ripclipship-ffmpeg\ffmpeg-n8.1.4-42-g989534991c-win64-lgpl-shared-8.1\bin\ffmpeg.exe";
-        if (!File.Exists(ffmpeg))
-            return;
+        var ffmpeg = NvencFactAttribute.Ffmpeg;
         var probe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
-        var folder = Path.Combine(Path.GetTempPath(), "rip-named-tracks");
-        Directory.CreateDirectory(folder);
+        var folder = Directory.CreateTempSubdirectory("rip-named-tracks-").FullName;
         var source = Path.Combine(folder, "live.frag.mp4");
         var saved = Path.Combine(folder, "saved.mp4");
         FfmpegRun.Run(ffmpeg,
@@ -139,6 +161,115 @@ public class BitrateTests
         ClipExport.Remux(ffmpeg, File.ReadAllBytes(source), saved, fragmentedMp4: true, ["Game", "Microphone", "Discord"]);
         var tracks = AudioTracks.Read(probe, saved);
         Assert.Equal(["Game", "Microphone", "Discord"], tracks.Select(track => track.Title).ToArray());
+        Assert.Throws<IOException>(() => ClipExport.Remux(ffmpeg, File.ReadAllBytes(source), saved, fragmentedMp4: true));
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [NvencFact]
+    public void ClockTimeSurvivesAStallInTheFrameStream()
+    {
+        var ffmpeg = NvencFactAttribute.Ffmpeg;
+        var folder = Path.Combine(Path.GetTempPath(), "rip-clock-nut");
+        Directory.CreateDirectory(folder);
+        var nut = Path.Combine(folder, "stall.nut");
+        var encoded = Path.Combine(folder, "stall.mp4");
+        var frame = new byte[320 * 240 * 3 / 2];
+        var mux = new NutMux(320, 240, 60);
+        using (var file = File.Create(nut))
+        {
+            mux.WriteHeader(file);
+            mux.WriteFrame(file, frame, 0);
+            mux.WriteFrame(file, frame, 16_667);
+            mux.WriteFrame(file, frame, 500_000);
+        }
+
+        FfmpegRun.Run(ffmpeg,
+        [
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "nut", "-probesize", (320 * 240 * 3 / 2 * 8 + 65536).ToString(), "-analyzeduration", "0", "-i", nut,
+            "-c:v", "h264_nvenc", "-bf", "0", "-fps_mode", "passthrough",
+            encoded,
+        ]);
+        var probe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+        using var process = FfmpegRun.Start(probe,
+        [
+            "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", encoded,
+        ], redirectStdout: true);
+        var text = process.StandardOutput.ReadToEnd();
+        process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds));
+        Assert.InRange(seconds, 0.45, 0.60);
+    }
+
+    [NvencFact]
+    public void NutFramesKeepTheChosenRateAndEveryPicture()
+    {
+        var ffmpeg = NvencFactAttribute.Ffmpeg;
+        var folder = Path.Combine(Path.GetTempPath(), "rip-clock-nut");
+        Directory.CreateDirectory(folder);
+        var nut = Path.Combine(folder, "rate.nut");
+        var encoded = Path.Combine(folder, "rate.mp4");
+        const int width = 640;
+        const int height = 360;
+        const int frames = 60;
+        var frame = new byte[width * height * 3 / 2];
+        new Random(2).NextBytes(frame);
+        var mux = new NutMux(width, height, 60);
+        using (var file = File.Create(nut))
+        {
+            mux.WriteHeader(file);
+            for (var i = 0; i < frames; i++)
+            {
+                frame[0] = (byte)i;
+                mux.WriteFrame(file, frame, i * 1_000_000L / 60);
+            }
+        }
+
+        var probe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+        Assert.Equal(frames, PacketCount(probe, nut));
+
+        // Same short probe the recorder uses. The encoder still has to see 60 fps.
+        using (var process = FfmpegRun.Start(ffmpeg,
+        [
+            "-hide_banner", "-loglevel", "info", "-y",
+            "-f", "nut", "-probesize", (width * height * 3 / 2 * 8 + 65536).ToString(), "-analyzeduration", "0", "-i", nut,
+            "-c:v", "av1_nvenc", "-preset", "p5", "-tune", "hq", "-rc", "cbr",
+            "-b:v", "8000k", "-maxrate", "8000k", "-bufsize", "8000k", "-bf", "0",
+            "-fps_mode", "passthrough", encoded,
+        ], redirectStdout: false))
+        {
+            var log = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+            Assert.Contains("60 fps", log);
+            Assert.DoesNotContain("1000k fps", log);
+        }
+
+        Assert.Equal(frames, PacketCount(probe, encoded));
+        using var rate = FfmpegRun.Start(probe,
+        [
+            "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=bit_rate", "-of", "csv=p=0", encoded,
+        ], redirectStdout: true);
+        var text = rate.StandardOutput.ReadToEnd();
+        rate.StandardError.ReadToEnd();
+        rate.WaitForExit();
+        Assert.True(long.TryParse(text.Trim(), out var bits));
+        Assert.True(bits > 3_000_000, "video bitrate was " + bits);
+    }
+
+    private static int PacketCount(string probe, string path)
+    {
+        using var process = FfmpegRun.Start(probe,
+        [
+            "-v", "error", "-select_streams", "v:0", "-count_packets",
+            "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", path,
+        ], redirectStdout: true);
+        var text = process.StandardOutput.ReadToEnd();
+        process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(int.TryParse(text.Trim(), out var count));
+        return count;
     }
 
     [Fact]
@@ -297,7 +428,7 @@ public class Mp4RingTests
             ring.Append(Box("mdat", 32));
         }
 
-        var snap = ring.Snapshot();
+        var snap = ring.Snapshot().Bytes();
         Assert.Equal("ftyp", Name(snap, 0));
         Assert.Equal(3, Count(snap, "moof"));
         Assert.InRange(ring.DurationSeconds, 2, 3);
@@ -311,8 +442,9 @@ public class Mp4RingTests
         for (var second = 0; second <= 3; second++)
             ring.Append(Frame(1, second * 1000));
 
-        Assert.Equal(3, Count(ring.Snapshot(), "moof"));
+        Assert.Equal(3, Count(ring.Snapshot().Bytes(), "moof"));
         Assert.InRange(ring.DurationSeconds, 1.9, 2.05);
+        Assert.Equal(3, ring.LatestSeconds);
     }
 
     [Fact]
@@ -324,7 +456,46 @@ public class Mp4RingTests
         ring.Append(Box("moof", 8));
         ring.Append(Box("mdat", 16));
         ring.Append(Box("moof", 8));
-        Assert.Equal(1, Count(ring.Snapshot(), "moof"));
+        Assert.Equal(1, Count(ring.Snapshot().Bytes(), "moof"));
+    }
+
+    [Fact]
+    public void RolloverKeepsKeyframesAndACompleteSessionClock()
+    {
+        var ring = new Mp4Ring(2, 1_000_000);
+        ring.Append(Movie(1000, 1));
+        for (var i = 0; i <= 10; i++)
+        {
+            var pair = Sample(i * 500, i % 2 == 0);
+            ring.Append(pair.AsSpan(0, pair.Length - 1));
+            Assert.Equal(Math.Max(0, i - 1) * 0.5, ring.LatestSeconds);
+            ring.Append(pair.AsSpan(pair.Length - 1));
+            ring.Append(Frame(2, i * 24000));
+        }
+        Assert.Equal(5, ring.LatestSeconds);
+        Assert.Equal(2, ring.DurationSeconds);
+        var cut = ring.Snapshot(4.25);
+        Assert.Equal(4, cut.LatestSeconds);
+        Assert.Equal(6, Count(cut.Bytes(), "moof")); // 3 pictures + 3 audio
+        var original = cut.Bytes();
+        ring.Append(Sample(5500, false));
+        Assert.Equal(1.5, ring.DurationSeconds);
+        Assert.Equal(7, Count(ring.Snapshot().Bytes(), "moof")); // starts at 4.0, not the 3.5 delta frame
+        for (var i = 6; i <= 12; i++)
+            ring.Append(Sample(i * 1000, true));
+        Assert.Equal(original, cut.Bytes());
+    }
+
+    private static byte[] Sample(int time, bool key)
+    {
+        var tfhd = Payload("tfhd", 12, 4, 1);
+        Be(tfhd, 8, 0x20020);
+        Be(tfhd, 16, 0x01010000);
+        var trun = Payload("trun", key ? 16 : 12, 4, 1);
+        Be(trun, 8, key ? 5 : 1);
+        if (key)
+            Be(trun, 20, 0x02000000);
+        return [.. Wrap("moof", Wrap("traf", tfhd, Payload("tfdt", 8, 4, time), trun)), .. Box("mdat", 32)];
     }
 
     private static byte[] Movie(int timescale, int trackId) =>
@@ -437,12 +608,34 @@ public class TsRingTests
             ring.Append(Video(0x100, -1, keyframe: false));
         }
 
-        var snap = ring.Snapshot();
+        var snap = ring.Snapshot().Bytes();
         Assert.True(snap.Length >= TsRing.PacketSize);
         Assert.Equal(0, snap.Length % TsRing.PacketSize);
         Assert.Equal(0x47, snap[0]);
         Assert.Equal(0, TsRing.Pid(snap));
         Assert.InRange(ring.DurationSeconds, 1, 2.05);
+        Assert.Equal(3, ring.LatestSeconds);
+        Assert.Equal(2, ring.Snapshot(2.5).LatestSeconds);
+    }
+
+    [Fact]
+    public void TsRolloverPreservesSplitPacketsAndOldSnapshots()
+    {
+        var ring = new TsRing(2, 1_000_000);
+        ring.Append(Packet(0, Section(0, Program())));
+        ring.Append(Packet(0x100, Section(2, Map())));
+        for (var i = 0; i <= 9; i++)
+        {
+            var packet = Video(0x100, ((1L << 33) - 90000 + i * 45000L) % (1L << 33), i % 2 == 0);
+            ring.Append(packet.AsSpan(0, 73));
+            ring.Append(packet.AsSpan(73));
+        }
+        Assert.Equal(4, ring.LatestSeconds, 5);
+        var clip = ring.Snapshot(3.1);
+        var before = clip.Bytes();
+        Assert.Equal(5 * TsRing.PacketSize, before.Length);
+        ring.Append(Packet(0, Section(0, new byte[10])));
+        Assert.Equal(before, clip.Bytes());
     }
 
     private static byte[] Packet(int pid, byte[] psi)
@@ -540,6 +733,17 @@ public class TsRingTests
     }
 }
 
+internal static class SnapshotAssertions
+{
+    public static byte[] Bytes(this ClipSnapshot snapshot)
+    {
+        using var stream = new MemoryStream();
+        snapshot.WriteTo(stream);
+        Assert.Equal(snapshot.Length, stream.Length);
+        return stream.ToArray();
+    }
+}
+
 public class UpdateTests
 {
     [Fact]
@@ -589,6 +793,74 @@ public class UpdateTests
         Assert.Equal(64, info.Sha256.Length);
         Assert.False(UpdateCheck.IsReleaseAsset("https://example.com/RipClipShip-win-x64.zip"));
         Assert.False(UpdateCheck.IsReleaseAsset("http://github.com/5055rips/rip-clip-and-ship/releases/download/v0.2.0/RipClipShip-win-x64.zip"));
+    }
+
+    [Fact]
+    public void UpdateCopiesTheStagedTreeWithoutPurgingTheInstallFolder()
+    {
+        var script = UpdateClient.ApplyScript(123, "stage", @"C:\My Apps", @"C:\My Apps\RipClipShip.exe");
+        Assert.Contains("robocopy \"stage\" \"C:\\My Apps\" /E", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/MIR", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/PURGE", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("%TEMP%", script, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("if errorlevel 8", script, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(@"""C:\My Apps\RipClipShip.exe""", script);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("release/")]
+    public void UpdateStagesOnlyTheAppAndBundledFfmpeg(string prefix)
+    {
+        var root = Directory.CreateTempSubdirectory("ripclipship-release-");
+        try
+        {
+            var zip = Path.Combine(root.FullName, "release.zip");
+            string[] files = ["RipClipShip.exe", "ffmpeg/ffmpeg.exe", "ffmpeg/ffprobe.exe",
+                "ffmpeg/ffplay.exe", "ffmpeg/avcodec-62.dll", "ffmpeg/FFMPEG-LICENSE.txt"];
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+            {
+                foreach (var name in files)
+                    archive.CreateEntry(prefix + name);
+                archive.CreateEntry(prefix + "settings.json");
+                archive.CreateEntry(prefix + "de/user.dll");
+                archive.CreateEntry(prefix + "ffmpeg/notes.txt");
+                archive.CreateEntry(prefix + "ffmpeg/other/unrelated.dll");
+            }
+
+            var stage = UpdateCheck.ExtractChecked(zip, Path.Combine(root.FullName, "stage"));
+            Assert.All(files, name => Assert.True(File.Exists(Path.Combine(stage, name))));
+            Assert.Equal(files.Length, Directory.GetFiles(stage, "*", SearchOption.AllDirectories).Length);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void UpdateNeverClearsOrOverwritesAnExistingStagingFolder()
+    {
+        var root = Directory.CreateTempSubdirectory("ripclipship-existing-");
+        try
+        {
+            var zip = Path.Combine(root.FullName, "release.zip");
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+                archive.CreateEntry("RipClipShip.exe");
+            var stage = root.CreateSubdirectory("stage");
+            var existing = Path.Combine(stage.FullName, "RipClipShip.exe");
+            var unrelated = Path.Combine(stage.CreateSubdirectory("runtimes").FullName, "keep.json");
+            File.WriteAllText(existing, "old");
+            File.WriteAllText(unrelated, "keep");
+
+            Assert.Throws<InvalidOperationException>(() => UpdateCheck.ExtractChecked(zip, stage.FullName));
+            Assert.Equal("old", File.ReadAllText(existing));
+            Assert.Equal("keep", File.ReadAllText(unrelated));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -748,25 +1020,29 @@ public class InstalledGameTests
 
 public class ClipFileTests
 {
-    [Fact]
-    public void DeleteRemovesTheVideoAndTheFilesSavedWithIt()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DeleteOnlyRemovesTheConfirmedMaster(bool masterExists)
     {
-        var root = Path.Combine(Path.GetTempPath(), "ripclipship-clips-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        var master = Path.Combine(root, "2026-12-18 10-24-00-123.mp4");
-        foreach (var path in ClipFiles.Siblings(master))
-            File.WriteAllBytes(path, [1, 2, 3]);
-        var other = Path.Combine(root, "other.mp4");
-        File.WriteAllBytes(other, [4]);
+        var root = Directory.CreateTempSubdirectory("ripclipship-clips-");
         try
         {
+            var stem = Path.Combine(root.FullName, "2026-12-18 10-24-00-123");
+            var master = stem + ".mp4";
+            if (masterExists)
+                File.WriteAllText(master, "master");
+            string[] others = [stem + ".jpg", stem + ".ts", stem + "-discord.mp4", Path.Combine(root.FullName, "other.mp4")];
+            foreach (var path in others)
+                File.WriteAllText(path, "keep");
+
             ClipFiles.Delete(master);
-            Assert.All(ClipFiles.Siblings(master), path => Assert.False(File.Exists(path)));
-            Assert.True(File.Exists(other));
+            Assert.False(File.Exists(master));
+            Assert.All(others, path => Assert.Equal("keep", File.ReadAllText(path)));
         }
         finally
         {
-            Directory.Delete(root, true);
+            root.Delete(recursive: true);
         }
     }
 }

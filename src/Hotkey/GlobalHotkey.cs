@@ -12,21 +12,28 @@ public sealed class GlobalHotkey : IDisposable
     private const uint ModShift = 0x0004;
     private const uint ModWin = 0x0008;
     private const uint ModNorepeat = 0x4000;
-    private const int Id = 1;
-
     private HwndSource? _source;
-    private bool _registered;
+    private int _id;
+    private (uint Modifiers, uint Key) _binding;
+    public bool IsRegistered => _id != 0;
 
     public event Action? Pressed;
 
     public bool Register(string gesture)
     {
-        _source ??= Create();
-        Unregister();
         if (!TryParse(gesture, out var modifiers, out var virtualKey))
             return false;
-        _registered = RegisterHotKey(_source.Handle, Id, modifiers | ModNorepeat, virtualKey);
-        return _registered;
+        if (IsRegistered && _binding == (modifiers, virtualKey))
+            return true;
+        _source ??= Create();
+        // Keep the previous binding until Windows accepts the replacement.
+        var next = _id == 1 ? 2 : 1;
+        if (!RegisterHotKey(_source.Handle, next, modifiers | ModNorepeat, virtualKey))
+            return false;
+        Unregister();
+        _id = next;
+        _binding = (modifiers, virtualKey);
+        return true;
     }
 
     public void Dispose()
@@ -112,14 +119,14 @@ public sealed class GlobalHotkey : IDisposable
 
     private void Unregister()
     {
-        if (_registered && _source != null)
-            UnregisterHotKey(_source.Handle, Id);
-        _registered = false;
+        if (IsRegistered && _source != null)
+            UnregisterHotKey(_source.Handle, _id);
+        _id = 0;
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotkey)
+        if (msg == WmHotkey && wParam == _id)
         {
             Pressed?.Invoke();
             handled = true;

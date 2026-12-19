@@ -128,32 +128,35 @@ public static class UpdateCheck
 
     public static string ExtractChecked(string zipPath, string dest)
     {
-        if (Directory.Exists(dest))
-            Directory.Delete(dest, recursive: true);
-        Directory.CreateDirectory(dest);
-        var root = Path.GetFullPath(dest) + Path.DirectorySeparatorChar;
+        if (Directory.Exists(dest) || File.Exists(dest))
+            throw new InvalidOperationException("The update staging path is already in use.");
+
         using var zip = ZipFile.OpenRead(zipPath);
-        foreach (var entry in zip.Entries)
+        var entries = zip.Entries.Select(entry => (Entry: entry, Name: entry.FullName.Replace('\\', '/'))).ToArray();
+        if (entries.Any(e => e.Name.Contains("..", StringComparison.Ordinal) || e.Name.Contains(':') || e.Name.StartsWith('/')))
+            throw new InvalidOperationException("The release zip has a path outside its folder.");
+
+        // release.yml zips the single-file publish output plus ffmpeg/*. Keep
+        // accepting a wrapper folder, but never deploy arbitrary sibling files.
+        const string exe = "RipClipShip.exe";
+        var apps = entries.Where(e => Path.GetFileName(e.Name).Equals(exe, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (apps.Length != 1)
+            throw new InvalidOperationException("The release zip must contain one RipClipShip.exe.");
+        var prefix = apps[0].Name[..^exe.Length];
+        Directory.CreateDirectory(dest);
+        apps[0].Entry.ExtractToFile(Path.Combine(dest, exe));
+        foreach (var (entry, name) in entries)
         {
-            if (entry.FullName.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(entry.FullName))
-                throw new InvalidOperationException("The release zip has a path outside its folder.");
-            var full = Path.GetFullPath(Path.Combine(dest, entry.FullName));
-            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && !full.Equals(Path.GetFullPath(dest), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("The release zip has a path outside its folder.");
-            if (string.IsNullOrEmpty(entry.Name))
-            {
-                Directory.CreateDirectory(full);
+            if (!name.StartsWith(prefix + "ffmpeg/", StringComparison.OrdinalIgnoreCase))
                 continue;
-            }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            entry.ExtractToFile(full, overwrite: true);
+            var file = name[(prefix.Length + "ffmpeg/".Length)..];
+            if (!Regex.IsMatch(file, @"\A(ffmpeg\.exe|ffprobe\.exe|ffplay\.exe|FFMPEG-LICENSE\.txt|[a-z0-9_.-]+\.dll)\z",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                continue;
+            var folder = Directory.CreateDirectory(Path.Combine(dest, "ffmpeg"));
+            entry.ExtractToFile(Path.Combine(folder.FullName, file));
         }
-
-        var exe = Directory.GetFiles(dest, "RipClipShip.exe", SearchOption.AllDirectories).FirstOrDefault();
-        if (exe == null)
-            throw new InvalidOperationException("The release zip does not contain RipClipShip.exe.");
-        return Path.GetDirectoryName(exe)!;
+        return dest;
     }
 
     private static string Digest(JsonElement asset)
@@ -221,47 +224,57 @@ public static class UpdateClient
         if (release.Sha256.Length != 64)
             throw new InvalidOperationException("This release has no SHA-256. It was not installed.");
 
-        status("Downloading " + release.Version + "...");
-        var zip = Path.Combine(Path.GetTempPath(), "RipClipShip-" + release.Version + ".zip");
-        await Download(release.AssetUrl, zip, progress, cancel);
-        status("Checking the download...");
-        var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(zip)));
-        if (!hash.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The download hash does not match the release.");
-
-        status("Checking the files...");
-        var staging = UpdateCheck.ExtractChecked(zip, Path.Combine(Path.GetTempPath(), "RipClipShip-stage"));
-        var install = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var probe = Path.Combine(install, ".update-write-test");
+        var workspace = Directory.CreateTempSubdirectory("RipClipShip-update-");
         try
         {
-            File.WriteAllText(probe, "ok");
-            File.Delete(probe);
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException("Can't write the app folder. Move it somewhere your account can write, then try again. " + ex.Message);
-        }
+            status("Downloading " + release.Version + "...");
+            var zip = Path.Combine(workspace.FullName, UpdateSource.AssetName);
+            await Download(release.AssetUrl, zip, progress, cancel);
+            status("Checking the download...");
+            using (var input = File.OpenRead(zip))
+            {
+                var hash = Convert.ToHexString(SHA256.HashData(input));
+                if (!hash.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The download hash does not match the release.");
+            }
 
-        status("The app will close and reopen.");
-        var script = Path.Combine(Path.GetTempPath(), "RipClipShip-apply.cmd");
-        var exe = Path.Combine(install, "RipClipShip.exe");
-        var pid = Environment.ProcessId;
-        File.WriteAllText(script, ApplyScript(pid, staging, install, exe));
-        Process.Start(new ProcessStartInfo
+            status("Checking the files...");
+            var staging = UpdateCheck.ExtractChecked(zip, Path.Combine(workspace.FullName, "stage"));
+            File.Delete(zip);
+            var install = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            InstallFolder.CheckUpdateDestination(install, staging);
+
+            status("The app will close and reopen.");
+            // Keep user paths out of the batch file (including %, ! and non-ASCII).
+            var script = Path.Combine(workspace.FullName, "apply.cmd");
+            using (var writer = new StreamWriter(new FileStream(script, FileMode.CreateNew, FileAccess.Write)))
+                writer.Write(ApplyScript(Environment.ProcessId, "stage", "%RCS_INSTALL%", @"%RCS_INSTALL%\RipClipShip.exe"));
+            var start = new ProcessStartInfo
+            {
+                FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                Arguments = "/d /v:off /c apply.cmd",
+                WorkingDirectory = workspace.FullName,
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                WindowStyle = ProcessWindowStyle.Hidden,
+            };
+            start.Environment["RCS_INSTALL"] = install;
+            Process.Start(start);
+        }
+        catch
         {
-            FileName = "cmd.exe",
-            Arguments = "/c \"" + script + "\"",
-            CreateNoWindow = true,
-            UseShellExecute = false,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        });
+            // Only this attempt's newly created directory, never a shared temp path.
+            try { workspace.Delete(recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     public static string ApplyScript(int pid, string staging, string install, string exe)
     {
         return "@echo off\r\n"
-            + "setlocal\r\n"
+            + "setlocal DisableDelayedExpansion\r\n"
             + "set /a N=0\r\n"
             + ":wait\r\n"
             + "set /a N+=1\r\n"
@@ -271,12 +284,13 @@ public static class UpdateClient
             + "  ping 127.0.0.1 -n 2 >nul\r\n"
             + "  goto wait\r\n"
             + ")\r\n"
-            + "robocopy \"" + staging + "\" \"" + install + "\" /MIR /NFL /NDL /NJH /NJS /nc /ns /np\r\n"
+            + "robocopy \"" + staging + "\" \"" + install + "\" /E /MOVE /IS /IT /R:5 /W:1 /NFL /NDL /NJH /NJS /nc /ns /np\r\n"
             + "if errorlevel 8 (\r\n"
-            + "  echo Update failed. The app was not restarted.> \"%TEMP%\\RipClipShip-update.log\"\r\n"
+            + "  echo Update failed. The app was not restarted.> update.log\r\n"
             + "  exit /b 1\r\n"
             + ")\r\n"
-            + "start \"\" \"" + exe + "\"\r\n";
+            + "start \"\" /D \"" + install + "\" \"" + exe + "\"\r\n"
+            + "(del \"%~f0\" & cd .. & rd \"%~dp0\")\r\n";
     }
 
     private static async Task Download(string url, string dest, Action<DownloadProgress>? progress, CancellationToken cancel)
@@ -289,7 +303,7 @@ public static class UpdateClient
         if (length is > MaxBytes)
             throw new InvalidOperationException("The release is larger than expected.");
         await using var input = await response.Content.ReadAsStreamAsync(cancel);
-        await using var output = File.Create(dest);
+        await using var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write);
         var buffer = new byte[81920];
         long total = 0;
         var clock = System.Diagnostics.Stopwatch.StartNew();

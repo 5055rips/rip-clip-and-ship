@@ -12,7 +12,7 @@ Rip Clip &amp; Ship keeps a rolling buffer while you play. Hit a hotkey to save 
 
 - **No watermarks or accounts**
 - **Automatic death clips for Path of Exile**, from new deaths in the game log after launch
-- **Discord exports** that keep the original quality under your limit and compress larger clips to fit
+- **Discord exports** that reuse compatible video for full clips under your limit and compress larger clips to fit
 - **Separate audio tracks** for game audio, your microphone, and Discord
 - **Capture that stays outside the game**, with no injection, drivers, overlays, or memory reading
 
@@ -22,7 +22,9 @@ Rip Clip &amp; Ship keeps a rolling buffer while you play. Hit a hotkey to save 
 <tr>
 <td valign="top">
 
-Recording keeps going while the game is open, even if you minimize it or switch to another window. It records the game window, or the whole monitor when the game is fullscreen. Press `Ctrl+Alt+F9` to save a clip and open the editor. You can change that hotkey in Settings.
+Recording captures only the game window, even in fullscreen. It stays attached when you switch away or minimize the game. If the game stops drawing, the last picture holds until new frames arrive. If Windows can't capture a game, try borderless windowed mode. The recorder won't switch to your desktop.
+
+Press `Ctrl+Alt+F9` to save a clip. The editor opens when you leave the game. You can change the hotkey in Settings.
 
 Video settings are easy to set to your preference, with an estimate of file size and RAM usage shown below. Clip length is how long a saved clip can be, and 5 minutes is the usual choice.
 
@@ -51,13 +53,13 @@ Saved clips show up in this list, with a thumbnail, the time, and the length. Op
 
 Open a clip to play it back, then drag the ends of the timeline to keep the part you want. The start, length, and end of the selection are shown under the timeline.
 
-If you recorded more than one audio track, you can leave any of them out of the copy. Game audio, your microphone, and Discord can each be saved separately.
+Use the audio checkboxes to hear the mix you'll share on Discord. Clear them all for a silent copy. Your original keeps its separate tracks. The editor creates previews on demand and caches up to six finished previews (2 GB total).
 
 ## Discord
 
-Pick a size that Discord will accept. 20 MB is the Discord free limit (no Nitro), 50 MB is Nitro Basic, and 100 MB is a level 3 boosted server. You can enter a different size if you need to.
+Choose a size that your Discord account and channel accept. Use a preset or enter a custom limit.
 
-If the trimmed clip is already under that size, it keeps the original quality. If it is larger, it is compressed to fit.
+A full clip that fits and matches the selected codec keeps its original video. Precise trims and codec changes require re-encoding. Tight limits may reduce resolution or frame rate. If the copy still won't fit, shorten the selection or raise the limit.
 
 Copy for Discord puts the file on your clipboard. Go to the channel you want to share the video in and paste it in (Ctrl+V).
 
@@ -99,7 +101,7 @@ All other lines are ignored.
 
 ## Defaults
 
-- Video: 1080p, 60 fps, Medium quality (about 435 MB of RAM for the replay buffer)
+- Video: 1080p, 60 fps, Medium quality (about 435 MB of encoded media for five minutes, plus container, capture and playback buffers)
 - Hotkey: Ctrl+Alt+F9
 - Discord limit: 20 MB
 - Optional tracks: Mic and Discord audio off until enabled
@@ -114,7 +116,7 @@ All other lines are ignored.
 ## Install
 
 1. Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases) from Releases.
-2. Extract it and run `RipClipShip.exe`.
+2. Extract it into its own empty folder and run `RipClipShip.exe`. If upgrading from an older version in a shared folder, exit the tray app and extract the new ZIP into a separate folder. Older updaters can remove unrelated files.
 
 - Clips: `Videos\Rips`
 - Settings: `%AppData%\RipClipShip`
@@ -139,6 +141,8 @@ dotnet build src/RipClipShip.csproj -c Release
 ```
 
 The framework-dependent build lands at `src/bin/Release/net8.0-windows/RipClipShip.exe`.
+
+Set `RIPCLIPSHIP_TEST_FFMPEG` to the pinned `ffmpeg.exe` beside `ffprobe.exe` on a Windows NVENC host to run the optional hardware and preview playback tests. To skip the visible capture test, add `--filter 'FullyQualifiedName!~WindowColorTests'` to `dotnet test`.
 
 To match the self-contained archive produced by [`.github/workflows/release.yml`](.github/workflows/release.yml):
 
