@@ -109,6 +109,12 @@
                         <TextBox x:Name="ProcessBox" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto"/>
                         <TextBlock Style="{StaticResource MutedText}" Text="Recording keeps going while the game is open, even if you minimize it or another window is in front. The picture stays that game window. One program name per line, such as PathOfExile_x64.exe."/>
 
+                        <StackPanel x:Name="CaptureBorderHelp" Margin="0,4,0,8">
+                            <TextBlock Text="Yellow border around the game"/>
+                            <TextBlock Style="{StaticResource MutedText}" Text="In Windows, turn on “Let desktop apps turn off the screenshot border”, then restart Rip Clip &amp; Ship. This setting applies to all desktop apps."/>
+                            <Button Content="Open screenshot border settings" HorizontalAlignment="Left" Click="OnCaptureBorderSettings"/>
+                        </StackPanel>
+
                         <TextBlock Text="Seconds to record after a death" Margin="0,4,0,4"/>
                         <TextBox x:Name="PostRollBox"/>
                         <TextBlock Style="{StaticResource MutedText}" Text="Recording continues for this long after you die."/>

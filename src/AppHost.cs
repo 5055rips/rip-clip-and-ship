@@ -99,6 +99,7 @@ public sealed class AppHost : IDisposable
             SettingsStore.Save(_settings);
         }
 
+        _ = CaptureBorder.Permission;
         _capture = new CaptureSession();
         _hotkey = new GlobalHotkey();
         _hotkey.Pressed += () => _ = SaveClip(null);

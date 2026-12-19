@@ -63,6 +63,7 @@ You'll need **Windows 10 22H2 or Windows 11** and an NVIDIA, AMD, or Intel GPU w
 <summary><strong>Recording tips and troubleshooting</strong></summary>
 
 - **Missing game footage?** Check that the game's executable is listed in Settings. Try borderless windowed mode if fullscreen capture doesn't work. If a minimized game stops rendering, the last frame stays on screen until the game resumes.
+- **Yellow border around the game?** On Windows 11, go to **Settings > Advanced > Open screenshot border settings** in Rip Clip & Ship. Allow desktop apps to turn off the screenshot border, then restart Rip Clip & Ship. Windows 10 or another app recording the same window can still require the border.
 - **Missing Discord audio?** Open Discord before recording starts. Everyone in the call shares one track, separate from your microphone.
 - **Missing death clips?** Open Advanced in Settings and check the path to Path of Exile's `Client.txt`. Only new log entries trigger clips.
 - **Want a different hotkey or save folder?** Change either in Settings. The app stores your preferences in `%AppData%\RipClipShip`.
