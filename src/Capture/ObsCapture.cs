@@ -21,6 +21,8 @@ internal sealed class ObsCapture : IDisposable
     public string? Notice { get; private set; }
     public IReadOnlyList<string> AudioTitles { get; private set; } = ["Game"];
 
+    public bool IsStarting { get { lock (_gate) return _starting; } }
+
     public bool IsRunning
     {
         get
@@ -159,19 +161,22 @@ internal sealed class ObsCapture : IDisposable
             var micId = settings.Microphone && !settings.MicrophoneMuted ? LoopbackFeed.MicrophoneId(microphone) : null;
             var discord = settings.RecordDiscord && !settings.DiscordMuted ? ObsWindow.DiscordWindow() : null;
             ObsConfig.Write(ObsPortable.Root, settings, encoder, target, micId, discord);
-            var hookReady = ObsHook.Ensure(ObsPortable.Root);
-            var staleHook = ObsHook.LoadedFrom(Path.Combine(ObsHook.SharedDirectory, "graphics-hook64.dll"), target.ProcessId)
-                && !hookReady;
+
             var port = FreePort();
             var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-            process = Launch(port, password);
-            StartHiding(process);
+            lock (_gate)
+            {
+                cancel.ThrowIfCancellationRequested();
+                process = Launch(port, password);
+                StartHiding(process);
+            }
             HideObsWindows(process);
             socket = Connect(port, password, process, cancel);
             HideObsWindows(process);
             WaitReady(socket, cancel);
             HideObsWindows(process);
-            var notice = WaitForPicture(socket, hookReady, staleHook, cancel);
+            var notice = ObsSourceSelection.Start(
+                name => WaitForSource(socket, name, cancel), () => UseWindowCapture(socket, cancel), cancel);
             socket.RequestAsync("StartReplayBuffer", cancel).GetAwaiter().GetResult();
             HideObsWindows(process);
 
@@ -197,24 +202,22 @@ internal sealed class ObsCapture : IDisposable
                 socket = null;
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             lock (_gate)
             {
-                LastError = ex.Message;
-                _starting = false;
+                // A settings change can start a new session while the old one unwinds.
+                if (_start?.Token == cancel)
+                {
+                    if (ex is not OperationCanceledException) LastError = ex.Message;
+                    _starting = false;
+                    StopHiding();
+                }
             }
-        }
-        catch (OperationCanceledException)
-        {
-            lock (_gate)
-                _starting = false;
         }
         finally
         {
             socket?.Dispose();
-            if (process != null)
-                StopHiding();
             Kill(process);
         }
     }
@@ -331,39 +334,18 @@ internal sealed class ObsCapture : IDisposable
         _startedUtc = default;
         AudioTitles = ["Game"];
         Notice = null;
-        ObsHook.RestoreIfIdle();
-    }
-
-    private static string? WaitForPicture(ObsSocket socket, bool hookReady, bool staleHook, CancellationToken cancel)
-    {
-        // A game that already loaded the older shared hook cannot switch to the
-        // portable hook until it restarts. Record the window immediately.
-        if (staleHook || !hookReady)
-        {
-            UseWindowCapture(socket, cancel);
-            if (!WaitForSource(socket, "Window Capture", cancel))
-                throw new InvalidOperationException("Game Capture could not see the game window.");
-            return "Path of Exile is still using an older OBS capture file. Recording the game window. Restart the game to use Game Capture.";
-        }
-
-        if (WaitForSource(socket, "Game Capture", cancel))
-            return null;
-
-        UseWindowCapture(socket, cancel);
-        if (!WaitForSource(socket, "Window Capture", cancel))
-            throw new InvalidOperationException("Game Capture could not see the game.");
-        return "Game Capture could not see the game. Recording the game window.";
     }
 
     private static bool WaitForSource(ObsSocket socket, string sourceName, CancellationToken cancel)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(6);
-        while (DateTime.UtcNow < deadline)
+        var timeout = TimeSpan.FromSeconds(sourceName == ObsSourceSelection.Game ? 12 : 6);
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < timeout)
         {
             cancel.ThrowIfCancellationRequested();
             if (SourceHasPicture(socket, sourceName, cancel))
                 return true;
-            Thread.Sleep(200);
+            Task.Delay(200, cancel).GetAwaiter().GetResult();
         }
 
         return false;
@@ -377,7 +359,8 @@ internal sealed class ObsCapture : IDisposable
         foreach (var item in items.EnumerateArray())
         {
             var name = item.TryGetProperty("sourceName", out var source) ? source.GetString() : null;
-            if (name != sourceName || !item.TryGetProperty("sceneItemTransform", out var transform))
+            if (name != sourceName || !item.TryGetProperty("sceneItemEnabled", out var enabled) ||
+                enabled.ValueKind != JsonValueKind.True || !item.TryGetProperty("sceneItemTransform", out var transform))
                 continue;
             var width = transform.TryGetProperty("sourceWidth", out var w) ? w.GetDouble() : 0;
             var height = transform.TryGetProperty("sourceHeight", out var h) ? h.GetDouble() : 0;

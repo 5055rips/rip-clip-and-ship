@@ -34,9 +34,8 @@ public partial class CaptureMethodCard : System.Windows.Controls.UserControl
         }
 
         Description.Text = (windows10
-            ? "Windows 10 puts a yellow border around recorded windows. Game Capture avoids it. "
-            : "Game Capture avoids the yellow recording border. ") +
-            "OBS Game Capture runs in the background and records only the selected game.";
+            ? "Game Capture avoids the yellow border. If OBS cannot capture the game directly, Window Capture will record it with a yellow border."
+            : "OBS records the selected game in the background. If Game Capture cannot start, OBS tries Window Capture.");
         UpdateInstallState();
     }
 

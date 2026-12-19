@@ -287,8 +287,18 @@ public sealed class AppHost : IDisposable
             return;
 
         var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(manual: true), av1Available: _av1);
+        window.SetCaptureStatus(CaptureStatus());
         if (ShowModal(window))
             Apply(window.Settings);
+    }
+
+    private string CaptureStatus()
+    {
+        if (_paused) return "Paused";
+        if (_obsMode && _obs?.IsStarting == true) return "Starting OBS capture";
+        if (!CaptureRunning()) return CaptureError() == null ? "Waiting for a game" : "Capture unavailable";
+        if (!_obsMode) return "Recording with Window Capture";
+        return _obs?.Notice == null ? "Recording with Game Capture" : "Recording with Window Capture (OBS fallback)";
     }
 
     private bool ShowModal(Window window)
@@ -926,6 +936,8 @@ public sealed class AppHost : IDisposable
                 TryStart(foreground);
         }
 
+        if (_open is SettingsWindow settingsWindow)
+            settingsWindow.SetCaptureStatus(CaptureStatus());
         if (_focused && CaptureRunning())
             _toldStartError = false;
         if (_obsMode && _obs?.Notice is string notice && notice != _obsNotice)
@@ -943,7 +955,7 @@ public sealed class AppHost : IDisposable
                 : _encoder == EncoderKind.None
                     ? "No hardware encoder"
                     : CaptureRunning()
-                        ? "Recording"
+                        ? CaptureStatus()
                         : _games?.IsGameRunning() == true
                             ? "Game is open"
                             : "Waiting for a game";

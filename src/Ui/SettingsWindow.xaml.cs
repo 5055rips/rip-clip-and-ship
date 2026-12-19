@@ -9,6 +9,27 @@ namespace RipClipShip.Ui;
 
 public partial class SettingsWindow : ToolWindow
 {
+    internal void SetCaptureStatus(string status) => CaptureStatusText.Text = status;
+
+    private void OnCopyCapture(object sender, RoutedEventArgs e)
+    {
+        // Explicit allowlist. OBS logs can contain credentials and personal paths.
+        var report = string.Join(Environment.NewLine,
+            $"Rip Clip & Ship {StackInfo.Version}", $"Windows build {Environment.OSVersion.Version.Build}",
+            $"Portable OBS {(ObsPortable.IsInstalled ? ObsPortable.Version : "not installed")}",
+            $"Saved preference: {(Settings.UseObs ? "Game Capture" : "Window Capture")}",
+            $"Current status: {CaptureStatusText.Text}");
+        try
+        {
+            System.Windows.Clipboard.SetText(report);
+            System.Windows.MessageBox.Show(this, "Copied to the clipboard.\n\n" + report, "Capture diagnostics");
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            System.Windows.MessageBox.Show(this, "Clipboard busy. Please try again.", "Capture diagnostics");
+        }
+    }
+
     private bool _removeShortcut;
 
     private void RefreshShortcut()
