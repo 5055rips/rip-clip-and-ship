@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.webp" alt="Rip Clip &amp; Ship">
+  <img src="docs/poe-hardcore-banner.webp" alt="Rip Clip &amp; Ship">
 </p>
 
 <h1 align="center">You ripped? Let's see it.</h1>
