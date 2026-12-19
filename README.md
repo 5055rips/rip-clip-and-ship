@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/editor-view.png" alt="An eight-second gameplay highlight selected in the editor, with game and microphone audio and a 20 MB Discord limit" width="860">
+  <img src="docs/discord-editor.png" alt="A 24-second Path of Exile clip with Discord audio muted. The editor estimates high quality at 1920 × 804 and up to 60 fps with a 20 MB upload limit." width="860">
 </p>
 
 ## From gameplay to Discord
@@ -29,13 +29,13 @@
 
 **Ship:** Set your upload limit and click **Copy for Discord**. Paste the clip into chat with <kbd>Ctrl</kbd> + <kbd>V</kbd>. You still have the original if you want to make another cut.
 
-<p align="center">
-  <img src="docs/clip-list.png" alt="Three saved Path of Exile clips with gameplay thumbnails, capture times and durations" width="860">
-</p>
-
 ### Automatic death clips for Path of Exile
 
 When you die in Path of Exile, Rip Clip & Ship saves a replay so you can go back and see what killed you. By default, the clip ends ten seconds after you die. You can change that in Settings. This works for both Path of Exile 1 and 2.
+
+<p align="center">
+  <img src="docs/death-clip-library.png" alt="The clip library shows seven seconds left to record a death clip alongside two saved Path of Exile replays." width="860">
+</p>
 
 ## Choose what you share
 
