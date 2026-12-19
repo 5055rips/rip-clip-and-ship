@@ -23,7 +23,7 @@
 
 ## From gameplay to Discord
 
-**Rip:** Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F9</kbd> to save up to the last five minutes of gameplay. The editor waits until you switch out of the game.
+**Rip:** Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F9</kbd> to save up to the last five minutes of gameplay. The editor opens automatically when you Alt+Tab to another window, minimize the game, or exit.
 
 **Clip:** Drag the ends of the timeline to pick the part you want to keep. Choose which audio tracks to include and play it back.
 
