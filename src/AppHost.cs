@@ -12,6 +12,8 @@ public sealed class AppHost : IDisposable
     private Forms.NotifyIcon? _tray;
     private AppSettings _settings = new();
     private CaptureSession? _capture;
+    private ObsCapture? _obs;
+    private bool _obsMode;
     private GameWatch? _games;
     private ClientLogWatch? _logs;
     private GlobalHotkey? _hotkey;
@@ -32,6 +34,7 @@ public sealed class AppHost : IDisposable
     private EncoderKind _encoder = EncoderKind.None;
     private bool _av1;
     private string? _microphone;
+    private string? _obsNotice;
     private bool _toldStartError;
     private DateTime _startFailedAt;
     private EventWaitHandle? _show;
@@ -101,6 +104,7 @@ public sealed class AppHost : IDisposable
 
         _ = CaptureBorder.Permission;
         _capture = new CaptureSession();
+        _obs = new ObsCapture();
         _hotkey = new GlobalHotkey();
         _hotkey.Pressed += () => _ = SaveClip(null);
         ClipCue.Warmup();
@@ -152,6 +156,7 @@ public sealed class AppHost : IDisposable
         _games?.Dispose();
         _hotkey?.Dispose();
         _capture?.Dispose();
+        _obs?.Dispose();
         if (_tray != null)
         {
             _tray.Visible = false;
@@ -205,7 +210,7 @@ public sealed class AppHost : IDisposable
             if (_paused)
             {
                 _postRoll?.Cancel();
-                _capture?.Stop();
+                StopCapture();
                 _startFailedAt = DateTime.MinValue;
             }
             else if (_focused)
@@ -310,7 +315,7 @@ public sealed class AppHost : IDisposable
                 Balloon("Hotkey already in use. Choose another shortcut in Settings.");
         }
         var restart = !_settings.SameRecordingAs(next);
-        var pid = _capture?.GameProcessId ?? 0;
+        var pid = CaptureProcessId();
         _settings = next;
         _editor?.SetExportCodec(_settings.Codec);
         SettingsStore.Save(_settings);
@@ -320,7 +325,7 @@ public sealed class AppHost : IDisposable
         {
             _microphone = null;
             _postRoll?.Cancel();
-            _capture?.Stop();
+            StopCapture();
             _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
             if (!_paused && GameWindow.IsWatched(pid, next.WatchedProcesses))
@@ -528,7 +533,7 @@ public sealed class AppHost : IDisposable
 
     private void TryStart(uint gameProcessId = 0)
     {
-        if (_capture == null)
+        if (_capture == null || _obs == null)
             return;
         if (_ffmpeg == null)
         {
@@ -571,7 +576,10 @@ public sealed class AppHost : IDisposable
         }
 
         var pid = gameProcessId != 0 ? gameProcessId : _games?.ForegroundId() ?? 0;
-        if (_capture.Start(_ffmpeg, _settings, _encoder, mic, pid))
+        var started = UseGameCapture()
+            ? StartObs(mic, pid)
+            : StartWindow(mic, pid);
+        if (started)
         {
             _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
@@ -586,9 +594,40 @@ public sealed class AppHost : IDisposable
         if (_toldStartError || now - _startFailedAt < TimeSpan.FromSeconds(30))
             return;
         _toldStartError = true;
-        var error = _capture.LastError ?? "Capture did not start.";
+        var error = CaptureError() ?? "Capture did not start.";
         Balloon(error);
         Log(error);
+    }
+
+    private bool UseGameCapture() => _settings.UseObs && ObsPortable.IsInstalled;
+
+    private bool StartObs(string? mic, uint pid)
+    {
+        _obsMode = true;
+        if (_capture?.IsRunning == true)
+            _capture.Stop();
+        return _obs!.Start(_settings, _encoder, mic, pid);
+    }
+
+    private bool StartWindow(string? mic, uint pid)
+    {
+        _obsMode = false;
+        if (_obs?.IsRunning == true)
+            _obs.Stop();
+        return _capture!.Start(_ffmpeg!, _settings, _encoder, mic, pid);
+    }
+
+    private bool CaptureRunning() => _obsMode ? _obs?.IsRunning == true : _capture?.IsRunning == true;
+
+    private uint CaptureProcessId() => _obsMode ? _obs?.GameProcessId ?? 0 : _capture?.GameProcessId ?? 0;
+
+    private string? CaptureError() => _obsMode ? _obs?.LastError : _capture?.LastError;
+
+    private void StopCapture()
+    {
+        _capture?.Stop();
+        _obs?.Stop();
+        _obsMode = false;
     }
 
     private void OnLogLine(string line)
@@ -612,7 +651,7 @@ public sealed class AppHost : IDisposable
                 cancel.Token.ThrowIfCancellationRequested();
                 var now = Environment.TickCount64;
                 var remaining = _save.RemainingMilliseconds(now);
-                if (remaining == 0 || _capture?.IsRunning != true)
+                if (remaining == 0 || !CaptureRunning())
                     return;
                 _editor?.ShowProcessing(_save.RemainingSeconds(now));
                 // Wake at the next whole-second boundary, without accumulating
@@ -641,7 +680,19 @@ public sealed class AppHost : IDisposable
         double savedSeconds = 0;
         try
         {
-            if (_capture == null || _ffmpeg == null)
+            if (_ffmpeg == null)
+            {
+                Balloon("The recorder didn't download. Open the app again when you're online.");
+                return;
+            }
+
+            if (_obsMode)
+            {
+                (savedPath, savedSeconds) = await SaveObsClip(character);
+                return;
+            }
+
+            if (_capture == null)
             {
                 Balloon("The recorder didn't download. Open the app again when you're online.");
                 return;
@@ -748,29 +799,108 @@ public sealed class AppHost : IDisposable
         }
     }
 
+    private async Task<(string? Path, double Seconds)> SaveObsClip(string? character)
+    {
+        var obs = _obs;
+        var ffmpeg = _ffmpeg;
+        if (obs == null || ffmpeg == null)
+        {
+            Balloon("Install portable OBS before using Game Capture.");
+            return (null, 0);
+        }
+
+        var buffered = obs.RecordedSeconds >= 0.25;
+        var recording = buffered || obs.IsRunning;
+        if (character != null && recording)
+        {
+            ClipCue.Play();
+            if (_save.RemainingMilliseconds(Environment.TickCount64) > 0)
+            {
+                RevealEditor();
+                await RecordPostRoll();
+                if (_closing)
+                    return (null, 0);
+            }
+        }
+
+        if (!buffered && !obs.IsRunning)
+        {
+            var why = _games?.IsGameRunning() == true
+                ? "Nothing recorded yet. Click the game so it is in front, then press the hotkey."
+                : "Nothing recorded yet. The game has to be running and in front.";
+            Balloon(character == null ? why : character + " died. " + why);
+            return (null, 0);
+        }
+
+        if (!buffered)
+        {
+            Balloon(character == null
+                ? "Still buffering. Press the hotkey again in a second."
+                : character + " died. Still buffering. Press the hotkey again in a second.");
+            return (null, 0);
+        }
+
+        if (character == null)
+            ClipCue.Play();
+
+        var titles = obs.AudioTitles;
+        var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff");
+        var master = Path.Combine(_settings.SaveFolder, stamp + ".mp4");
+        _savingPath = master;
+        _editor?.ShowProcessing(0);
+        if (recording)
+            RevealEditor();
+
+        var replay = await obs.SaveReplayAsync(CancellationToken.None);
+        await Task.Run(() => ClipExport.RemuxFile(ffmpeg, replay, master, titles));
+        try { File.Delete(replay); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        if (_exitAfterSave || _closing)
+            return (null, 0);
+
+        var probe = FfmpegLocator.ProbeBeside(ffmpeg);
+        var duration = AudioTracks.Inspect(ffmpeg, probe, master).Duration;
+        var savedSeconds = Math.Max(1, duration);
+        _editor?.AddSavedClip(master, savedSeconds);
+        var saved = "Clip saved.";
+        if (_save.NeedsEditor && _games?.IsInFront() == true)
+        {
+            Balloon(character == null
+                ? saved + " The editor opens when you leave the game."
+                : character + " died. " + saved + " The editor opens when you leave the game.");
+        }
+        else if (character != null)
+            Balloon(character + " died. " + saved);
+
+        return (master, savedSeconds);
+    }
+
     private void UpdateTip()
     {
         if (_tray == null)
             return;
         RevealEditor();
-        if (!_paused && _capture != null && !_exitAfterSave)
+        if (!_paused && (_capture != null || _obs != null) && !_exitAfterSave)
         {
             var foreground = _games?.ForegroundId() ?? 0;
-            var pid = _capture.GameProcessId;
+            var pid = CaptureProcessId();
             var holding = _save.IsDeath;
             // Focus loss is not an exit notification. Poll the captured PID
             // even after alt-tab, and switch when another watched game wins focus.
             // If the encoder exits during post-roll, save the available frames
             // first. Stop() replaces the ring and would lose the whole death.
-            if (!holding && pid != 0 && (!_capture.IsRunning ||
+            if (!holding && pid != 0 && (!CaptureRunning() ||
                 !GameWindow.IsWatched(pid, _settings.WatchedProcesses) ||
                 (foreground != 0 && foreground != pid)))
-                _capture.Stop();
-            if (_capture.IsRunning)
+                StopCapture();
+            if (CaptureRunning())
             {
-                if (!_save.Active && _capture.SourceChanged(_settings))
+                var changed = _obsMode ? _obs?.SourceChanged(_settings) == true : _capture?.SourceChanged(_settings) == true;
+                if (!_save.Active && changed)
                 {
-                    _capture.Stop();
+                    StopCapture();
                     TryStart(pid);
                 }
             }
@@ -778,8 +908,15 @@ public sealed class AppHost : IDisposable
                 TryStart(foreground);
         }
 
-        if (_focused && _capture?.IsRunning == true)
+        if (_focused && CaptureRunning())
             _toldStartError = false;
+        if (_obsMode && _obs?.Notice is string notice && notice != _obsNotice)
+        {
+            _obsNotice = notice;
+            Balloon(notice);
+        }
+        else if (!_obsMode)
+            _obsNotice = null;
 
         var state = _paused
             ? "Paused"
@@ -787,7 +924,7 @@ public sealed class AppHost : IDisposable
                 ? "FFmpeg missing"
                 : _encoder == EncoderKind.None
                     ? "No hardware encoder"
-                    : _capture?.IsRunning == true
+                    : CaptureRunning()
                         ? "Recording"
                         : _games?.IsGameRunning() == true
                             ? "Game is open"

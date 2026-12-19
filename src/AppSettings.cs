@@ -4,6 +4,11 @@ namespace RipClipShip;
 
 public sealed class AppSettings
 {
+    // Windows 11 also reports version 10.0, starting at build 22000.
+    internal static bool IsWindows10(Version version) =>
+        version is { Major: 10, Minor: 0, Build: >= 10240 and < 22000 };
+
+    public bool UseObs { get; set; } = IsWindows10(Environment.OSVersion.Version);
     public int BufferSeconds { get; set; } = 300;
     public string Resolution { get; set; } = "1080p";
     public string Quality { get; set; } = "Medium";
@@ -58,6 +63,7 @@ public sealed class AppSettings
     public long RecordBitsPerSecond => (long)EffectiveMbps * 1_000_000;
 
     public bool SameRecordingAs(AppSettings other) =>
+        UseObs == other.UseObs &&
         BufferSeconds == other.BufferSeconds && MaxHeight == other.MaxHeight &&
         FrameRate == other.FrameRate && Codec == other.Codec && Quality == other.Quality &&
         GameVolume == other.GameVolume && Microphone == other.Microphone &&

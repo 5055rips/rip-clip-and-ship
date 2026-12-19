@@ -48,6 +48,26 @@ public static class ClipExport
         return mp4Path;
     }
 
+    public static string RemuxFile(string ffmpeg, string source, string mp4Path, IReadOnlyList<string>? titles = null)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(mp4Path))!;
+        Directory.CreateDirectory(folder);
+        var temp = Path.Combine(folder, $".rip-{Guid.NewGuid():N}.part.mp4");
+        try
+        {
+            FfmpegRun.Run(ffmpeg, CaptureArguments.CopyFile(source, temp, titles));
+            if (new FileInfo(temp).Length == 0)
+                throw new FfmpegException("Could not save the clip.");
+            File.Move(temp, mp4Path);
+        }
+        finally
+        {
+            TryDelete(temp);
+        }
+
+        return mp4Path;
+    }
+
     public static string Trim(string ffmpeg, string source, string dest, double startSeconds, double endSeconds)
     {
         var probe = Path.Combine(Path.GetDirectoryName(ffmpeg) ?? "", "ffprobe.exe");

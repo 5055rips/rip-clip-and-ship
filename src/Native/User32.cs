@@ -20,6 +20,12 @@ public static class User32
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool IsIconic(IntPtr hwnd);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder text, int max);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder text, int max);
+
     public static bool TryExtendedFrame(IntPtr hwnd, out Rect rect)
     {
         rect = default;

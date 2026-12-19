@@ -25,6 +25,9 @@ public partial class SettingsWindow : ToolWindow
         _checkUpdates = checkUpdates;
         Settings = settings;
         InitializeComponent();
+        CaptureMethod.UseObs = settings.UseObs;
+        CaptureMethod.InstallingChanged += busy => SaveButton.IsEnabled = !busy;
+        Closed += (_, _) => CaptureMethod.CancelInstall();
         EncoderText.Text = encoderLine;
         SaveFolderBox.Text = settings.SaveFolder;
         BufferBox.Text = settings.BufferSeconds.ToString(CultureInfo.InvariantCulture);
@@ -236,8 +239,11 @@ public partial class SettingsWindow : ToolWindow
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
+        if (CaptureMethod.IsInstalling)
+            return;
         var next = new AppSettings
         {
+            UseObs = CaptureMethod.UseObs,
             SaveFolder = SaveFolderBox.Text.Trim(),
             BufferSeconds = Parse(BufferBox.Text, 300),
             Resolution = _resolution,

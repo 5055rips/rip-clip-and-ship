@@ -31,6 +31,9 @@ public partial class SetupWindow : ToolWindow
         _codec = av1Available && settings.Codec == "AV1" ? "AV1" : "H.264";
         _frameRate = settings.FrameRate;
         InitializeComponent();
+        CaptureMethod.UseObs = settings.UseObs;
+        CaptureMethod.InstallingChanged += busy => NextButton.IsEnabled = !busy;
+        Closed += (_, _) => CaptureMethod.CancelInstall();
         if (!av1Available)
             CodecAv1.Visibility = Visibility.Collapsed;
         _pages = [PageHotkey, PageGames, PagePicture, PageSound, PageClips];
@@ -103,10 +106,10 @@ public partial class SetupWindow : ToolWindow
 
     private void ShowStep()
     {
-        var titles = new[] { "Shortcut", "Games", "Picture", "Sound", "Clips" };
+        var titles = new[] { "Capture and shortcut", "Games", "Picture", "Sound", "Clips" };
         var hints = new[]
         {
-            "This saves a clip and opens the editor.",
+            "The shortcut saves a clip and opens the editor.",
             "Recording keeps going while the game is open, even if you minimize it or use another window. The picture stays that game window. The program name is enough, on any drive.",
             "Resolution, frame rate, quality, and codec are one picture. The line under them describes that combination.",
             "The microphone and Discord stay off unless you turn them on.",
@@ -132,7 +135,7 @@ public partial class SetupWindow : ToolWindow
 
     private void OnNext(object sender, RoutedEventArgs e)
     {
-        if (!TryLeave())
+        if (CaptureMethod.IsInstalling || !TryLeave())
             return;
         if (_step < _pages.Count - 1)
         {
@@ -198,6 +201,7 @@ public partial class SetupWindow : ToolWindow
     {
         return new AppSettings
         {
+            UseObs = CaptureMethod.UseObs,
             SaveFolder = SaveFolderBox.Text.Trim(),
             BufferSeconds = Parse(BufferBox.Text, 300),
             Resolution = _resolution,
@@ -339,7 +343,7 @@ public partial class SetupWindow : ToolWindow
         _committedHotkey = text;
         HotkeyBox.Text = text;
         _listeningHotkey = false;
-        StepHint.Text = "This saves a clip and opens the editor.";
+        StepHint.Text = "The shortcut saves a clip and opens the editor.";
     }
 
     private void OnPreviewKey(object sender, KeyEventArgs e)

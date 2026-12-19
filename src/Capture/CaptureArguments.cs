@@ -142,6 +142,23 @@ public static class CaptureArguments
         return args;
     }
 
+    public static IReadOnlyList<string> CopyFile(string source, string dest, IReadOnlyList<string>? titles = null)
+    {
+        var args = new List<string>
+        {
+            "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
+            "-i", source,
+            "-map", "0",
+            "-c", "copy",
+            "-avoid_negative_ts", "make_zero",
+        };
+        AddTitles(args, titles);
+        args.Add("-movflags");
+        args.Add("+faststart");
+        args.Add(dest);
+        return args;
+    }
+
     public static IReadOnlyList<string> TrimCopy(string source, string dest, double startSeconds, double endSeconds, IReadOnlyList<string>? titles = null)
     {
         var args = new List<string>

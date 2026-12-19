@@ -85,6 +85,42 @@ public sealed class LoopbackFeed : IDisposable
         }
     }
 
+    public static string MicrophoneId(string? deviceName)
+    {
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+            IMMDevice? device = null;
+            if (string.IsNullOrWhiteSpace(deviceName) || deviceName == "Default")
+                enumerator.GetDefaultAudioEndpoint(1, 0, out device);
+            else
+            {
+                enumerator.EnumAudioEndpoints(1, 1, out var collection);
+                collection.GetCount(out var count);
+                var key = FriendlyName();
+                for (var i = 0; i < count; i++)
+                {
+                    collection.Item(i, out var candidate);
+                    var name = ReadName(candidate, key);
+                    if (name != null && name.Equals(deviceName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        device = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (device == null)
+                return "default";
+            device.GetId(out var id);
+            return string.IsNullOrWhiteSpace(id) ? "default" : id;
+        }
+        catch
+        {
+            return "default";
+        }
+    }
+
     public static uint FindDiscord()
     {
         var oldest = DateTime.MaxValue;
@@ -567,6 +603,7 @@ public sealed class LoopbackFeed : IDisposable
     {
         void Activate(ref Guid iid, uint clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
         void OpenPropertyStore(uint access, out IPropertyStore store);
+        void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
     }
 
     [ComImport]

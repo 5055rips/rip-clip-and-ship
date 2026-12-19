@@ -22,6 +22,7 @@
             <Grid>
                 <StackPanel x:Name="PageHotkey">
                     <TextBlock x:Name="EncoderText" Style="{StaticResource MutedText}"/>
+                    <ui:CaptureMethodCard x:Name="CaptureMethod" Margin="0,0,0,16"/>
                     <TextBlock Text="Hotkey" Margin="0,0,0,4"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
