@@ -34,6 +34,8 @@ public partial class SettingsWindow : ToolWindow
         _frameRate = settings.FrameRate;
         if (!av1Available)
             CodecAv1.Visibility = Visibility.Collapsed;
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            CaptureBorderHelp.Visibility = Visibility.Collapsed;
 
         MarkChoices();
         MonitorBox.Text = settings.MonitorIndex.ToString(CultureInfo.InvariantCulture);
@@ -68,6 +70,19 @@ public partial class SettingsWindow : ToolWindow
     }
 
     private void OnCheckUpdates(object sender, RoutedEventArgs e) => _checkUpdates?.Invoke();
+
+    private void OnCaptureBorderSettings(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:privacy-graphicscapturewithoutborder") { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            System.Windows.MessageBox.Show(this, "Open Windows Settings > Privacy & security > Screenshot borders.",
+                "Screenshot borders");
+        }
+    }
 
     private void OnResolution(object sender, RoutedEventArgs e)
     {
