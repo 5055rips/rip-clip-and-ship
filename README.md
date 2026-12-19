@@ -35,7 +35,7 @@
 
 ### Automatic death clips for Path of Exile
 
-When you die in Path of Exile, Rip Clip & Ship saves a replay so you can go back and see what killed you. By default, the clip ends ten seconds after you die. You can change that in Settings.
+When you die in Path of Exile, Rip Clip & Ship saves a replay so you can go back and see what killed you. By default, the clip ends ten seconds after you die. You can change that in Settings. This works for both Path of Exile 1 and 2.
 
 ## Choose what you share
 
