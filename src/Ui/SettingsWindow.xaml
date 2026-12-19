@@ -13,7 +13,10 @@
             <StackPanel Margin="0,0,12,0">
                 <TextBlock Text="Rip Clip &amp; Ship" FontSize="18" Margin="0,0,0,4"/>
                 <TextBlock x:Name="EncoderText" Style="{StaticResource MutedText}"/>
-                <Button x:Name="UpdateButton" Content="Check for updates" HorizontalAlignment="Left" Margin="0,0,0,12" Click="OnCheckUpdates"/>
+                <WrapPanel Margin="0,0,0,12">
+                    <Button x:Name="UpdateButton" Content="Check for updates" Margin="0,0,8,0" Click="OnCheckUpdates"/>
+                    <Button x:Name="ShortcutButton" Content="Create desktop shortcut" Click="OnShortcut"/>
+                </WrapPanel>
                 <ui:CaptureMethodCard x:Name="CaptureMethod" Margin="0,0,0,16"/>
 
                 <TextBlock Text="Picture" FontSize="16" Margin="0,4,0,8"/>

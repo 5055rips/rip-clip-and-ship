@@ -130,6 +130,7 @@ public sealed class AppHost : IDisposable
         _updateTimer.Tick += (_, _) => _ = CheckForUpdate(manual: false);
         _updateTimer.Start();
         UpdateTip();
+        OfferDesktopShortcut();
         _ = CheckForUpdate(manual: false);
         _ready = true;
         if (configured)
@@ -248,6 +249,23 @@ public sealed class AppHost : IDisposable
             if (e.Button == Forms.MouseButtons.Left)
                 OpenSettings();
         };
+    }
+
+    private void OfferDesktopShortcut()
+    {
+        try
+        {
+            var shortcut = DesktopShortcut.Current;
+            if (!shortcut.ShouldOffer(_games?.IsInFront() == true)) return;
+            var create = new ShortcutWindow().ShowDialog() == true;
+            shortcut.Remember();
+            if (create) shortcut.Create();
+        }
+        catch (Exception ex)
+        {
+            Log(ex.Message);
+            Balloon("Couldn't finish desktop shortcut setup. Try again in Settings.");
+        }
     }
 
     private void OpenSetup()

@@ -9,6 +9,40 @@ namespace RipClipShip.Ui;
 
 public partial class SettingsWindow : ToolWindow
 {
+    private bool _removeShortcut;
+
+    private void RefreshShortcut()
+    {
+        try
+        {
+            var shortcut = DesktopShortcut.Current;
+            _removeShortcut = shortcut.Exists;
+            ShortcutButton.Content = _removeShortcut ? "Remove desktop shortcut" : "Create desktop shortcut";
+            ShortcutButton.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            ShortcutButton.IsEnabled = false;
+            ShortcutButton.ToolTip = ex.Message;
+        }
+    }
+
+    private void OnShortcut(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var shortcut = DesktopShortcut.Current;
+            if (_removeShortcut) shortcut.Remove();
+            else shortcut.Create();
+            shortcut.Remember();
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(this, ex.Message, "Desktop shortcut");
+        }
+        RefreshShortcut();
+    }
+
     private bool _listeningHotkey;
     private string _committedHotkey = "";
     private string _resolution = "1080p";
@@ -25,6 +59,7 @@ public partial class SettingsWindow : ToolWindow
         _checkUpdates = checkUpdates;
         Settings = settings;
         InitializeComponent();
+        RefreshShortcut();
         CaptureMethod.UseObs = settings.UseObs;
         CaptureMethod.InstallingChanged += busy => SaveButton.IsEnabled = !busy;
         Closed += (_, _) => CaptureMethod.CancelInstall();
