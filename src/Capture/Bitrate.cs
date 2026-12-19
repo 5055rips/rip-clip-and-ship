@@ -21,6 +21,16 @@ public static class Bitrate
     public static long VideoBitsPerSecond(long targetBytes, double durationSeconds, long audioBitsPerSecond = DiscordAudioBits) =>
         Math.Max(MinimumVideoBits, (long)AvailableBits(targetBytes, durationSeconds) - audioBitsPerSecond);
 
+    // The selection size is approximate. Use the actual limit to decide if
+    // encoding is possible, but don't spend extra bits inflating a small clip.
+    internal static (bool CanEncode, long VideoBits, long AudioBits) DiscordBudget(
+        long capBytes, long selectionBytes, double seconds, bool hasAudio)
+    {
+        var audio = hasAudio ? DiscordAudioBits : 0;
+        return (CanFit(capBytes, seconds, audio),
+            VideoBitsPerSecond(ShareBudget(capBytes, selectionBytes), seconds, audio), audio);
+    }
+
     // Scale the entire measured file, then subtract the fixed AAC cost. The encoder
     // takes whole kbps; zero signals that a lower setting is no longer possible.
     public static long RetryVideoBits(long videoBits, long audioBits, long targetBytes, long measuredBytes)
@@ -33,10 +43,10 @@ public static class Bitrate
 
     // Favor fluid gameplay over spending the available bits on a large, blocky
     // picture. These are upper bounds, never requests to enlarge slower/smaller input.
-    public static (int MaxHeight, int MaxFps) DiscordPicture(long videoBits, bool av1)
-    {
-        var h264Bits = av1 ? videoBits / 0.6 : videoBits;
-        return h264Bits switch
+    internal static double EquivalentH264Bits(long videoBits, bool av1) => av1 ? videoBits / 0.6 : videoBits;
+
+    public static (int MaxHeight, int MaxFps) DiscordPicture(long videoBits, bool av1) =>
+        EquivalentH264Bits(videoBits, av1) switch
         {
             >= 20_000_000 => (0, 0),
             >= 12_000_000 => (1440, 60),
@@ -48,7 +58,6 @@ public static class Bitrate
             >= 350_000 => (360, 30),
             _ => (270, 24),
         };
-    }
 
     // Low / Medium / High at 720p, 1080p, 1440p (2K), 2160p (4K), and native.
     public static int PresetMbps(string quality, string resolution)

@@ -71,10 +71,7 @@ public static class ClipExport
         var master = new FileInfo(source);
         var copyVideo = full && master.Exists && master.Length <= targetBytes && CompatibleVideo(ffmpeg, source, codec);
         var seconds = endSeconds > 0 ? endSeconds - startSeconds : durationSeconds;
-        var audioBits = audioTracks is { Count: 0 } ? 0 : Bitrate.DiscordAudioBits;
-        // The selection size is only an estimate, not the upload limit. Even a
-        // very low bitrate master can pass through intact below the encode floor.
-        var canEncode = Bitrate.CanFit(targetBytes, seconds, audioBits);
+        var (canEncode, bits, audioBits) = Bitrate.DiscordBudget(targetBytes, selectionBytes, seconds, audioTracks is not { Count: 0 });
         if (!copyVideo && !canEncode)
             throw new FfmpegException(tooLarge);
         if (!master.Exists || master.Length == 0)
@@ -93,8 +90,6 @@ public static class ClipExport
                     return PublishExport(temp, dest);
             }
 
-            var budget = Bitrate.ShareBudget(targetBytes, selectionBytes);
-            var bits = Bitrate.VideoBitsPerSecond(budget, seconds, audioBits);
             for (var attempt = 0; canEncode && attempt < 4 && bits > 0; attempt++)
             {
                 FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec));

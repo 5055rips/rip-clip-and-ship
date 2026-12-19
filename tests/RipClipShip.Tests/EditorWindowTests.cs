@@ -86,6 +86,7 @@ public class EditorWindowTests
             tick.Stop();
             Assert.True(Canvas.GetLeft(editor.Playhead) > 15, editor.PreviewStatus.Text);
             Assert.IsType<WriteableBitmap>(editor.Poster.Source);
+            CheckSummary(editor);
             editor.ShowLibrary();
             Assert.Null(editor.Poster.Source);
             Assert.Equal("Play", editor.PlayButton.Content);
@@ -106,4 +107,38 @@ public class EditorWindowTests
             app.Shutdown();
         }
     }
+
+    private static void CheckSummary(EditorWindow editor)
+    {
+        Assert.Equal("Original", editor.QualityText.Text);
+        Assert.Equal("320 × 180", editor.ResolutionText.Text);
+        Assert.Equal("Up to 30 fps", editor.FpsText.Text);
+        Assert.Equal(5, editor.QualityMeter.Children.Count);
+        Assert.Equal(Visibility.Collapsed, editor.AudioLabel.Visibility);
+        Assert.Equal(Visibility.Visible, editor.CustomHint.Visibility);
+        editor.SizeBox.Text = "1025";
+        Assert.False(editor.CopyButton.IsEnabled);
+        Assert.Equal(Visibility.Visible, editor.LimitError.Visibility);
+        Assert.Equal(Visibility.Collapsed, editor.QualityRow.Visibility);
+        editor.SizeBox.Text = "75";
+        Assert.True(editor.CopyButton.IsEnabled);
+        Assert.Equal(Visibility.Collapsed, editor.CustomHint.Visibility);
+        editor.Size50.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Empty(editor.SizeBox.Text);
+        Assert.Equal(Visibility.Collapsed, editor.LimitError.Visibility);
+        Assert.Equal(Visibility.Visible, editor.QualityRow.Visibility);
+        editor.SetExportCodec("AV1");
+        Assert.NotEqual("Original", editor.QualityText.Text);
+        Assert.EndsWith(" Mbps", editor.BitrateText.Text);
+        foreach (var size in new[] { new Size(660, 440), new Size(900, 620) })
+        {
+            editor.Editor.Measure(size);
+            editor.Editor.Arrange(new Rect(size));
+            Assert.True(editor.Poster.ActualHeight > 80);
+            Assert.True(editor.CopyButton.TranslatePoint(new Point(0, editor.CopyButton.ActualHeight), editor.Editor).Y <= size.Height);
+            Assert.True(editor.QualityText.TranslatePoint(new Point(editor.QualityText.ActualWidth, 0), editor.Editor).X <
+                        editor.BitrateText.TranslatePoint(new Point(0, 0), editor.Editor).X);
+        }
+    }
+
 }

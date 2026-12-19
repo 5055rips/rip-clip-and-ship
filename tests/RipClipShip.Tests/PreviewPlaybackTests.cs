@@ -17,7 +17,7 @@ public class PreviewPlaybackTests(ITestOutputHelper output)
     [Fact]
     public void DirectVideoSeeksBeforeInputAndCapsBothDimensionsWithoutEncoding()
     {
-        var info = new ClipMetadata(300, true, [], 3440, 1440);
+        var info = new ClipMetadata(300, "av1", [], 3440, 1440);
         Assert.Equal((1280, 536), PreviewDecoder.Size(info));
         Assert.Equal((1280, 720), PreviewDecoder.Size(info with { Width = 2560 }));
         Assert.Equal((320, 180), PreviewDecoder.Size(info with { Width = 320, Height = 180 }));
@@ -65,8 +65,14 @@ public class PreviewPlaybackTests(ITestOutputHelper output)
             ]);
             var info = AudioTracks.Inspect(ffmpeg, FfmpegLocator.ProbeBeside(ffmpeg), master);
             Assert.False(info.IsAv1);
+            Assert.Equal("h264", info.VideoCodec);
+            Assert.Equal(30, info.FrameRate);
+            Assert.True(info.VideoBits > 0);
             Assert.Equal(3, info.Tracks!.Count);
-            Assert.Equal((320, 180), PreviewDecoder.Size(AudioTracks.Inspect(ffmpeg, null, master)));
+            var fallback = AudioTracks.Inspect(ffmpeg, null, master);
+            Assert.Equal((320, 180), PreviewDecoder.Size(fallback));
+            Assert.Equal(info.FrameRate, fallback.FrameRate);
+            Assert.Equal(info.VideoCodec, fallback.VideoCodec);
             using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var pcm = new byte[4800 * 4 * 3];
             using (var audio = new PreviewDecoder(ffmpeg, PreviewDecoder.Audio(master, 3, 4, 0.2), cancel.Token))

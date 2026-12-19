@@ -62,17 +62,23 @@ public partial class EditorWindow : ToolWindow
     private PreviewPlayback? _playback;
     private ClipMetadata? _metadata;
     private bool _closed;
-    private readonly string _idleStatus;
+    private string _codec;
+    private int _limitMb;
 
-    public EditorWindow(string ffmpeg, string? ffprobe, EncoderKind encoder, int discordMegabytes, string saveFolder)
+    public EditorWindow(string ffmpeg, string? ffprobe, EncoderKind encoder, int discordMegabytes, string saveFolder, string codec = "H.264")
     {
         _ffmpeg = ffmpeg;
         _ffprobe = ffprobe;
         _encoder = encoder;
         _saveFolder = saveFolder;
+        _codec = codec;
         InitializeComponent();
-        _idleStatus = StatusText.Text;
-        SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
+        for (var i = 0; i < QualityMeter.Columns; i++)
+            QualityMeter.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(1.5, 0, 1.5, 0) });
+        if (discordMegabytes is 20 or 50 or 100)
+            SelectLimit(discordMegabytes);
+        else
+            SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
         _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _scrub.Tick += (_, _) =>
         {
@@ -86,7 +92,6 @@ public partial class EditorWindow : ToolWindow
             foreach (var frame in _clips)
                 ((Card)frame.Tag).Unload();
         };
-        MarkPreset(discordMegabytes);
     }
 
     public void AddClip(string masterPath, double fallbackSeconds, bool newest = false)
@@ -429,7 +434,7 @@ public partial class EditorWindow : ToolWindow
         SetEditing(false);
         PlayButton.IsEnabled = true;
         Poster.Source = card.Picture.Source;
-        StatusText.Text = _idleStatus;
+        StatusText.Text = "";
         PreviewStatus.Text = "Reading clip details…";
         SetTracks(null);
         UpdateLabels();
@@ -452,13 +457,12 @@ public partial class EditorWindow : ToolWindow
             token.ThrowIfCancellationRequested();
             _sourceBytes = new FileInfo(master).Length;
             _out = _duration = info.Duration;
+            _metadata = info;
             card.Duration.Text = Clock(_duration);
             SetTracks(info.Tracks);
-            UpdateLabels();
             DrawTimeline();
             SetEditing(true);
 
-            _metadata = info;
             PreviewStatus.Text = "";
             ApplySeek();
         }
@@ -472,6 +476,8 @@ public partial class EditorWindow : ToolWindow
     private void SetEditing(bool enabled)
     {
         Timeline.IsEnabled = AudioPanel.IsEnabled = SizeControls.IsEnabled = CopyButton.IsEnabled = enabled;
+        if (enabled)
+            UpdateLabels();
     }
 
     private void SetTracks(IReadOnlyList<AudioTrack>? tracks)
@@ -489,10 +495,15 @@ public partial class EditorWindow : ToolWindow
                 Content = track.Title,
                 IsChecked = true,
                 Tag = track.Index,
-                Foreground = Brushes.White,
-                Margin = new Thickness(0, 0, 16, 0),
+                Style = (Style)Editor.FindResource("TrackToggle"),
+                Margin = new Thickness(0, 2, 22, 12),
             };
-            box.Click += (_, _) => _playback?.Select(SelectedAudio());
+            box.Click += (_, _) =>
+            {
+                _playback?.Select(SelectedAudio());
+                StatusText.Text = "";
+                UpdateLabels();
+            };
             _audio.Add(box);
             AudioPanel.Children.Add(box);
         }
@@ -640,32 +651,41 @@ public partial class EditorWindow : ToolWindow
 
     private void OnPreset(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Content: string label } && label.EndsWith(" MB", StringComparison.Ordinal))
-            SizeBox.Text = label[..^3].Trim();
+        SizeBox.Clear();
+        SelectLimit(sender == Size20 ? 20 : sender == Size50 ? 50 : 100);
     }
 
     private void OnSizeChanged(object sender, TextChangedEventArgs e)
     {
-        if (int.TryParse(SizeBox.Text, out var mb))
-            MarkPreset(mb);
-        UpdateLabels();
+        int.TryParse(SizeBox.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var mb);
+        SelectLimit(mb);
     }
 
-    private void MarkPreset(int megabytes)
+    private void SelectLimit(int megabytes)
     {
-        Highlight(Size20, megabytes == 20);
-        Highlight(Size50, megabytes == 50);
-        Highlight(Size100, megabytes == 100);
+        _limitMb = megabytes;
+        StatusText.Text = "";
+        var preset = SizeBox.Text.Length == 0;
+        CustomHint.Visibility = preset ? Visibility.Visible : Visibility.Collapsed;
+        Highlight(Size20, preset && megabytes == 20);
+        Highlight(Size50, preset && megabytes == 50);
+        Highlight(Size100, preset && megabytes == 100);
+        UpdateLabels();
     }
 
     private static void Highlight(Button button, bool on)
     {
-        button.Background = on
-            ? (Brush)new BrushConverter().ConvertFromString("#D7A15F")!
-            : (Brush)new BrushConverter().ConvertFromString("#232323")!;
-        button.Foreground = on
-            ? Brushes.Black
-            : (Brush)new BrushConverter().ConvertFromString("#F2F2F2")!;
+        button.SetResourceReference(BackgroundProperty, on ? "Accent" : "Panel");
+        button.Foreground = on ? Brushes.Black : (Brush)button.FindResource("Text");
+        button.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(button, on ? "Selected" : "");
+    }
+
+    internal void SetExportCodec(string codec)
+    {
+        _codec = codec;
+        if (SizeControls.IsEnabled)
+            UpdateLabels();
     }
 
     private void OnTimelineSize(object sender, SizeChangedEventArgs e) => DrawTimeline();
@@ -744,43 +764,79 @@ public partial class EditorWindow : ToolWindow
             _ => _in,
         };
         _scrub.Start();
-        UpdateLabels();
+        if (_drag != 3)
+        {
+            StatusText.Text = "";
+            UpdateLabels();
+        }
         DrawTimeline();
     }
 
     private void UpdateLabels()
     {
-        if (_duration <= 0)
+        if (_metadata == null || _duration <= 0)
         {
-            InText.Text = OutText.Text = LengthText.Text = "—";
-            FitText.Text = "";
+            InText.Text = OutText.Text = LengthText.Text = "";
+            Summary.Visibility = Visibility.Collapsed;
             return;
         }
+        Summary.Visibility = Visibility.Visible;
         var length = _out - _in;
         InText.Text = Format(_in);
         OutText.Text = Format(_out);
-        LengthText.Text = Clock(length);
-        if (!int.TryParse(SizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb < 1)
-        {
-            FitText.Text = "Drag either end to choose the piece that gets copied.";
-            return;
-        }
-
-        var cap = mb * 1024L * 1024;
+        LengthText.Text = (length < 1 ? "<1s" : Clock(length)) + " selected";
         var piece = SelectionBytes(length);
-        if (piece > 0 && piece < cap)
+        var full = _in == 0 && _out == _duration;
+        OriginalSize.Text = (full ? "" : "~") + Bitrate.FormatMegabytes(piece);
+        if (_limitMb is < 1 or > 1024)
         {
-            FitText.Text = $"This {Clock(length)} stays about {Bitrate.FormatMegabytes(piece)}. {mb} MB is only the upper limit.";
+            ShowLimitError("Choose an upload limit from 1 to 1024 MB.");
             return;
         }
 
-        var bits = Bitrate.VideoBitsPerSecond(cap, length);
-        var line = piece > 0
-            ? $"This {Clock(length)} is about {Bitrate.FormatMegabytes(piece)}, so the copy stays within {mb} MB."
-            : $"{mb} MB is the most the copy can be.";
-        if (bits / 1_000_000d < 4)
-            line += " That will look soft. Shorten the selection or raise the limit.";
-        FitText.Text = line;
+        var cap = _limitMb * 1024L * 1024;
+        var hasAudio = !_tracksKnown || _audio.Any(box => box.IsChecked == true);
+        if (DiscordEstimate.Calculate(_metadata, piece, length, full, cap, _codec, hasAudio) is not { } estimate)
+        {
+            ShowLimitError("This selection won’t fit. Shorten the clip or raise the upload limit.");
+            return;
+        }
+
+        LimitError.Visibility = Visibility.Collapsed;
+        QualityRow.Visibility = Visibility.Visible;
+        CopyButton.IsEnabled = SizeControls.IsEnabled;
+        ExportSize.Text = piece > 0 && piece < cap ? "~" + Bitrate.FormatMegabytes(piece) : $"{_limitMb} MB max";
+        ResolutionText.Text = estimate.Width > 0 && estimate.Height > 0 ? $"{estimate.Width} × {estimate.Height}" : "Unknown";
+        FpsText.Text = estimate.Fps > 0 ? $"Up to {estimate.Fps:0} fps" : "Original";
+        BitrateText.Text = estimate.VideoBits > 0 ? $"{estimate.VideoBits / 1_000_000d:0.00} Mbps" : "Original";
+        ShowQuality(estimate.Quality);
+    }
+
+    private void ShowLimitError(string message)
+    {
+        ExportSize.Text = ResolutionText.Text = FpsText.Text = "Unavailable";
+        QualityRow.Visibility = Visibility.Collapsed;
+        LimitError.Text = message;
+        LimitError.Visibility = Visibility.Visible;
+        CopyButton.IsEnabled = false;
+    }
+
+    private void ShowQuality(ExportQuality quality)
+    {
+        var (label, brush) = quality switch
+        {
+            ExportQuality.Original => ("Original", Brushes.LightGreen),
+            ExportQuality.Excellent => ("Excellent", Brushes.MediumAquamarine),
+            ExportQuality.High => ("High", Brushes.DarkSeaGreen),
+            ExportQuality.Moderate => ("Moderate", Brushes.BurlyWood),
+            ExportQuality.Low => ("Low", Brushes.SandyBrown),
+            _ => ("Very low", Brushes.LightCoral),
+        };
+        QualityText.Text = label;
+        QualityText.Foreground = brush;
+        var empty = (Brush)FindResource("Line");
+        for (var i = 0; i < QualityMeter.Children.Count; i++)
+            ((Border)QualityMeter.Children[i]).Background = i < (int)quality ? brush : empty;
     }
 
     private long SelectionBytes(double length) => (long)(_sourceBytes * (length / _duration));
@@ -811,11 +867,7 @@ public partial class EditorWindow : ToolWindow
     {
         if (_selection == null || !CopyButton.IsEnabled || _duration <= 0 || _out <= _in)
             return;
-        if (!int.TryParse(SizeBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mb) || mb < 1 || mb > 1024)
-        {
-            StatusText.Text = "Size has to be between 1 and 1024 MB.";
-            return;
-        }
+        var mb = _limitMb;
 
         // Snapshot everything before yielding. An obsolete encode must never change the clipboard.
         var token = _selection.Token;
@@ -828,18 +880,18 @@ public partial class EditorWindow : ToolWindow
         var cap = mb * 1024L * 1024;
         int[]? tracks = _tracksKnown ? SelectedAudio() : null;
         SetEditing(false);
-        StatusText.Text = "Waiting for the previous copy…";
+        StatusText.Text = "Waiting for the previous export…";
         try
         {
             var discord = Path.Combine(_saveFolder, Path.GetFileNameWithoutExtension(source) + "-discord.mp4");
-            var codec = SettingsStore.Load().Codec;
+            var codec = _codec;
             string output;
             await CopySlot.WaitAsync(token);
             try
             {
                 token.ThrowIfCancellationRequested();
                 _exportingPath = source;
-                StatusText.Text = "Encoding…";
+                StatusText.Text = "Preparing your Discord clip…";
                 output = await Task.Run(() =>
                     ClipExport.Fit(_ffmpeg, _encoder, source, discord, cap, length, tracks, start, end, codec, piece, duration), token);
             }
@@ -853,7 +905,7 @@ public partial class EditorWindow : ToolWindow
             if (size <= 0 || size > cap)
                 throw new IOException(size <= 0 ? "The encoded file is empty." : $"The encoded file exceeds {mb} MB. Shorten the clip or raise the limit.");
             ClipExport.CopyFileToClipboard(output);
-            StatusText.Text = $"Copied {Bitrate.FormatMegabytes(size)}. Click the Discord message box and press Ctrl+V.";
+            StatusText.Text = $"Copied {Bitrate.FormatMegabytes(size)}. Press Ctrl+V in Discord to paste.";
             try
             {
                 var settings = SettingsStore.Load();

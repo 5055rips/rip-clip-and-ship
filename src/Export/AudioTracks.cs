@@ -6,7 +6,11 @@ namespace RipClipShip.Export;
 
 public readonly record struct AudioTrack(int Index, string Title);
 
-internal sealed record ClipMetadata(double Duration, bool IsAv1, IReadOnlyList<AudioTrack>? Tracks, int Width, int Height);
+internal sealed record ClipMetadata(double Duration, string VideoCodec, IReadOnlyList<AudioTrack>? Tracks,
+    int Width, int Height, double FrameRate = 0, long VideoBits = 0)
+{
+    public bool IsAv1 => VideoCodec == "av1";
+}
 
 public static class AudioTracks
 {
@@ -35,9 +39,29 @@ public static class AudioTracks
         var size = Regex.Match(video, @"\b([1-9]\d{0,5})x([1-9]\d{0,5})\b");
         int.TryParse(size.Groups[1].Value, out var width);
         int.TryParse(size.Groups[2].Value, out var height);
-        return new ClipMetadata(time.TotalSeconds,
-            metadata?.IsAv1 ?? streams.Any(line => line.Contains("Video: av1", StringComparison.Ordinal)),
-            metadata?.Tracks ?? (streams.Length == 0 ? null : tracks), width, height);
+        var codec = Regex.Match(video, @"Video:\s*(\w+)").Groups[1].Value;
+        var rate = Regex.Match(video, @"([\d.]+) tbr\b");
+        if (!rate.Success)
+            rate = Regex.Match(video, @"([\d.]+) fps\b");
+        long.TryParse(Regex.Match(video, @"(\d+) kb/s").Groups[1].Value, out var kbps);
+        return new ClipMetadata(time.TotalSeconds, codec, metadata?.Tracks ?? (streams.Length == 0 ? null : tracks),
+            width, height, ParseRate(rate.Groups[1].Value), kbps * 1000);
+    }
+
+    private static double ParseRate(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return 0;
+        var parts = text.Split('/');
+        if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var rate))
+            return 0;
+        if (parts.Length == 2)
+        {
+            if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var denominator) || denominator <= 0)
+                return 0;
+            rate /= denominator;
+        }
+        return rate is > 0 and <= 1000 ? rate : 0;
     }
 
     private static ClipMetadata? Probe(string? ffprobe, string file)
@@ -49,7 +73,7 @@ public static class AudioTracks
             var json = RunProbe(ffprobe,
             [
                 "-v", "error",
-                "-show_entries", "format=duration:stream=codec_type,codec_name,width,height:stream_tags=title,name,handler_name",
+                "-show_entries", "format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,bit_rate:stream_tags=title,name,handler_name",
                 "-of", "json",
                 file,
             ]);
@@ -62,7 +86,9 @@ public static class AudioTracks
             if (!double.IsFinite(seconds) || seconds >= TimeSpan.MaxValue.TotalSeconds)
                 seconds = 0;
             var tracks = new List<AudioTrack>();
-            var av1 = false;
+            var videoCodec = "";
+            double frameRate = 0;
+            long videoBits = 0;
             int width = 0, height = 0;
             foreach (var stream in streams.EnumerateArray())
             {
@@ -70,7 +96,13 @@ public static class AudioTracks
                     continue;
                 if (kind.GetString() == "video" && width == 0)
                 {
-                    av1 = stream.TryGetProperty("codec_name", out var codec) && codec.GetString() == "av1";
+                    videoCodec = stream.TryGetProperty("codec_name", out var codec) ? codec.GetString() ?? "" : "";
+                    if (stream.TryGetProperty("r_frame_rate", out var rate))
+                        frameRate = ParseRate(rate.GetString());
+                    if (frameRate == 0 && stream.TryGetProperty("avg_frame_rate", out var average))
+                        frameRate = ParseRate(average.GetString());
+                    if (stream.TryGetProperty("bit_rate", out var bits))
+                        long.TryParse(bits.ToString(), out videoBits);
                     if (stream.TryGetProperty("width", out var w) && stream.TryGetProperty("height", out var h))
                     {
                         width = w.GetInt32();
@@ -86,7 +118,7 @@ public static class AudioTracks
                 tracks.Add(new AudioTrack(index, title));
             }
 
-            return new ClipMetadata(seconds, av1, tracks, width, height);
+            return new ClipMetadata(seconds, videoCodec, tracks, width, height, frameRate, videoBits);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or FfmpegException or System.ComponentModel.Win32Exception)
         {

@@ -311,6 +311,7 @@ public sealed class AppHost : IDisposable
         var restart = !_settings.SameRecordingAs(next);
         var pid = _capture?.GameProcessId ?? 0;
         _settings = next;
+        _editor?.SetExportCodec(_settings.Codec);
         SettingsStore.Save(_settings);
         _games?.UpdateProcesses(_settings.WatchedProcesses);
         _logs?.Update(_settings.ClientLogs);
@@ -491,7 +492,8 @@ public sealed class AppHost : IDisposable
             ffmpeg.Length == 0 ? null : FfmpegLocator.ProbeBeside(ffmpeg),
             _encoder,
             _settings.DiscordMegabytes,
-            _settings.SaveFolder);
+            _settings.SaveFolder,
+            _settings.Codec);
         window.Closed += (_, _) =>
         {
             if (_editor == window)
@@ -562,6 +564,7 @@ public sealed class AppHost : IDisposable
         if (_settings.Codec == "AV1" && !_av1)
         {
             _settings.Codec = "H.264";
+            _editor?.SetExportCodec(_settings.Codec);
             SettingsStore.Save(_settings);
             Balloon("This GPU can't encode AV1. Recording stays on H.264.");
         }

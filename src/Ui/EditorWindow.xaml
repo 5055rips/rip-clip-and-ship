@@ -25,6 +25,54 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
         </Grid>
         <Grid x:Name="Editor" Visibility="Collapsed">
+        <Grid.Resources>
+            <SolidColorBrush x:Key="Hint" Color="#B9B9B9"/>
+            <Style x:Key="SummaryLabel" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{StaticResource Hint}"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Margin" Value="0,0,0,3"/>
+            </Style>
+            <Style x:Key="SummaryValue" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="16"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            </Style>
+            <Style x:Key="LimitButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="Height" Value="34"/>
+                <Setter Property="Padding" Value="14,5"/>
+                <Setter Property="FocusVisualStyle" Value="{DynamicResource {x:Static SystemParameters.FocusVisualStyleKey}}"/>
+            </Style>
+            <Style x:Key="TrackToggle" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="CheckBox">
+                            <StackPanel Orientation="Horizontal" Background="Transparent">
+                                <Border x:Name="Box" Width="16" Height="16" CornerRadius="3" BorderThickness="1"
+                                        BorderBrush="{StaticResource Hint}" Background="{StaticResource Panel}">
+                                    <Path x:Name="Tick" Visibility="Hidden" Stroke="#17120C" StrokeThickness="2"
+                                          StrokeLineJoin="Round" Data="M 2,7 L 5.5,10.5 L 12,3.5"/>
+                                </Border>
+                                <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                            </StackPanel>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}"/>
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                    <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Text}"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Box" Property="BorderBrush" Value="White"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -46,38 +94,124 @@
             </Border>
             <Button x:Name="PlayButton" Content="Play" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Click="OnPlay"/>
         </Grid>
-        <Border x:Name="Timeline" Grid.Row="2" Height="48" Margin="0,14,0,6" Background="#232323" Cursor="Arrow"
+        <Border x:Name="Timeline" Grid.Row="2" Height="38" Margin="0,14,0,6" Background="#282828" Cursor="Arrow"
                 MouseLeftButtonDown="OnTimelineDown" MouseMove="OnTimelineMove" MouseLeftButtonUp="OnTimelineUp"
                 SizeChanged="OnTimelineSize" LostMouseCapture="OnTimelineLostCapture">
             <Canvas ClipToBounds="True" IsHitTestVisible="False">
                 <Rectangle x:Name="SelectionRange" Fill="#CCD7A15F"/>
-                <Rectangle x:Name="InHandle" Width="12" Fill="White"/>
-                <Rectangle x:Name="OutHandle" Width="12" Fill="White"/>
+                <Rectangle x:Name="InHandle" Width="12" RadiusX="2" RadiusY="2" Fill="{StaticResource Text}"/>
+                <Rectangle x:Name="OutHandle" Width="12" RadiusX="2" RadiusY="2" Fill="{StaticResource Text}"/>
                 <Rectangle x:Name="Playhead" Width="2" Fill="White"/>
             </Canvas>
         </Border>
-        <DockPanel Grid.Row="3" Margin="0,0,0,8">
-            <TextBlock x:Name="InText" DockPanel.Dock="Left"/>
-            <TextBlock x:Name="OutText" DockPanel.Dock="Right"/>
-            <TextBlock x:Name="LengthText" HorizontalAlignment="Center"/>
-        </DockPanel>
-        <StackPanel Grid.Row="4" Margin="0,0,0,12">
-            <TextBlock x:Name="FitText" TextWrapping="Wrap"/>
-            <TextBlock x:Name="AudioLabel" Text="Audio for preview and Discord" Margin="0,8,0,0" Visibility="Collapsed"/>
-            <WrapPanel x:Name="AudioPanel" Margin="0,4,0,0"/>
-        </StackPanel>
-        <DockPanel x:Name="SizeControls" Grid.Row="5" Margin="0,0,0,8">
-            <TextBox x:Name="SizeBox" Width="80" DockPanel.Dock="Right" Margin="8,0,0,0" TextChanged="OnSizeChanged"/>
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                <Button x:Name="Size20" Content="20 MB" Click="OnPreset"/>
-                <Button x:Name="Size50" Content="50 MB" Click="OnPreset"/>
-                <Button x:Name="Size100" Content="100 MB" Click="OnPreset"/>
+        <Grid Grid.Row="3" Margin="0,0,0,12">
+            <TextBlock x:Name="InText" HorizontalAlignment="Left" Foreground="{StaticResource Hint}" FontSize="13"/>
+            <TextBlock x:Name="LengthText" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+            <TextBlock x:Name="OutText" HorizontalAlignment="Right" Foreground="{StaticResource Hint}" FontSize="13"/>
+        </Grid>
+        <Grid Grid.Row="4" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="104"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="AudioLabel" Text="Audio" Margin="0,0,0,10" Visibility="Collapsed"
+                       Foreground="{StaticResource Hint}" VerticalAlignment="Center"/>
+            <WrapPanel x:Name="AudioPanel" Grid.Column="1" ToolTip="Selected tracks play in the preview and the Discord clip."/>
+            <TextBlock Text="Upload limit" Grid.Row="1" VerticalAlignment="Center" Foreground="{StaticResource Hint}"/>
+            <StackPanel x:Name="SizeControls" Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="Size20" Style="{StaticResource LimitButton}" Content="20 MB" Click="OnPreset"/>
+                <Button x:Name="Size50" Style="{StaticResource LimitButton}" Content="50 MB" Click="OnPreset"/>
+                <Button x:Name="Size100" Style="{StaticResource LimitButton}" Content="100 MB" Click="OnPreset"/>
+                <Border Background="{StaticResource Panel}" CornerRadius="4" BorderThickness="1" Height="34">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="#424242"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <TextBox x:Name="SizeBox" Width="105" Margin="0" Padding="8,0,33,0" BorderThickness="0"
+                                 MaxLength="4" Background="Transparent" TextChanged="OnSizeChanged"
+                                 AutomationProperties.Name="Custom upload limit in megabytes"/>
+                        <TextBlock x:Name="CustomHint" Text="Custom" Margin="10,0,0,0" FontSize="13"
+                                   VerticalAlignment="Center" Foreground="{StaticResource Hint}" IsHitTestVisible="False"/>
+                        <TextBlock Text="MB" Margin="0,0,9,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Foreground="{StaticResource Hint}" IsHitTestVisible="False"/>
+                    </Grid>
+                </Border>
             </StackPanel>
-            <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Muted}" Text="Max size"/>
-        </DockPanel>
-        <Button x:Name="CopyButton" Grid.Row="6" Style="{StaticResource PrimaryButton}" Content="Copy for Discord" Click="OnCopy"/>
-        <TextBlock x:Name="StatusText" Grid.Row="7" Margin="0,10,0,0" Foreground="{StaticResource Text}" TextWrapping="Wrap"
-                   Text="Copy puts the video on the clipboard. Click the Discord message box and press Ctrl+V."/>
+        </Grid>
+        <Border x:Name="Summary" Grid.Row="5" Background="#212121" BorderBrush="#353535" BorderThickness="1"
+                CornerRadius="5" Padding="15,12" Margin="0,0,0,12">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.02*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1.15*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel ToolTip="Estimated size of the selected portion of the recording.">
+                        <TextBlock Style="{StaticResource SummaryLabel}" Text="Before compression"/>
+                        <TextBlock x:Name="OriginalSize" Style="{StaticResource SummaryValue}"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="15,0,0,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SummaryLabel}" Text="Discord export"/>
+                            <TextBlock x:Name="ExportSize" Style="{StaticResource SummaryValue}" Foreground="#E3B170"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="15,0,0,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SummaryLabel}" Text="Target resolution"/>
+                            <TextBlock x:Name="ResolutionText" Style="{StaticResource SummaryValue}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="3" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="15,0,0,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SummaryLabel}" Text="Frame rate"/>
+                            <TextBlock x:Name="FpsText" Style="{StaticResource SummaryValue}"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <Border Margin="0,12,0,0" Padding="0,10,0,0" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}">
+                    <Grid>
+                        <DockPanel x:Name="QualityRow"
+                                   ToolTip="Estimated from the video bitrate, codec, resolution and frame rate. Fast motion can reduce detail.">
+                            <TextBlock Text="Estimated quality" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource Hint}"/>
+                            <UniformGrid x:Name="QualityMeter" Rows="1" Columns="5" Width="110" Height="7" Margin="12,0,8,0"/>
+                            <TextBlock x:Name="BitrateText" DockPanel.Dock="Right" MinWidth="70" TextAlignment="Right" Padding="0,0,3,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="Video bitrate" DockPanel.Dock="Right" FontSize="13" Margin="0,0,10,0"
+                                       Foreground="{StaticResource Hint}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="QualityText" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="LimitError" Visibility="Collapsed" Foreground="#FFB0A5" TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+        <Button x:Name="CopyButton" Grid.Row="6" Style="{StaticResource PrimaryButton}" Content="Copy for Discord" Click="OnCopy"
+                ToolTip="Copy the exported video to the clipboard, then press Ctrl+V in Discord."/>
+        <TextBlock x:Name="StatusText" Grid.Row="7" Foreground="{StaticResource Text}" TextWrapping="Wrap">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Margin" Value="0,8,0,0"/>
+                    <Style.Triggers>
+                        <Trigger Property="Text" Value="">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
         </Grid>
         </Grid>
         <Grid x:Name="Confirm" Visibility="Collapsed" Background="#B3000000" MouseLeftButtonDown="OnDeleteBackdrop">
