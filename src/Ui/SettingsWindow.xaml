@@ -35,14 +35,13 @@
                     <Button x:Name="QualLow" Content="Low" Click="OnQuality"/>
                     <Button x:Name="QualMed" Content="Medium" Click="OnQuality"/>
                     <Button x:Name="QualHigh" Content="High" Click="OnQuality"/>
-                    <Button x:Name="QualCustom" Content="Custom" Click="OnQuality"/>
                 </StackPanel>
                 <TextBlock Text="Codec" Margin="0,4,0,4"/>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                     <Button x:Name="CodecH264" Content="H.264" Click="OnCodec"/>
                     <Button x:Name="CodecAv1" Content="AV1" Click="OnCodec"/>
                 </StackPanel>
-                <TextBlock Text="Replay length, seconds" Margin="0,4,0,4"/>
+                <TextBlock Text="Clip length, seconds" Margin="0,4,0,4"/>
                 <TextBox x:Name="BufferBox" TextChanged="OnEstimate"/>
                 <TextBlock Style="{StaticResource MutedText}" Text="300 keeps the last 5 minutes."/>
                 <TextBlock x:Name="PictureSummary" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
@@ -77,19 +76,25 @@
                 <TextBlock Text="Game volume" Margin="0,4,0,4"/>
                 <TextBox x:Name="GameVolumeBox"/>
                 <TextBlock Style="{StaticResource MutedText}" Text="100 is normal. 0 is silent. 200 is twice as loud."/>
-                <CheckBox x:Name="MicBox" Content="Record the microphone on its own track"/>
+                <StackPanel Orientation="Horizontal">
+                    <CheckBox x:Name="MicBox" Content="Record the microphone on its own track" VerticalAlignment="Center"/>
+                    <CheckBox x:Name="MicMuteBox" Content="Mute microphone" Margin="16,4,0,8" VerticalAlignment="Center" Checked="OnMicMute" Unchecked="OnMicMute"/>
+                </StackPanel>
                 <TextBlock Text="Microphone" Margin="0,4,0,4"/>
                 <ComboBox x:Name="MicDeviceBox" Margin="0,0,0,4"/>
                 <TextBlock Style="{StaticResource MutedText}" Text="Default uses the microphone Windows has selected."/>
                 <TextBlock Text="Microphone volume" Margin="0,4,0,4"/>
                 <TextBox x:Name="MicVolumeBox"/>
-                <CheckBox x:Name="DiscordTrackBox" Content="Record Discord on its own track"/>
+                <StackPanel Orientation="Horizontal">
+                    <CheckBox x:Name="DiscordTrackBox" Content="Record Discord on its own track" VerticalAlignment="Center"/>
+                    <CheckBox x:Name="DiscordMuteBox" Content="Mute Discord" Margin="16,4,0,8" VerticalAlignment="Center" Checked="OnDiscordMute" Unchecked="OnDiscordMute"/>
+                </StackPanel>
                 <TextBlock Text="Discord volume" Margin="0,4,0,4"/>
                 <TextBox x:Name="DiscordVolumeBox"/>
                 <TextBlock Style="{StaticResource MutedText}" Text="Discord is everyone in the call as one mix. People cannot be split apart. Discord has to be open when recording starts, or this track is silent."/>
 
                 <CheckBox x:Name="DeathBox" Content="Save a clip when Path of Exile says you died"/>
-                <TextBlock Style="{StaticResource MutedText}" Text="Uses the game's own log. It does not read game memory. The log path and character filter are under Advanced."/>
+                <TextBlock Style="{StaticResource MutedText}" Text="Uses the game's own log. It does not read game memory. The log path is under Advanced."/>
 
                 <Expander>
                     <Expander.Header>
@@ -100,21 +105,13 @@
                         <TextBox x:Name="MonitorBox"/>
                         <TextBlock Style="{StaticResource MutedText}" Text="Which monitor to record. 0 is the first, 1 is the second. Leave this at 0 if you play on your main screen."/>
 
-                        <TextBlock Text="Custom quality, megabits per second" Margin="0,4,0,4"/>
-                        <TextBox x:Name="MbpsBox" TextChanged="OnEstimate"/>
-                        <TextBlock Style="{StaticResource MutedText}" Text="Used only when Quality is Custom. 12 is a normal 1080p recording. Higher looks cleaner and uses more memory."/>
-
                         <TextBlock Text="Games" Margin="0,4,0,4"/>
                         <TextBox x:Name="ProcessBox" AcceptsReturn="True" Height="90" VerticalScrollBarVisibility="Auto"/>
                         <TextBlock Style="{StaticResource MutedText}" Text="Recording keeps going while the game is open, even if you minimize it or another window is in front. The picture stays that game window. One program name per line, such as PathOfExile_x64.exe."/>
 
-                        <TextBlock Text="Only this character" Margin="0,4,0,4"/>
-                        <TextBox x:Name="CharacterBox"/>
-                        <TextBlock Style="{StaticResource MutedText}" Text="Leave blank to clip every character in the log. Type part of a name to ignore the others."/>
-
-                        <TextBlock Text="Seconds to keep after a death" Margin="0,4,0,4"/>
+                        <TextBlock Text="Seconds to record after a death" Margin="0,4,0,4"/>
                         <TextBox x:Name="PostRollBox"/>
-                        <TextBlock Style="{StaticResource MutedText}" Text="Keeps recording this long after the death line, even if you minimize. 10 is the usual wait. The clip list shows Processing until that finishes."/>
+                        <TextBlock Style="{StaticResource MutedText}" Text="Recording continues for this long after you die."/>
 
                         <TextBlock Text="Game log" Margin="0,4,0,4"/>
                         <Grid Margin="0,0,0,8">

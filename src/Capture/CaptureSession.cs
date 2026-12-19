@@ -17,6 +17,7 @@ public sealed class CaptureSession : IDisposable
 
     public IClipBuffer Ring { get; private set; } = new TsRing(300, Bitrate.BufferBytes(12_000_000, 300));
     public string? LastError { get; private set; }
+    public IReadOnlyList<string> AudioTitles { get; private set; } = ["Game"];
 
     public uint GameProcessId
     {
@@ -72,7 +73,7 @@ public sealed class CaptureSession : IDisposable
             _window = window;
             _frames = new FrameFeed(window, settings.FrameRate);
             string? discordPipe = null;
-            if (settings.RecordDiscord)
+            if (settings.RecordDiscord && !settings.DiscordMuted)
             {
                 var discord = LoopbackFeed.FindDiscord();
                 if (discord != 0)
@@ -95,12 +96,18 @@ public sealed class CaptureSession : IDisposable
             var gamePipe = _gameFeed.ClientPath;
 
             string? micPipe = null;
-            if (!string.IsNullOrWhiteSpace(microphone))
+            if (!string.IsNullOrWhiteSpace(microphone) && !settings.MicrophoneMuted)
             {
                 _micFeed = LoopbackFeed.StartMicrophone(microphone, settings.MicrophoneVolume);
                 micPipe = _micFeed.ClientPath;
             }
 
+            var titles = new List<string> { "Game" };
+            if (!string.IsNullOrEmpty(micPipe))
+                titles.Add("Microphone");
+            if (!string.IsNullOrEmpty(discordPipe))
+                titles.Add("Discord");
+            AudioTitles = titles;
             var args = CaptureArguments.Record(settings, encoder, window.Width, window.Height, _frames.ClientPath, micPipe, gamePipe, discordPipe);
             try
             {
@@ -108,7 +115,7 @@ public sealed class CaptureSession : IDisposable
                 _process = FfmpegRun.Start(ffmpeg, args, redirectStdout: true);
                 try
                 {
-                    _process.PriorityClass = ProcessPriorityClass.BelowNormal;
+                    _process.PriorityClass = ProcessPriorityClass.Normal;
                 }
                 catch
                 {

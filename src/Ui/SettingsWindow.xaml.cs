@@ -28,7 +28,6 @@ public partial class SettingsWindow : ToolWindow
         EncoderText.Text = encoderLine;
         SaveFolderBox.Text = settings.SaveFolder;
         BufferBox.Text = settings.BufferSeconds.ToString(CultureInfo.InvariantCulture);
-        MbpsBox.Text = settings.RecordMbps.ToString(CultureInfo.InvariantCulture);
         _resolution = settings.Resolution;
         _quality = settings.Quality;
         _codec = av1Available && settings.Codec == "AV1" ? "AV1" : "H.264";
@@ -54,11 +53,14 @@ public partial class SettingsWindow : ToolWindow
             MicDeviceBox.SelectedItem = settings.MicrophoneDevice;
         }
         MicVolumeBox.Text = settings.MicrophoneVolume.ToString(CultureInfo.InvariantCulture);
+        MicMuteBox.IsChecked = settings.MicrophoneMuted;
         DiscordTrackBox.IsChecked = settings.RecordDiscord;
         DiscordVolumeBox.Text = settings.DiscordVolume.ToString(CultureInfo.InvariantCulture);
+        DiscordMuteBox.IsChecked = settings.DiscordMuted;
+        ApplyMicMute();
+        ApplyDiscordMute();
         DeathBox.IsChecked = settings.AutoClipOnDeath;
         PostRollBox.Text = settings.DeathPostRollSeconds.ToString(CultureInfo.InvariantCulture);
-        CharacterBox.Text = settings.CharacterContains;
         LogBox.Text = string.Join(Environment.NewLine, settings.ClientLogs);
         if (checkUpdates == null)
             UpdateButton.Visibility = Visibility.Collapsed;
@@ -112,7 +114,6 @@ public partial class SettingsWindow : ToolWindow
         Mark(QualLow, _quality == "Low");
         Mark(QualMed, _quality == "Medium");
         Mark(QualHigh, _quality == "High");
-        Mark(QualCustom, _quality == "Custom");
         Mark(CodecH264, _codec == "H.264");
         Mark(CodecAv1, _codec == "AV1");
     }
@@ -142,7 +143,7 @@ public partial class SettingsWindow : ToolWindow
         PictureSummary.Text = Bitrate.Picture(
             _quality, _codec, _resolution, _frameRate,
             screen.Width, screen.Height, seconds,
-            Parse(MbpsBox.Text, 12), CodecAv1.Visibility == Visibility.Visible);
+            CodecAv1.Visibility == Visibility.Visible);
     }
 
     private void OnBrowseFolder(object sender, RoutedEventArgs e)
@@ -227,7 +228,7 @@ public partial class SettingsWindow : ToolWindow
             Resolution = _resolution,
             Quality = _quality,
             Codec = _codec,
-            RecordMbps = Parse(MbpsBox.Text, 12),
+            RecordMbps = Settings.RecordMbps,
             FrameRate = _frameRate,
             GameVolume = Parse(GameVolumeBox.Text, 100),
             MonitorIndex = Parse(MonitorBox.Text, 0),
@@ -237,11 +238,12 @@ public partial class SettingsWindow : ToolWindow
             Microphone = MicBox.IsChecked == true,
             MicrophoneDevice = MicDeviceBox.SelectedItem as string == "Default" ? "" : MicDeviceBox.SelectedItem as string ?? "",
             MicrophoneVolume = Parse(MicVolumeBox.Text, 100),
+            MicrophoneMuted = MicMuteBox.IsChecked == true,
             RecordDiscord = DiscordTrackBox.IsChecked == true,
             DiscordVolume = Parse(DiscordVolumeBox.Text, 100),
+            DiscordMuted = DiscordMuteBox.IsChecked == true,
             AutoClipOnDeath = DeathBox.IsChecked == true,
             DeathPostRollSeconds = Parse(PostRollBox.Text, 10),
-            CharacterContains = CharacterBox.Text.Trim(),
             ClientLogs = Lines(LogBox.Text),
             KnownInstalls = Settings.KnownInstalls,
             IgnoredUpdate = Settings.IgnoredUpdate,
@@ -256,6 +258,25 @@ public partial class SettingsWindow : ToolWindow
 
         Settings = next;
         DialogResult = true;
+    }
+
+    private void OnMicMute(object sender, RoutedEventArgs e) => ApplyMicMute();
+
+    private void OnDiscordMute(object sender, RoutedEventArgs e) => ApplyDiscordMute();
+
+    private void ApplyMicMute()
+    {
+        var on = MicMuteBox.IsChecked != true;
+        MicBox.IsEnabled = on;
+        MicDeviceBox.IsEnabled = on;
+        MicVolumeBox.IsEnabled = on;
+    }
+
+    private void ApplyDiscordMute()
+    {
+        var on = DiscordMuteBox.IsChecked != true;
+        DiscordTrackBox.IsEnabled = on;
+        DiscordVolumeBox.IsEnabled = on;
     }
 
     private static int Parse(string text, int fallback) =>

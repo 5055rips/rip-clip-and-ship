@@ -32,7 +32,8 @@ public sealed class FrameFeed : IDisposable
             _slots[i] = new byte[capture.FrameBytes];
         var name = "RipClipShip" + Guid.NewGuid().ToString("N");
         ClientPath = @"\\.\pipe\" + name;
-        _pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 1 << 20);
+        var pipeBytes = Math.Max(1 << 20, capture.FrameBytes);
+        _pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, pipeBytes);
         _task = Task.Run(Loop);
     }
 
@@ -61,8 +62,7 @@ public sealed class FrameFeed : IDisposable
         }
 
         // The default Windows timer wakes in ~15ms steps. At 60 and 120 fps that
-        // makes frames late, and the recording then plays fast. 1ms resolution
-        // keeps 30, 60, and 120 on the clock.
+        // makes frames late, and a late frame used to disappear from the clip.
         timeBeginPeriod(1);
         try
         {
@@ -73,6 +73,9 @@ public sealed class FrameFeed : IDisposable
             var count = 0;
             var seen = false;
             var delay = _slots.Length - 2;
+            var started = false;
+            var start = 0L;
+            var written = 0L;
             while (!_cancel.IsCancellationRequested)
             {
                 if (_capture.CopyInto(_frame))
@@ -93,28 +96,48 @@ public sealed class FrameFeed : IDisposable
 
                 // The first frames only fill the same short cushion the audio uses.
                 // Writing them now would start the picture late and leave the sound ahead.
-                if (ready || !seen)
+                if (!ready && seen)
                 {
-                    try
-                    {
-                        _pipe.Write(picture, 0, picture.Length);
-                    }
-                    catch
-                    {
-                        return;
-                    }
+                    next += ticksPerFrame;
+                    var filling = Stopwatch.GetTimestamp();
+                    if (next > filling)
+                        WaitUntil(next);
+                    else
+                        next = filling;
+                    continue;
                 }
 
-                next += ticksPerFrame;
-                // Stay on the frame grid. Waiting out a whole extra slot here
-                // showed one picture twice and skipped the next, which looked choppy.
-                // If the encoder was stuck for several frames, rejoin the clock
-                // instead of bursting a backlog. Same at 30, 60, and 120.
+                if (!started)
+                {
+                    start = Stopwatch.GetTimestamp();
+                    started = true;
+                }
+
+                // FFmpeg stamps each raw frame as one slot. A slot that is not written
+                // shortens the clip, and playback runs fast. If a write waited on the
+                // encoder, write the missed slots now so the frame count still matches
+                // the time that passed. The picture held for those slots is the latest
+                // delayed frame. Same at 30, 60, and 120.
+                try
+                {
+                    while (!_cancel.IsCancellationRequested)
+                    {
+                        var due = 1 + (Stopwatch.GetTimestamp() - start) * _fps / Stopwatch.Frequency;
+                        if (written >= due)
+                            break;
+                        _pipe.Write(picture, 0, picture.Length);
+                        written++;
+                    }
+                }
+                catch
+                {
+                    return;
+                }
+
+                var deadline = start + written * ticksPerFrame;
                 var now = Stopwatch.GetTimestamp();
-                if (now - next > ticksPerFrame * 3)
-                    next = now;
-                if (next > now)
-                    WaitUntil(next);
+                if (deadline > now)
+                    WaitUntil(deadline);
             }
         }
         finally

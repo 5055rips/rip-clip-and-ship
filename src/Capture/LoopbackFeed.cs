@@ -229,8 +229,6 @@ public sealed class LoopbackFeed : IDisposable
                 var pause = (int)(next - clock.ElapsedMilliseconds);
                 if (pause > 0)
                     Thread.Sleep(pause);
-                else if (pause < -200)
-                    next = clock.ElapsedMilliseconds;
             }
         }
         catch

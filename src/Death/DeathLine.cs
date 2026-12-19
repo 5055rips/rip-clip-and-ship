@@ -23,12 +23,5 @@ public static partial class DeathLine
         return name.Length > 0;
     }
 
-    public static bool Matches(string line, string? nameFilter, out string name)
-    {
-        if (!TryParse(line, out name))
-            return false;
-        if (string.IsNullOrWhiteSpace(nameFilter))
-            return true;
-        return name.Contains(nameFilter.Trim(), StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool Matches(string line, out string name) => TryParse(line, out name);
 }

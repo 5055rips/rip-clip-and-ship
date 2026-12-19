@@ -32,20 +32,19 @@ public class BitrateTests
         Assert.Equal("higher", Bitrate.LoadLabel(1440, 60));
         Assert.Equal("high", Bitrate.LoadLabel(2160, 60));
         Assert.Contains("stays 1080p", Bitrate.ResolutionNote("2160p", 1920, 1080));
-        var picture = Bitrate.Picture("Low", "AV1", "2160p", 60, 3440, 1440, 300, 12, true);
+        var picture = Bitrate.Picture("Low", "AV1", "2160p", 60, 3440, 1440, 300, true);
         Assert.Contains("Low at 4K", picture);
         Assert.Contains("AV1", picture);
         Assert.Contains("1440p tall", picture);
         Assert.Equal(7, Bitrate.Av1Mbps(12));
         Assert.Equal(12, Bitrate.Av1Mbps(20));
-        var guide = Bitrate.Choices("Medium", "AV1", "1080p", 60, 12, av1Available: true);
+        var guide = Bitrate.Choices("Medium", "AV1", "1080p", 60, av1Available: true);
         Assert.Contains("51 MB", guide);
         Assert.Contains("87 MB", guide);
         Assert.Contains("H.264", guide);
         Assert.DoesNotContain("Mbps", guide);
-        Assert.Contains("108 MB", Bitrate.Choices("Medium", "H.264", "1080p", 120, 12, av1Available: false));
-        Assert.DoesNotContain("AV1", Bitrate.Choices("Medium", "H.264", "1080p", 60, 12, av1Available: false));
-        Assert.Contains("both codecs", Bitrate.Choices("Custom", "AV1", "1080p", 60, 12, av1Available: true));
+        Assert.Contains("108 MB", Bitrate.Choices("Medium", "H.264", "1080p", 120, av1Available: false));
+        Assert.DoesNotContain("AV1", Bitrate.Choices("Medium", "H.264", "1080p", 60, av1Available: false));
     }
 
     [Fact]
@@ -103,6 +102,43 @@ public class BitrateTests
         Assert.Contains(still, arg => arg.Contains("min(1920", StringComparison.Ordinal));
         Assert.Contains("1", still);
         Assert.DoesNotContain(still, arg => arg.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase));
+        var remux = CaptureArguments.Remux("in.ts", "out.mp4", ["Game", "Microphone", "Discord"]);
+        Assert.Contains("-map", remux);
+        Assert.Contains("0", remux);
+        Assert.Contains("title=Game", remux);
+        Assert.Contains("title=Microphone", remux);
+        Assert.Contains("title=Discord", remux);
+    }
+
+    [Fact]
+    public void SavedClipKeepsNamedAudioTracks()
+    {
+        var ffmpeg = @"C:\Users\gormu\AppData\Local\Temp\ripclipship-ffmpeg\ffmpeg-n8.1.4-42-g989534991c-win64-lgpl-shared-8.1\bin\ffmpeg.exe";
+        if (!File.Exists(ffmpeg))
+            return;
+        var probe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+        var folder = Path.Combine(Path.GetTempPath(), "rip-named-tracks");
+        Directory.CreateDirectory(folder);
+        var source = Path.Combine(folder, "live.frag.mp4");
+        var saved = Path.Combine(folder, "saved.mp4");
+        FfmpegRun.Run(ffmpeg,
+        [
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=1",
+            "-f", "lavfi", "-i", "sine=f=440:d=1",
+            "-f", "lavfi", "-i", "sine=f=880:d=1",
+            "-f", "lavfi", "-i", "sine=f=220:d=1",
+            "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a",
+            "-c:v", "h264_nvenc", "-c:a", "aac",
+            "-metadata:s:a:0", "title=Game",
+            "-metadata:s:a:1", "title=Microphone",
+            "-metadata:s:a:2", "title=Discord",
+            "-f", "mp4", "-movflags", "frag_every_frame+empty_moov+default_base_moof",
+            source,
+        ]);
+        ClipExport.Remux(ffmpeg, File.ReadAllBytes(source), saved, fragmentedMp4: true, ["Game", "Microphone", "Discord"]);
+        var tracks = AudioTracks.Read(probe, saved);
+        Assert.Equal(["Game", "Microphone", "Discord"], tracks.Select(track => track.Title).ToArray());
     }
 
     [Fact]
@@ -215,8 +251,8 @@ public class DeathLineTests
     {
         Assert.True(DeathLine.TryParse(line, out var name));
         Assert.Equal("DrGoon__Dingle", name);
-        Assert.True(DeathLine.Matches(line, "dingle", out _));
-        Assert.False(DeathLine.Matches(line, "OtherName", out _));
+        Assert.True(DeathLine.Matches(line, out var matched));
+        Assert.Equal("DrGoon__Dingle", matched);
     }
 
     [Theory]

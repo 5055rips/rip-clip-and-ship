@@ -26,14 +26,15 @@ public sealed class AppSettings
     public bool Microphone { get; set; }
     public string MicrophoneDevice { get; set; } = "";
     public int MicrophoneVolume { get; set; } = 100;
+    public bool MicrophoneMuted { get; set; }
     public bool RecordDiscord { get; set; }
     public int DiscordVolume { get; set; } = 100;
+    public bool DiscordMuted { get; set; }
     public bool AutoClipOnDeath { get; set; } = true;
     public List<string> ClientLogs { get; set; } =
     [
         @"C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt",
     ];
-    public string CharacterContains { get; set; } = "";
     public List<string> KnownInstalls { get; set; } = [];
     public int DeathPostRollSeconds { get; set; } = 10;
     public string IgnoredUpdate { get; set; } = "";
@@ -45,8 +46,8 @@ public sealed class AppSettings
     {
         get
         {
-            var mbps = Quality == "Custom" ? RecordMbps : Bitrate.PresetMbps(Quality, Resolution);
-            if (Codec == "AV1" && Quality != "Custom")
+            var mbps = Bitrate.PresetMbps(Quality, Resolution);
+            if (Codec == "AV1")
                 mbps = Bitrate.Av1Mbps(mbps);
             if (FrameRate >= 120)
                 mbps = Math.Min(80, mbps * 13 / 10);
@@ -105,7 +106,7 @@ public static class SettingsStore
         };
         settings.Quality = settings.Quality switch
         {
-            "Low" or "High" or "Custom" => settings.Quality,
+            "Low" or "High" => settings.Quality,
             _ => "Medium",
         };
         settings.Codec = settings.Codec == "AV1" ? "AV1" : "H.264";
@@ -143,7 +144,6 @@ public static class SettingsStore
         settings.WatchedProcesses = CleanList(settings.WatchedProcesses);
         settings.ClientLogs = CleanList(settings.ClientLogs);
         settings.KnownInstalls = CleanList(settings.KnownInstalls);
-        settings.CharacterContains = settings.CharacterContains?.Trim() ?? "";
         settings.IgnoredUpdate = settings.IgnoredUpdate?.Trim() ?? "";
         settings.LastUpdateCheckUtc = settings.LastUpdateCheckUtc?.Trim() ?? "";
     }

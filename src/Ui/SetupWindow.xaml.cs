@@ -38,7 +38,6 @@ public partial class SetupWindow : ToolWindow
         _committedHotkey = settings.Hotkey;
         HotkeyBox.Text = settings.Hotkey;
         BuildGames(suggestInstalled);
-        MbpsBox.Text = settings.RecordMbps.ToString(CultureInfo.InvariantCulture);
         BufferBox.Text = settings.BufferSeconds.ToString(CultureInfo.InvariantCulture);
         GameVolumeBox.Text = settings.GameVolume.ToString(CultureInfo.InvariantCulture);
         MicBox.IsChecked = settings.Microphone;
@@ -50,12 +49,15 @@ public partial class SetupWindow : ToolWindow
             MicDeviceBox.Items.Add(device);
         MicDeviceBox.SelectedItem = device;
         MicVolumeBox.Text = settings.MicrophoneVolume.ToString(CultureInfo.InvariantCulture);
+        MicMuteBox.IsChecked = settings.MicrophoneMuted;
         DiscordTrackBox.IsChecked = settings.RecordDiscord;
         DiscordVolumeBox.Text = settings.DiscordVolume.ToString(CultureInfo.InvariantCulture);
+        DiscordMuteBox.IsChecked = settings.DiscordMuted;
+        ApplyMicMute();
+        ApplyDiscordMute();
         SaveFolderBox.Text = settings.SaveFolder;
         DiscordBox.Text = settings.DiscordMegabytes.ToString(CultureInfo.InvariantCulture);
         DeathBox.IsChecked = settings.AutoClipOnDeath;
-        CharacterBox.Text = settings.CharacterContains;
         PostRollBox.Text = settings.DeathPostRollSeconds.ToString(CultureInfo.InvariantCulture);
         MarkChoices();
         ShowStep();
@@ -104,8 +106,8 @@ public partial class SetupWindow : ToolWindow
         var titles = new[] { "Shortcut", "Games", "Picture", "Sound", "Clips" };
         var hints = new[]
         {
-            "This saves the buffer and opens the editor.",
-            "The buffer keeps running while the game is open, even if you minimize it or use another window. The picture stays that game window. The program name is enough, on any drive.",
+            "This saves a clip and opens the editor.",
+            "Recording keeps going while the game is open, even if you minimize it or use another window. The picture stays that game window. The program name is enough, on any drive.",
             "Resolution, frame rate, quality, and codec are one picture. The line under them describes that combination.",
             "The microphone and Discord stay off unless you turn them on.",
             "Clips stay in this folder. Nothing is uploaded.",
@@ -157,7 +159,7 @@ public partial class SetupWindow : ToolWindow
         var processes = SelectedProcesses();
         if (processes.Count == 0)
         {
-            StepHint.Text = "Pick a game or type a process name. The buffer needs at least one.";
+            StepHint.Text = "Pick a game, or type the program name of another game. Recording needs at least one.";
             return false;
         }
 
@@ -201,7 +203,7 @@ public partial class SetupWindow : ToolWindow
             Resolution = _resolution,
             Quality = _quality,
             Codec = _codec,
-            RecordMbps = Parse(MbpsBox.Text, 12),
+            RecordMbps = _source.RecordMbps,
             FrameRate = _frameRate,
             GameVolume = Parse(GameVolumeBox.Text, 100),
             MonitorIndex = _source.MonitorIndex,
@@ -211,11 +213,12 @@ public partial class SetupWindow : ToolWindow
             Microphone = MicBox.IsChecked == true,
             MicrophoneDevice = MicDeviceBox.SelectedItem as string == "Default" ? "" : MicDeviceBox.SelectedItem as string ?? "",
             MicrophoneVolume = Parse(MicVolumeBox.Text, 100),
+            MicrophoneMuted = MicMuteBox.IsChecked == true,
             RecordDiscord = DiscordTrackBox.IsChecked == true,
             DiscordVolume = Parse(DiscordVolumeBox.Text, 100),
+            DiscordMuted = DiscordMuteBox.IsChecked == true,
             AutoClipOnDeath = DeathBox.IsChecked == true,
             DeathPostRollSeconds = Parse(PostRollBox.Text, 10),
-            CharacterContains = CharacterBox.Text.Trim(),
             ClientLogs = SelectedLogs(),
             KnownInstalls = _source.KnownInstalls
                 .Concat(_games.Select(row => row.Game.InstallFolder))
@@ -272,7 +275,6 @@ public partial class SetupWindow : ToolWindow
         Mark(QualLow, _quality == "Low");
         Mark(QualMed, _quality == "Medium");
         Mark(QualHigh, _quality == "High");
-        Mark(QualCustom, _quality == "Custom");
         Mark(CodecH264, _codec == "H.264");
         Mark(CodecAv1, _codec == "AV1");
     }
@@ -294,7 +296,7 @@ public partial class SetupWindow : ToolWindow
         PictureSummary.Text = Bitrate.Picture(
             _quality, _codec, _resolution, _frameRate,
             screen.Width, screen.Height, seconds,
-            Parse(MbpsBox.Text, 12), CodecAv1.Visibility == Visibility.Visible);
+            CodecAv1.Visibility == Visibility.Visible);
     }
 
     private void OnBrowseFolder(object sender, RoutedEventArgs e)
@@ -337,7 +339,7 @@ public partial class SetupWindow : ToolWindow
         _committedHotkey = text;
         HotkeyBox.Text = text;
         _listeningHotkey = false;
-        StepHint.Text = "This saves the buffer and opens the editor.";
+        StepHint.Text = "This saves a clip and opens the editor.";
     }
 
     private void OnPreviewKey(object sender, KeyEventArgs e)
@@ -358,6 +360,25 @@ public partial class SetupWindow : ToolWindow
 
     private static int Parse(string text, int fallback) =>
         int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : fallback;
+
+    private void OnMicMute(object sender, RoutedEventArgs e) => ApplyMicMute();
+
+    private void OnDiscordMute(object sender, RoutedEventArgs e) => ApplyDiscordMute();
+
+    private void ApplyMicMute()
+    {
+        var on = MicMuteBox.IsChecked != true;
+        MicBox.IsEnabled = on;
+        MicDeviceBox.IsEnabled = on;
+        MicVolumeBox.IsEnabled = on;
+    }
+
+    private void ApplyDiscordMute()
+    {
+        var on = DiscordMuteBox.IsChecked != true;
+        DiscordTrackBox.IsEnabled = on;
+        DiscordVolumeBox.IsEnabled = on;
+    }
 
     private sealed class GameRow
     {

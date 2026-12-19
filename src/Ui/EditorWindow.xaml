@@ -57,7 +57,8 @@
         </DockPanel>
         <StackPanel Grid.Row="4" Margin="0,0,0,12">
             <TextBlock x:Name="FitText"/>
-            <StackPanel x:Name="AudioPanel" Orientation="Horizontal" Margin="0,8,0,0"/>
+            <TextBlock x:Name="AudioLabel" Text="Audio to include" Margin="0,8,0,0" Visibility="Collapsed"/>
+            <StackPanel x:Name="AudioPanel" Orientation="Horizontal" Margin="0,4,0,0"/>
         </StackPanel>
         <DockPanel Grid.Row="5" Margin="0,0,0,8">
             <TextBox x:Name="SizeBox" Width="80" DockPanel.Dock="Right" Margin="8,0,0,0" TextChanged="OnSizeChanged"/>

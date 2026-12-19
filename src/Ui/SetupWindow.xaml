@@ -35,14 +35,13 @@
                 </StackPanel>
                 <StackPanel x:Name="PageGames">
                     <StackPanel x:Name="GameList"/>
-                    <TextBlock Text="Other process names" Margin="0,8,0,0"/>
+                    <TextBlock Text="Other games you play" Margin="0,8,0,0"/>
                     <TextBox x:Name="ExtraProcessBox" AcceptsReturn="True" Height="70" VerticalScrollBarVisibility="Auto"/>
+                    <TextBlock Style="{StaticResource MutedText}" Text="Type the game's program name, such as Game.exe. One per line."/>
                     <CheckBox x:Name="DeathBox" Content="Save a clip when the log says a character died"/>
-                    <TextBlock Text="Character name contains"/>
-                    <TextBox x:Name="CharacterBox"/>
-                    <TextBlock Text="Seconds to keep after that line"/>
+                    <TextBlock Text="Seconds to record after a death"/>
                     <TextBox x:Name="PostRollBox"/>
-                    <TextBlock Style="{StaticResource MutedText}" Text="Keeps recording this long after the death, usually 10 seconds, even if you minimize. The clip list shows Processing until that finishes. Chat is ignored. You have died N times is the login counter, not a death. Leave the name blank to match every character in the log."/>
+                    <TextBlock Style="{StaticResource MutedText}" Text="Recording continues for this long after you die."/>
                 </StackPanel>
                 <StackPanel x:Name="PagePicture">
                     <TextBlock Text="Resolution"/>
@@ -64,29 +63,32 @@
                         <Button x:Name="QualLow" Content="Low" Click="OnQuality"/>
                         <Button x:Name="QualMed" Content="Medium" Click="OnQuality"/>
                         <Button x:Name="QualHigh" Content="High" Click="OnQuality"/>
-                        <Button x:Name="QualCustom" Content="Custom" Click="OnQuality"/>
                     </StackPanel>
                     <TextBlock Text="Codec"/>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <Button x:Name="CodecH264" Content="H.264" Click="OnCodec"/>
                         <Button x:Name="CodecAv1" Content="AV1" Click="OnCodec"/>
                     </StackPanel>
-                    <TextBlock Text="Custom bitrate, Mbps"/>
-                    <TextBox x:Name="MbpsBox" TextChanged="OnEstimate"/>
                     <TextBlock x:Name="PictureSummary" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
                 </StackPanel>
                 <StackPanel x:Name="PageSound">
                     <TextBlock Text="Game volume, percent"/>
                     <TextBox x:Name="GameVolumeBox"/>
-                    <CheckBox x:Name="MicBox" Content="Record the microphone on its own track"/>
+                    <StackPanel Orientation="Horizontal">
+                        <CheckBox x:Name="MicBox" Content="Record the microphone on its own track" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="MicMuteBox" Content="Mute microphone" Margin="16,4,0,8" VerticalAlignment="Center" Checked="OnMicMute" Unchecked="OnMicMute"/>
+                    </StackPanel>
                     <TextBlock Text="Microphone"/>
                     <ComboBox x:Name="MicDeviceBox" Margin="0,0,0,8"/>
                     <TextBlock Text="Microphone volume, percent"/>
                     <TextBox x:Name="MicVolumeBox"/>
-                    <CheckBox x:Name="DiscordTrackBox" Content="Record Discord on its own track"/>
+                    <StackPanel Orientation="Horizontal">
+                        <CheckBox x:Name="DiscordTrackBox" Content="Record Discord on its own track" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="DiscordMuteBox" Content="Mute Discord" Margin="16,4,0,8" VerticalAlignment="Center" Checked="OnDiscordMute" Unchecked="OnDiscordMute"/>
+                    </StackPanel>
                     <TextBlock Text="Discord volume, percent"/>
                     <TextBox x:Name="DiscordVolumeBox"/>
-                    <TextBlock Style="{StaticResource MutedText}" Text="Discord is everyone in the call as one mix. People cannot be split apart. Discord has to be open when the buffer starts. Volumes are 0 to 200."/>
+                    <TextBlock Style="{StaticResource MutedText}" Text="Discord is everyone in the call as one mix. People cannot be split apart. Discord has to be open when recording starts. Volumes are 0 to 200."/>
                 </StackPanel>
                 <StackPanel x:Name="PageClips">
                     <TextBlock Text="Save folder" Margin="0,0,0,4"/>
@@ -98,8 +100,9 @@
                         <TextBox x:Name="SaveFolderBox" Margin="0" Height="36"/>
                         <Button Grid.Column="1" Content="Browse" Height="36" MinWidth="84" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnBrowseFolder"/>
                     </Grid>
-                    <TextBlock Text="Buffer seconds"/>
+                    <TextBlock Text="Clip length, seconds"/>
                     <TextBox x:Name="BufferBox" TextChanged="OnEstimate"/>
+                    <TextBlock Style="{StaticResource MutedText}" Text="300 keeps the last 5 minutes."/>
                     <TextBlock Text="Discord size, MB"/>
                     <TextBox x:Name="DiscordBox"/>
                     <TextBlock Style="{StaticResource MutedText}" Text="The largest file Discord will take. A shorter clip stays smaller. 20 is free, 50 is Nitro Basic, 100 is a level 3 boosted server."/>

@@ -16,7 +16,7 @@ public static class AudioTracks
             [
                 "-v", "error",
                 "-select_streams", "a",
-                "-show_entries", "stream_tags=title",
+                "-show_entries", "stream_tags=title,name,handler_name",
                 "-of", "json",
                 file,
             ], redirectStdout: true);
@@ -29,9 +29,9 @@ public static class AudioTracks
             var index = 0;
             foreach (var stream in streams.EnumerateArray())
             {
-                var title = "Audio " + (index + 1);
-                if (stream.TryGetProperty("tags", out var tags) && tags.TryGetProperty("title", out var named))
-                    title = named.GetString() ?? title;
+                var title = index == 0 ? "Game" : "Audio " + (index + 1);
+                if (stream.TryGetProperty("tags", out var tags))
+                    title = Named(tags) ?? title;
                 tracks.Add(new AudioTrack(index, title));
                 index++;
             }
@@ -42,5 +42,27 @@ public static class AudioTracks
         {
             return [];
         }
+    }
+
+    private static string? Named(JsonElement tags)
+    {
+        foreach (var key in new[] { "title", "name" })
+        {
+            if (tags.TryGetProperty(key, out var named))
+            {
+                var text = named.GetString();
+                if (!string.IsNullOrWhiteSpace(text))
+                    return text;
+            }
+        }
+
+        if (tags.TryGetProperty("handler_name", out var handler))
+        {
+            var text = handler.GetString();
+            if (!string.IsNullOrWhiteSpace(text) && text != "SoundHandler" && text != "VideoHandler")
+                return text;
+        }
+
+        return null;
     }
 }

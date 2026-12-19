@@ -449,7 +449,9 @@ public partial class EditorWindow : ToolWindow
         _out = _duration;
         _audio.Clear();
         AudioPanel.Children.Clear();
-        foreach (var track in AudioTracks.Read(_ffprobe, _master))
+        var tracks = AudioTracks.Read(_ffprobe, _master);
+        AudioLabel.Visibility = tracks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var track in tracks)
         {
             var box = new CheckBox
             {

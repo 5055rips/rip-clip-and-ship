@@ -29,7 +29,7 @@ public static class CaptureArguments
             "-color_trc", "bt709",
             "-probesize", "32",
             "-analyzeduration", "0",
-            "-thread_queue_size", "1",
+            "-thread_queue_size", "8",
             "-i", framePipe,
         };
         var chains = new List<string>();
@@ -123,27 +123,52 @@ public static class CaptureArguments
         return args;
     }
 
-    public static IReadOnlyList<string> Remux(string transportStream, string mp4) =>
-    [
-        "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
-        "-i", transportStream,
-        "-c", "copy",
-        "-avoid_negative_ts", "make_zero",
-        "-movflags", "+faststart",
-        mp4,
-    ];
+    public static IReadOnlyList<string> Remux(string transportStream, string mp4, IReadOnlyList<string>? titles = null)
+    {
+        var args = new List<string>
+        {
+            "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
+            "-i", transportStream,
+            "-map", "0",
+            "-c", "copy",
+            "-avoid_negative_ts", "make_zero",
+        };
+        AddTitles(args, titles);
+        args.Add("-movflags");
+        args.Add("+faststart");
+        args.Add(mp4);
+        return args;
+    }
 
-    public static IReadOnlyList<string> TrimCopy(string source, string dest, double startSeconds, double endSeconds) =>
-    [
-        "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
-        "-ss", startSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
-        "-to", endSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
-        "-i", source,
-        "-c", "copy",
-        "-avoid_negative_ts", "make_zero",
-        "-movflags", "+faststart",
-        dest,
-    ];
+    public static IReadOnlyList<string> TrimCopy(string source, string dest, double startSeconds, double endSeconds, IReadOnlyList<string>? titles = null)
+    {
+        var args = new List<string>
+        {
+            "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
+            "-ss", startSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
+            "-to", endSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
+            "-i", source,
+            "-map", "0",
+            "-c", "copy",
+            "-avoid_negative_ts", "make_zero",
+        };
+        AddTitles(args, titles);
+        args.Add("-movflags");
+        args.Add("+faststart");
+        args.Add(dest);
+        return args;
+    }
+
+    private static void AddTitles(List<string> args, IReadOnlyList<string>? titles)
+    {
+        if (titles == null)
+            return;
+        for (var i = 0; i < titles.Count; i++)
+        {
+            args.Add("-metadata:s:a:" + i);
+            args.Add("title=" + titles[i]);
+        }
+    }
 
     public static IReadOnlyList<string> Fit(
         string source,

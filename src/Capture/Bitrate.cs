@@ -78,7 +78,6 @@ public static class Bitrate
             Codec = settings.Codec,
             Resolution = TierForHeight(encodedHeight),
             FrameRate = settings.FrameRate,
-            RecordMbps = settings.RecordMbps,
         }.EffectiveMbps;
 
     public static string LoadLabel(int height, int frameRate)
@@ -142,7 +141,6 @@ public static class Bitrate
         int screenWidth,
         int screenHeight,
         int bufferSeconds,
-        int customMbps,
         bool av1Available)
     {
         var label = resolution switch
@@ -159,19 +157,19 @@ public static class Bitrate
         var selectedHeight = asked > 0 ? asked : recordedHeight;
         var selectedTier = TierForHeight(selectedHeight);
         var recordedTier = TierForHeight(recordedHeight);
-        var selected = Rate(quality, codec, selectedTier, frameRate, customMbps);
+        var selected = Rate(quality, codec, selectedTier, frameRate);
         var line = quality + " at " + label + ", " + codec + ", " + fps + " fps. About " + Minute(selected) + " for each minute you save.";
-        if (av1Available && quality != "Custom")
+        if (av1Available)
         {
             var other = codec == "AV1" ? "H.264" : "AV1";
-            line += " " + other + " would be about " + Minute(Rate(quality, other, selectedTier, frameRate, customMbps)) + " a minute.";
+            line += " " + other + " would be about " + Minute(Rate(quality, other, selectedTier, frameRate)) + " a minute.";
         }
-        else if (!av1Available)
+        else
         {
             line += " This GPU encodes H.264.";
         }
 
-        long Memory(string tier) => BufferBytes((long)Rate(quality, codec, tier, frameRate, customMbps) * 1_000_000, seconds);
+        long Memory(string tier) => BufferBytes((long)Rate(quality, codec, tier, frameRate) * 1_000_000, seconds);
         var selectedBytes = Memory(selectedTier);
         var recordedBytes = Memory(recordedTier);
         line += " About " + FormatMegabytes(selectedBytes) + " of memory for " + seconds + " seconds. CPU load is " + LoadLabel(selectedHeight, frameRate) + ".";
@@ -201,30 +199,27 @@ public static class Bitrate
         return (videoBitsPerSecond + audioBitsPerSecond) / 8 * bufferSeconds;
     }
 
-    public static string Choices(string quality, string codec, string resolution, int frameRate, int customMbps, bool av1Available)
+    public static string Choices(string quality, string codec, string resolution, int frameRate, bool av1Available)
     {
-        var selected = Rate(quality, codec, resolution, frameRate, customMbps);
+        var selected = Rate(quality, codec, resolution, frameRate);
         var line = "About " + Minute(selected) + " for each minute you save.";
-        if (quality == "Custom")
-            line += " The rate is under Advanced, and both codecs use it.";
-        if (!av1Available || quality == "Custom")
+        if (!av1Available)
             return line;
 
         var otherCodec = codec == "AV1" ? "H.264" : "AV1";
-        var other = Rate(quality, otherCodec, resolution, frameRate, customMbps);
+        var other = Rate(quality, otherCodec, resolution, frameRate);
         if (other == selected)
             return line;
         return line + " " + otherCodec + " would be about " + Minute(other) + " a minute for a similar picture.";
     }
 
-    private static int Rate(string quality, string codec, string resolution, int frameRate, int customMbps) =>
+    private static int Rate(string quality, string codec, string resolution, int frameRate) =>
         new AppSettings
         {
             Quality = quality,
             Codec = codec,
             Resolution = resolution,
             FrameRate = frameRate,
-            RecordMbps = customMbps,
         }.EffectiveMbps;
 
     private static string Minute(int mbps) => FormatMegabytes(BufferBytes((long)mbps * 1_000_000, 60));

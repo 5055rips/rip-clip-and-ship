@@ -532,7 +532,7 @@ public sealed class AppHost : IDisposable
     {
         if (!_settings.AutoClipOnDeath)
             return;
-        if (!DeathLine.Matches(line, _settings.CharacterContains, out var name))
+        if (!DeathLine.Matches(line, out var name))
             return;
         if (Interlocked.CompareExchange(ref _deathBusy, 1, 0) != 0)
             return;
@@ -647,7 +647,8 @@ public sealed class AppHost : IDisposable
             try
             {
                 var fragmented = _settings.Codec == "AV1";
-                await Task.Run(() => ClipExport.Remux(ffmpeg, bytes, master, fragmented));
+                var titles = _capture.AudioTitles;
+                await Task.Run(() => ClipExport.Remux(ffmpeg, bytes, master, fragmented, titles));
             }
             catch (Exception ex)
             {

@@ -2,7 +2,7 @@ namespace RipClipShip.Export;
 
 public static class ClipExport
 {
-    public static string Remux(string ffmpeg, byte[] media, string mp4Path, bool fragmentedMp4 = false)
+    public static string Remux(string ffmpeg, byte[] media, string mp4Path, bool fragmentedMp4 = false, IReadOnlyList<string>? titles = null)
     {
         var folder = Path.GetDirectoryName(mp4Path)!;
         var tsPath = fragmentedMp4
@@ -12,7 +12,7 @@ public static class ClipExport
         File.WriteAllBytes(tsPath, media);
         try
         {
-            FfmpegRun.Run(ffmpeg, CaptureArguments.Remux(tsPath, mp4Path));
+            FfmpegRun.Run(ffmpeg, CaptureArguments.Remux(tsPath, mp4Path, titles));
         }
         finally
         {
@@ -24,7 +24,9 @@ public static class ClipExport
 
     public static string Trim(string ffmpeg, string source, string dest, double startSeconds, double endSeconds)
     {
-        FfmpegRun.Run(ffmpeg, CaptureArguments.TrimCopy(source, dest, startSeconds, endSeconds));
+        var probe = Path.Combine(Path.GetDirectoryName(ffmpeg) ?? "", "ffprobe.exe");
+        var titles = AudioTracks.Read(File.Exists(probe) ? probe : null, source).Select(track => track.Title).ToList();
+        FfmpegRun.Run(ffmpeg, CaptureArguments.TrimCopy(source, dest, startSeconds, endSeconds, titles));
         return dest;
     }
 
