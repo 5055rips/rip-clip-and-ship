@@ -2,138 +2,91 @@
   <img src="docs/banner.webp" alt="Rip Clip &amp; Ship">
 </p>
 
-<h1 align="center">Rip Clip &amp; Ship</h1>
-
-<p align="center">Save the last few minutes of gameplay, trim the highlight, and paste it straight into Discord. No watermarks, no accounts, and no extra bloat.</p>
-
-## Why use it
-
-Rip Clip &amp; Ship keeps a rolling buffer while you play. Hit a hotkey to save a clip, trim down to the good part, and copy the file to your clipboard so you can paste it into Discord.
-
-- **No watermarks or accounts**
-- **Automatic death clips for Path of Exile**, from new deaths in the game log after launch
-- **Discord exports** that reuse compatible video for full clips under your limit and compress larger clips to fit
-- **Separate audio tracks** for game audio, your microphone, and Discord
-- **Capture that stays outside the game**, with no injection, drivers, overlays, or memory reading
-
-## Recording and settings
-
-<table>
-<tr>
-<td valign="top">
-
-Recording captures only the game window, even in fullscreen. It stays attached when you switch away or minimize the game. If the game stops drawing, the last picture holds until new frames arrive. If Windows can't capture a game, try borderless windowed mode. The recorder won't switch to your desktop.
-
-Press `Ctrl+Alt+F9` to save a clip. The editor opens when you leave the game. You can change the hotkey in Settings.
-
-Video settings are easy to set to your preference, with an estimate of file size and RAM usage shown below. Clip length is how long a saved clip can be, and 5 minutes is the usual choice.
-
-You can also choose the save folder, the Discord size limit, and the volume. Microphone and Discord audio are off until you turn them on. Discord is recorded as everyone in the call together.
-
-</td>
-<td valign="top" width="340">
-
-<img src="docs/settings.png" alt="Settings, with the picture choices" width="320">
-
-</td>
-</tr>
-</table>
-
-## Preview and trimming
+<h1 align="center">You ripped? Let's see it.</h1>
 
 <p align="center">
-  <img src="docs/clip-list.png" alt="Clips saved in this session" width="860">
+  Rip Clip &amp; Ship automatically saves your Hardcore deaths in Path of Exile.<br>
+  Trim the replay and paste it straight into Discord.
 </p>
 
-Saved clips show up in this list, with a thumbnail, the time, and the length. Open a clip to trim it, or delete it.
+<p align="center">Free and open source for Windows. No account or watermark.</p>
 
 <p align="center">
-  <img src="docs/editor-view.png" alt="The editor, with a piece of the clip selected" width="860">
+  <strong><a href="https://github.com/5055rips/rip-clip-and-ship/releases/latest/download/RipClipShip-win-x64.zip">Download for Windows (x64)</a></strong>
+  &nbsp; | &nbsp; <a href="#getting-started">Getting started</a>
+  &nbsp; | &nbsp; <a href="https://github.com/5055rips/rip-clip-and-ship/releases/latest">Release notes</a>
 </p>
 
-Open a clip to play it back, then drag the ends of the timeline to keep the part you want. The start, length, and end of the selection are shown under the timeline.
+<p align="center">
+  <img src="docs/editor-view.png" alt="An eight-second gameplay highlight selected in the editor, with game and microphone audio and a 20 MB Discord limit" width="860">
+</p>
 
-Use the audio checkboxes to hear the mix you'll share on Discord. Clear them all for a silent copy. Your original keeps its separate tracks. The editor creates previews on demand and caches up to six finished previews (2 GB total).
+## From gameplay to Discord
 
-## Discord
+**Rip:** Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F9</kbd> to save up to the last five minutes of gameplay. The editor waits until you switch out of the game.
 
-Choose a size that your Discord account and channel accept. Use a preset or enter a custom limit.
+**Clip:** Drag the ends of the timeline to pick the part you want to keep. Choose which audio tracks to include and play it back.
 
-A full clip that fits and matches the selected codec keeps its original video. Precise trims and codec changes require re-encoding. Tight limits may reduce resolution or frame rate. If the copy still won't fit, shorten the selection or raise the limit.
+**Ship:** Set your upload limit and click **Copy for Discord**. Paste the clip into chat with <kbd>Ctrl</kbd> + <kbd>V</kbd>. You still have the original if you want to make another cut.
 
-Copy for Discord puts the file on your clipboard. Go to the channel you want to share the video in and paste it in (Ctrl+V).
+<p align="center">
+  <img src="docs/clip-list.png" alt="Three saved Path of Exile clips with gameplay thumbnails, capture times and durations" width="860">
+</p>
 
-## Path of Exile death clips
+### Automatic death clips for Path of Exile
 
-When you play Path of Exile, the app watches the game log and saves a clip when you die. It reads lines written after the app starts. A death looks like one of these:
+When you die in Path of Exile, Rip Clip & Ship saves a replay so you can go back and see what killed you. By default, the clip ends ten seconds after you die. You can change that in Settings.
 
-```
-[INFO Client 101948] : Name has been slain.
-[INFO Client 101948] : Name has committed suicide.
-```
+## Choose what you share
 
-All other lines are ignored.
+<a href="docs/settings.png"><img align="right" src="docs/settings.png" alt="Recording settings for resolution, frame rate, quality, codec and replay length" width="36%"></a>
 
-## Updates
+If you recorded a boss fight while chatting with friends, you can **leave the call out of the clip** and keep the game audio. Your mic and Discord each get a separate track if you enable them in Settings. Both are off by default.
 
-<table>
-<tr>
-<td valign="top" width="360">
+The recorder captures **only the game window**, even when you switch to another app. Your clips stay on your PC until you share them. Rip Clip & Ship doesn't inject code into games, read game memory, or add an overlay.
 
-<img src="docs/update.png" alt="An update ready to install" width="340">
+The default is **1080p at 60 fps**. Depending on your GPU, you can record at up to 4K and 120 fps using H.264 or AV1. You can compare estimated memory use and file sizes in Settings.
 
-</td>
-<td valign="top">
+For Discord, pick a file size preset or enter your own limit. The app compresses larger clips for you. If the full recording already fits and matches your chosen codec, the video keeps its original quality.
 
-- Checks for updates roughly every six hours.
-- Shows the release notes first, and downloads or installs only after you choose Download and install. Later skips that version.
+<br clear="right">
 
-</td>
-</tr>
-</table>
+## Getting started
 
-## What it does not do
+You'll need **Windows 10 22H2 or Windows 11** and an NVIDIA, AMD, or Intel GPU with hardware video encoding.
 
-- Does not inject into games, install drivers, or draw in-game overlays.
-- Does not read game memory.
-- Does not upload your clips or settings.
-- Does not split Discord audio by individual speaker.
+1. [Download the Windows ZIP](https://github.com/5055rips/rip-clip-and-ship/releases/latest/download/RipClipShip-win-x64.zip) and extract it into its own empty folder.
+2. Run `RipClipShip.exe` and choose the games you want to record. If a game isn't listed, enter its executable name, such as `Game.exe`.
+3. Launch your game and press `Ctrl+Alt+F9` to save your first clip. You'll find it in `Videos\Rips` by default.
 
-## Defaults
+> [!WARNING]
+> **Upgrading from v0.1.20 or earlier?** If the app shares a folder with other files, skip the in-app update. Older updaters can delete unrelated files. Exit the app from the system tray and extract the new ZIP into a separate, empty folder.
 
-- Video: 1080p, 60 fps, Medium quality (about 435 MB of encoded media for five minutes, plus container, capture and playback buffers)
-- Hotkey: Ctrl+Alt+F9
-- Discord limit: 20 MB
-- Optional tracks: Mic and Discord audio off until enabled
-- Auto-clip: Path of Exile death detection enabled
+<details>
+<summary><strong>Recording tips and troubleshooting</strong></summary>
 
-## Requirements
+- **Missing game footage?** Check that the game's executable is listed in Settings. Try borderless windowed mode if fullscreen capture doesn't work. If a minimized game stops rendering, the last frame stays on screen until the game resumes.
+- **Missing Discord audio?** Open Discord before recording starts. Everyone in the call shares one track, separate from your microphone.
+- **Missing death clips?** Open Advanced in Settings and check the path to Path of Exile's `Client.txt`. Only new log entries trigger clips.
+- **Want a different hotkey or save folder?** Change either in Settings. The app stores your preferences in `%AppData%\RipClipShip`.
 
-- Windows 10 22H2 or Windows 11
-- GPU with hardware encoding support (NVIDIA, AMD, or Intel)
-- .NET 8 SDK (only if building from source)
+</details>
 
-## Install
+<details>
+<summary><strong>Verify the download</strong></summary>
 
-1. Download [RipClipShip-win-x64.zip](https://github.com/5055rips/rip-clip-and-ship/releases) from Releases.
-2. Extract it into its own empty folder and run `RipClipShip.exe`. If upgrading from an older version in a shared folder, exit the tray app and extract the new ZIP into a separate folder. Older updaters can remove unrelated files.
-
-- Clips: `Videos\Rips`
-- Settings: `%AppData%\RipClipShip`
-
-The app isn't code-signed, so Windows SmartScreen may warn you on first launch.
-
-## Verify the download
-
-Each release includes `SHA256SUMS.txt` with the SHA-256 of `RipClipShip-win-x64.zip`. Verify it in PowerShell:
+The app isn't code-signed, so Windows SmartScreen may warn you on first launch. Compare the hash from this PowerShell command with `SHA256SUMS.txt` on the [same release](https://github.com/5055rips/rip-clip-and-ship/releases):
 
 ```powershell
 Get-FileHash .\RipClipShip-win-x64.zip -Algorithm SHA256
 ```
 
-## Build from source
+</details>
 
-Requires the .NET 8 SDK:
+<details>
+<summary><strong>Build from source</strong></summary>
+
+Rip Clip & Ship uses C#, WPF and FFmpeg. To build on Windows, install the .NET 8 SDK and run:
 
 ```powershell
 dotnet test tests/RipClipShip.Tests/RipClipShip.Tests.csproj -c Release
@@ -153,11 +106,7 @@ dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained tru
 
 `tools/fetch-ffmpeg.ps1` downloads and verifies FFmpeg. If the `ffmpeg` folder isn't next to `RipClipShip.exe` on first launch, the app fetches it then. Local builds may have different zip hashes than GitHub releases because archive timestamps differ.
 
-## Tech stack
-
-- C# / WPF on .NET 8
-- FFmpeg
-- Hardware video encoding (NVIDIA, AMD, Intel)
+</details>
 
 ## License and security
 
