@@ -86,9 +86,9 @@ internal static class ObsConfig
 
         [BasicWindow]
         PreviewEnabled=false
-        SysTrayEnabled=true
-        SysTrayWhenStarted=true
-        SysTrayMinimizeToTray=true
+        SysTrayEnabled=false
+        SysTrayWhenStarted=false
+        SysTrayMinimizeToTray=false
         WarnBeforeStartingStream=false
         WarnBeforeStoppingStream=false
         WarnBeforeStoppingRecord=false

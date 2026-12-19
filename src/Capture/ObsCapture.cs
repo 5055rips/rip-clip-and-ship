@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
+using RipClipShip.Native;
 
 namespace RipClipShip.Capture;
 
@@ -158,11 +159,13 @@ internal sealed class ObsCapture : IDisposable
             var port = FreePort();
             var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
             process = Launch(port, password);
+            HideObsWindows(process);
             socket = Connect(port, password, process, cancel);
-            var status = WaitReady(socket, cancel);
-            if (status.ValueKind != JsonValueKind.Object || !status.TryGetProperty("outputActive", out var active) || !active.GetBoolean())
-                socket.RequestAsync("StartReplayBuffer", cancel).GetAwaiter().GetResult();
+            WaitReady(socket, cancel);
+            HideObsWindows(process);
             var notice = WaitForPicture(socket, hookReady, staleHook, cancel);
+            socket.RequestAsync("StartReplayBuffer", cancel).GetAwaiter().GetResult();
+            HideObsWindows(process);
 
             var titles = new List<string> { "Game" };
             if (micId != null)
@@ -218,9 +221,9 @@ internal sealed class ObsCapture : IDisposable
         foreach (var arg in new[]
         {
             "--portable", "--multi", "--disable-updater", "--disable-missing-files-check",
-            "--minimize-to-tray", "--disable-shutdown-check",
+            "--disable-shutdown-check",
             "--profile", ObsConfig.Profile, "--collection", ObsConfig.Profile,
-            "--scene", ObsConfig.Scene, "--startreplaybuffer",
+            "--scene", ObsConfig.Scene,
             "--websocket_port", port.ToString(), "--websocket_password", password, "--websocket_ipv4_only",
         })
             start.ArgumentList.Add(arg);
@@ -321,38 +324,75 @@ internal sealed class ObsCapture : IDisposable
 
     private static string? WaitForPicture(ObsSocket socket, bool hookReady, bool staleHook, CancellationToken cancel)
     {
+        // A game that already loaded the older shared hook cannot switch to the
+        // portable hook until it restarts. Record the window immediately.
+        if (staleHook || !hookReady)
+        {
+            UseWindowCapture(socket, cancel);
+            if (!WaitForSource(socket, "Window Capture", cancel))
+                throw new InvalidOperationException("Game Capture could not see the game window.");
+            return "Path of Exile is still using an older OBS capture file. Recording the game window. Restart the game to use Game Capture.";
+        }
+
+        if (WaitForSource(socket, "Game Capture", cancel))
+            return null;
+
+        UseWindowCapture(socket, cancel);
+        if (!WaitForSource(socket, "Window Capture", cancel))
+            throw new InvalidOperationException("Game Capture could not see the game.");
+        return "Game Capture could not see the game. Recording the game window.";
+    }
+
+    private static bool WaitForSource(ObsSocket socket, string sourceName, CancellationToken cancel)
+    {
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(6);
         while (DateTime.UtcNow < deadline)
         {
             cancel.ThrowIfCancellationRequested();
-            if (GameCaptureReady())
-                return null;
+            if (SourceHasPicture(socket, sourceName, cancel))
+                return true;
             Thread.Sleep(200);
         }
 
-        UseWindowCapture(socket, cancel);
-        if (staleHook || !hookReady)
-            return "Game Capture could not see the game because Path of Exile is still using an older OBS capture file. Recording the game window. Restart the game to use Game Capture.";
-        return "Game Capture could not see the game. Recording the game window.";
+        return false;
     }
 
-    private static bool GameCaptureReady()
+    private static bool SourceHasPicture(ObsSocket socket, string sourceName, CancellationToken cancel)
     {
-        var logs = Path.Combine(ObsConfig.ConfigRoot(ObsPortable.Root), "logs");
-        if (!Directory.Exists(logs))
+        var list = socket.RequestAsync("GetSceneItemList", cancel, new { sceneName = ObsConfig.Scene }).GetAwaiter().GetResult();
+        if (list.ValueKind != JsonValueKind.Object || !list.TryGetProperty("sceneItems", out var items))
             return false;
-        var latest = new DirectoryInfo(logs).GetFiles("*.txt").OrderByDescending(file => file.LastWriteTimeUtc).FirstOrDefault();
-        if (latest == null)
-            return false;
+        foreach (var item in items.EnumerateArray())
+        {
+            var name = item.TryGetProperty("sourceName", out var source) ? source.GetString() : null;
+            if (name != sourceName || !item.TryGetProperty("sceneItemTransform", out var transform))
+                continue;
+            var width = transform.TryGetProperty("sourceWidth", out var w) ? w.GetDouble() : 0;
+            var height = transform.TryGetProperty("sourceHeight", out var h) ? h.GetDouble() : 0;
+            return width >= 64 && height >= 64;
+        }
+
+        return false;
+    }
+
+    private static void HideObsWindows(Process process)
+    {
         try
         {
-            var text = File.ReadAllText(latest.FullName);
-            return text.Contains("shared texture capture successful", StringComparison.Ordinal)
-                || text.Contains("memory capture successful", StringComparison.Ordinal);
+            if (process.HasExited)
+                return;
+            var pid = (uint)process.Id;
+            User32.EnumWindows((hwnd, _) =>
+            {
+                User32.GetWindowThreadProcessId(hwnd, out var windowPid);
+                if (windowPid == pid)
+                    User32.ShowWindow(hwnd, User32.HideWindow);
+                return true;
+            }, IntPtr.Zero);
         }
-        catch (IOException)
+        catch (InvalidOperationException)
         {
-            return false;
+            // The process exited while its windows were being hidden.
         }
     }
 
