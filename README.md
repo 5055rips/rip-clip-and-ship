@@ -41,7 +41,7 @@ When you die in Path of Exile, Rip Clip & Ship saves a replay so you can go back
 
 <a href="docs/settings.png"><img align="right" src="docs/settings.png" alt="Recording settings for resolution, frame rate, quality, codec and replay length" width="36%"></a>
 
-If you recorded a boss fight while chatting with friends, you can **leave the call out of the clip** and keep the game audio. Your mic and Discord each get a separate track if you enable them in Settings. Both are off by default.
+If you recorded a boss fight while chatting with friends, you can leave the call out of the clip and keep the game audio. Your mic and Discord each get a separate track if you enable them in Settings. Both are off by default.
 
 The recorder captures **only the game window**, even when you switch to another app. Your clips stay on your PC until you share them. Rip Clip & Ship doesn't inject code into games, read game memory, or add an overlay.
 
