@@ -16,16 +16,15 @@ public sealed class AppHost : IDisposable
     private ClientLogWatch? _logs;
     private GlobalHotkey? _hotkey;
     private EditorWindow? _editor;
-    private EditorWindow? _pending;
+    private readonly ClipSaveState _save = new();
+    private CancellationTokenSource? _postRoll;
+    private string? _savingPath;
     private DispatcherTimer? _tipTimer;
     private DispatcherTimer? _updateTimer;
     private int _checking;
     private bool _updateOpen;
     private bool _paused;
     private bool _focused;
-    private int _deathBusy;
-    private int _deathHold;
-    private int _saving;
     private bool _exitAfterSave;
     private static System.Drawing.Bitmap? _iconBitmap;
     private static System.Drawing.Icon? _icon;
@@ -147,6 +146,7 @@ public sealed class AppHost : IDisposable
         _showListener?.Join(500);
         _tipTimer?.Stop();
         _updateTimer?.Stop();
+        _postRoll?.Cancel();
         _logs?.Dispose();
         _games?.Dispose();
         _hotkey?.Dispose();
@@ -203,6 +203,7 @@ public sealed class AppHost : IDisposable
             _paused = pause.Checked;
             if (_paused)
             {
+                _postRoll?.Cancel();
                 _capture?.Stop();
                 _startFailedAt = DateTime.MinValue;
             }
@@ -220,7 +221,7 @@ public sealed class AppHost : IDisposable
         menu.Items.Add("Open log", null, (_, _) => OpenFolder(SettingsStore.DirectoryPath));
         menu.Items.Add("Exit", null, (_, _) =>
         {
-            if (Volatile.Read(ref _saving) == 0)
+            if (!_save.Active)
                 System.Windows.Application.Current.Shutdown();
             else
             {
@@ -316,6 +317,7 @@ public sealed class AppHost : IDisposable
         if (restart)
         {
             _microphone = null;
+            _postRoll?.Cancel();
             _capture?.Stop();
             _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
@@ -400,29 +402,74 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    private void OpenClips()
+    private void OpenClips(bool automatic = false)
     {
-        var window = _editor ?? _pending;
-        if (window != null)
+        var window = _editor;
+        if (window == null)
         {
-            ShowEditor(window);
-            window.ShowPicker();
-            return;
+            window = CreateEditor();
+            for (var i = _save.Deferred.Count - 1; i >= 0; i--)
+            {
+                var clip = _save.Deferred[i];
+                window.AddClip(clip.Path, clip.Seconds);
+            }
+            // Initializing the first WPF window can outlast a quick alt-tab.
+            if (automatic && _games?.IsInFront() == true)
+            {
+                window.Close();
+                return;
+            }
+            _editor = window;
+            _save.EditorOpened();
+            _ = LoadSavedClips(window, _settings.SaveFolder);
         }
 
-        window = CreateEditor();
+        if (_save.Active)
+            window.ShowProcessing(_savingPath == null ? _save.RemainingSeconds(Environment.TickCount64) : 0);
+        window.ShowLibrary();
+        window.Topmost = true;
+        window.Show();
+        window.Activate();
+        window.Topmost = false;
+    }
+
+    private async Task LoadSavedClips(EditorWindow window, string folder)
+    {
         try
         {
-            foreach (var file in SavedClips(_settings.SaveFolder))
+            // Paint the live card first, even on a slow drive or in a large library.
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (_editor != window)
+                return;
+            var known = window.LibraryPaths();
+            var files = await Task.Run(() => SavedClips(folder).ToArray());
+            if (_editor != window)
+                return;
+
+            // Don't re-add a deferred clip deleted during enumeration, or a new
+            // save that published its file before its UI continuation ran.
+            known.UnionWith(window.LibraryPaths());
+            if (_savingPath != null)
+                known.Add(_savingPath);
+            var added = 0;
+            foreach (var file in files)
+            {
+                if (!known.Add(file))
+                    continue;
                 window.AddClip(file, 1);
+                if (++added % 24 == 0)
+                {
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    if (_editor != window)
+                        return;
+                }
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            Balloon("Cannot open the clips folder. " + ex.Message);
+            if (_editor == window)
+                Balloon("Cannot open the clips folder. " + ex.Message);
         }
-
-        window.ShowLibrary();
-        ShowEditor(window);
     }
 
     private static IEnumerable<string> SavedClips(string folder)
@@ -449,36 +496,22 @@ public sealed class AppHost : IDisposable
         {
             if (_editor == window)
                 _editor = null;
-            if (_pending == window)
-                _pending = null;
         };
         return window;
     }
 
     private void RevealEditor()
     {
-        if (_pending == null)
+        // A queued Left event can arrive after the user returned to the game.
+        if (_closing || _exitAfterSave || _editor != null || !_save.NeedsEditor || _games?.IsInFront() == true)
             return;
-        ShowEditor(_pending);
-    }
-
-    private void ShowEditor(EditorWindow window)
-    {
-        _pending = null;
-        _editor = window;
-        var reveal = !window.IsVisible;
-        window.Topmost = true;
-        window.Show();
-        window.Activate();
-        window.Topmost = false;
-        if (reveal)
-            window.ShowPicker();
+        OpenClips(automatic: true);
     }
 
     private void OnFocus(bool focused)
     {
         _focused = focused;
-        if (_paused)
+        if (_paused || _save.IsDeath)
             return;
         if (focused)
             TryStart();
@@ -556,111 +589,95 @@ public sealed class AppHost : IDisposable
 
     private void OnLogLine(string line)
     {
-        if (!_settings.AutoClipOnDeath)
+        if (!_settings.AutoClipOnDeath || !DeathLine.Matches(line, out var name))
             return;
-        if (!DeathLine.Matches(line, out var name))
-            return;
-        if (Interlocked.CompareExchange(ref _deathBusy, 1, 0) != 0)
-            return;
-        _ = ClipAfterDeath(name);
+        // Log callbacks run off-thread. Measure from detection, but serialize
+        // both save entry points and every UI transition on the dispatcher.
+        var detected = Environment.TickCount64;
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => _ = SaveClip(name, detected));
     }
 
-    private async Task ClipAfterDeath(string name)
+    private async Task RecordPostRoll()
     {
-        var dispatcher = System.Windows.Application.Current.Dispatcher;
-        _ = dispatcher.BeginInvoke(CueIfRecording);
-        void OnLeft() => dispatcher.BeginInvoke(ShowDeathProcessing);
-        Interlocked.Exchange(ref _deathHold, 1);
+        using var cancel = new CancellationTokenSource();
+        _postRoll = cancel;
         try
         {
-            var seconds = Math.Clamp(_settings.DeathPostRollSeconds, 0, 15);
-            if (seconds > 0 && _games != null)
+            while (true)
             {
-                _games.Left += OnLeft;
-                try
-                {
-                    if (!_games.IsInFront())
-                        await dispatcher.InvokeAsync(ShowDeathProcessing);
-                    await Task.Delay(TimeSpan.FromSeconds(seconds));
-                }
-                finally
-                {
-                    _games.Left -= OnLeft;
-                }
+                cancel.Token.ThrowIfCancellationRequested();
+                var now = Environment.TickCount64;
+                var remaining = _save.RemainingMilliseconds(now);
+                if (remaining == 0 || _capture?.IsRunning != true)
+                    return;
+                _editor?.ShowProcessing(_save.RemainingSeconds(now));
+                // Wake at the next whole-second boundary, without accumulating
+                // dispatcher delays or extending the capture for a late tick.
+                await Task.Delay((remaining - 1) % 1000 + 1, cancel.Token);
             }
-
-            await dispatcher.InvokeAsync(() => SaveClip(name)).Task.Unwrap();
-        }
-        catch (Exception ex)
-        {
-            Log(ex.Message);
-            _ = dispatcher.BeginInvoke(ClearDeathProcessing);
         }
         finally
         {
-            Interlocked.Exchange(ref _deathHold, 0);
-            Interlocked.Exchange(ref _deathBusy, 0);
-            if (!_closing)
-                _ = dispatcher.BeginInvoke(UpdateTip);
+            _postRoll = null;
         }
     }
 
-    private void CueIfRecording()
+    private async Task SaveClip(string? character, long? detected = null)
     {
-        if (_ffmpeg == null || _capture == null)
+        if (_closing || _exitAfterSave)
             return;
-        if (!_capture.IsRunning && _capture.Ring.DurationSeconds < 0.25)
-            return;
-        ClipCue.Play();
-    }
-
-    private void ShowDeathProcessing()
-    {
-        var window = _editor ?? _pending ?? CreateEditor();
-        window.ShowProcessing();
-        ShowEditor(window);
-    }
-
-    private void ClearDeathProcessing() => (_editor ?? _pending)?.ClearProcessing();
-
-    private async Task SaveClip(string? character)
-    {
-        if (Interlocked.Exchange(ref _saving, 1) == 1)
+        if (!_save.TryBegin(character != null, detected ?? Environment.TickCount64,
+                            _settings.DeathPostRollSeconds, _editor != null))
         {
-            ClearDeathProcessing();
-            Balloon("Still saving the last clip.");
+            if (character == null || !_save.IsDeath)
+                Balloon("Still saving the last clip.");
             return;
         }
+        string? savedPath = null;
+        double savedSeconds = 0;
         try
         {
             if (_capture == null || _ffmpeg == null)
             {
-                ClearDeathProcessing();
                 Balloon("The recorder didn't download. Open the app again when you're online.");
                 return;
             }
 
-            // Pin the recording identity before yielding. Restarting capture must
-            // never substitute a different game's ring or track list in a save.
             var capture = _capture;
             var ring = capture.Ring;
+            var buffered = ring.DurationSeconds >= 0.25;
+            var recording = buffered || capture.IsRunning;
+            if (character != null && recording)
+            {
+                ClipCue.Play();
+                if (_save.RemainingMilliseconds(Environment.TickCount64) > 0)
+                {
+                    RevealEditor();
+                    await RecordPostRoll();
+                    if (_closing || !ReferenceEquals(capture.Ring, ring))
+                        return;
+                }
+            }
+
+            // Pin the recording identity before yielding. Restarting capture must
+            // never substitute a different game's ring or track list in a save.
             var button = capture.RecordedSeconds;
             var ffmpeg = _ffmpeg;
             var titles = capture.AudioTitles;
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff");
             var master = Path.Combine(_settings.SaveFolder, stamp + ".mp4");
-            var heard = false;
-            if (character == null && ring.DurationSeconds >= 0.25)
-            {
+            _savingPath = master;
+            if (character == null && buffered)
                 ClipCue.Play();
-                heard = true;
-            }
 
-            var snapshot = await Task.Run(() => capture.SnapshotAt(ring, button));
+            _editor?.ShowProcessing(0);
+            var snapshotTask = Task.Run(() => capture.SnapshotAt(ring, button));
+            if (recording)
+                RevealEditor();
+            var snapshot = await snapshotTask;
             var duration = snapshot.DurationSeconds;
             if (snapshot.Length == 0 || duration <= 0)
             {
-                ClearDeathProcessing();
                 Log("save skipped bytes=" + snapshot.Length + " running=" + capture.IsRunning + " seconds=" + duration.ToString("0.00"));
                 var why = _capture.IsRunning
                     ? "Still buffering. Press the hotkey again in a second."
@@ -671,51 +688,59 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
-            if (character == null && !heard)
+            if (character == null && !buffered)
                 ClipCue.Play();
             await Task.Run(() => ClipExport.Remux(ffmpeg, snapshot, master, ring is Mp4Ring, titles));
             if (_exitAfterSave || _closing)
                 return;
 
-            var seconds = Math.Max(1, duration);
-            var window = _editor ?? _pending ?? CreateEditor();
-            window.ClearProcessing();
-            window.AddClip(master, seconds);
-            var count = window.ClipCount;
-            var saved = count == 1 ? "Clip saved." : count + " clips saved.";
+            savedPath = master;
+            savedSeconds = Math.Max(1, duration);
+            _editor?.AddSavedClip(master, savedSeconds);
+            // The library includes historical files, not just this session's saves.
+            var saved = "Clip saved.";
             var late = button - snapshot.LatestSeconds;
             if (late > 0.1)
             {
                 saved += $" Encoder fell behind by {late:0.0}s.";
                 Log(saved);
             }
-            if (_games?.IsInFront() == true && _editor == null)
+            if (_save.NeedsEditor && _games?.IsInFront() == true)
             {
-                _pending = window;
                 Balloon(character == null
                     ? saved + " The editor opens when you leave the game."
                     : character + " died. " + saved + " The editor opens when you leave the game.");
             }
             else
             {
-                ShowEditor(window);
                 if (character != null)
                     Balloon(character + " died. " + saved);
-                else if (count > 1 || late > 0.1)
+                else if (late > 0.1)
                     Balloon(saved);
             }
         }
+        catch (OperationCanceledException)
+        {
+            // Pausing or restarting capture invalidates this post-roll.
+        }
         catch (Exception ex)
         {
-            ClearDeathProcessing();
             Balloon("Could not save the clip. " + ex.Message);
             Log(ex.Message);
         }
         finally
         {
-            Interlocked.Exchange(ref _saving, 0);
+            _savingPath = null;
+            _save.Finish(savedPath, savedSeconds);
+            _editor?.ClearProcessing();
             if (_exitAfterSave)
                 System.Windows.Application.Current.Shutdown();
+            else if (!_closing)
+            {
+                RevealEditor();
+                if (character != null)
+                    _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(UpdateTip);
+            }
         }
     }
 
@@ -723,22 +748,23 @@ public sealed class AppHost : IDisposable
     {
         if (_tray == null)
             return;
-        if (_pending != null && _games?.IsInFront() != true)
-            RevealEditor();
+        RevealEditor();
         if (!_paused && _capture != null && !_exitAfterSave)
         {
             var foreground = _games?.ForegroundId() ?? 0;
             var pid = _capture.GameProcessId;
-            var holding = Volatile.Read(ref _deathHold) != 0;
+            var holding = _save.IsDeath;
             // Focus loss is not an exit notification. Poll the captured PID
             // even after alt-tab, and switch when another watched game wins focus.
-            if (pid != 0 && (!_capture.IsRunning ||
-                (!holding && (!GameWindow.IsWatched(pid, _settings.WatchedProcesses) ||
-                              (foreground != 0 && foreground != pid)))))
+            // If the encoder exits during post-roll, save the available frames
+            // first. Stop() replaces the ring and would lose the whole death.
+            if (!holding && pid != 0 && (!_capture.IsRunning ||
+                !GameWindow.IsWatched(pid, _settings.WatchedProcesses) ||
+                (foreground != 0 && foreground != pid)))
                 _capture.Stop();
             if (_capture.IsRunning)
             {
-                if (!holding && Volatile.Read(ref _saving) == 0 && _capture.SourceChanged(_settings))
+                if (!_save.Active && _capture.SourceChanged(_settings))
                 {
                     _capture.Stop();
                     TryStart(pid);

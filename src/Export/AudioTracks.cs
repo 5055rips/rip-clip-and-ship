@@ -6,7 +6,7 @@ namespace RipClipShip.Export;
 
 public readonly record struct AudioTrack(int Index, string Title);
 
-internal sealed record ClipMetadata(double Duration, bool IsAv1, IReadOnlyList<AudioTrack>? Tracks);
+internal sealed record ClipMetadata(double Duration, bool IsAv1, IReadOnlyList<AudioTrack>? Tracks, int Width, int Height);
 
 public static class AudioTracks
 {
@@ -19,7 +19,7 @@ public static class AudioTracks
         if (!File.Exists(file))
             throw new FileNotFoundException("The original clip is no longer available.", file);
         var metadata = Probe(ffprobe, file);
-        if (metadata is { Duration: > 0 })
+        if (metadata is { Duration: > 0, Width: > 0, Height: > 0 })
             return metadata;
 
         // Some installations only have ffmpeg. Its input summary also lists the streams.
@@ -30,9 +30,14 @@ public static class AudioTracks
         var streams = summary.Split('\n').Where(line => line.TrimStart().StartsWith("Stream #0:", StringComparison.Ordinal)).ToArray();
         var tracks = streams.Where(line => line.Contains("Audio:", StringComparison.Ordinal))
             .Select((_, index) => new AudioTrack(index, "Audio " + (index + 1))).ToArray();
+        var video = streams.FirstOrDefault(line => line.Contains("Video:", StringComparison.Ordinal)) ?? "";
+        // Stream IDs such as [0x1] precede the picture dimensions.
+        var size = Regex.Match(video, @"\b([1-9]\d{0,5})x([1-9]\d{0,5})\b");
+        int.TryParse(size.Groups[1].Value, out var width);
+        int.TryParse(size.Groups[2].Value, out var height);
         return new ClipMetadata(time.TotalSeconds,
             metadata?.IsAv1 ?? streams.Any(line => line.Contains("Video: av1", StringComparison.Ordinal)),
-            metadata?.Tracks ?? (streams.Length == 0 ? null : tracks));
+            metadata?.Tracks ?? (streams.Length == 0 ? null : tracks), width, height);
     }
 
     private static ClipMetadata? Probe(string? ffprobe, string file)
@@ -44,7 +49,7 @@ public static class AudioTracks
             var json = RunProbe(ffprobe,
             [
                 "-v", "error",
-                "-show_entries", "format=duration:stream=codec_type,codec_name:stream_tags=title,name,handler_name",
+                "-show_entries", "format=duration:stream=codec_type,codec_name,width,height:stream_tags=title,name,handler_name",
                 "-of", "json",
                 file,
             ]);
@@ -58,12 +63,20 @@ public static class AudioTracks
                 seconds = 0;
             var tracks = new List<AudioTrack>();
             var av1 = false;
+            int width = 0, height = 0;
             foreach (var stream in streams.EnumerateArray())
             {
                 if (!stream.TryGetProperty("codec_type", out var kind))
                     continue;
-                if (kind.GetString() == "video" && stream.TryGetProperty("codec_name", out var codec))
-                    av1 |= codec.GetString() == "av1";
+                if (kind.GetString() == "video" && width == 0)
+                {
+                    av1 = stream.TryGetProperty("codec_name", out var codec) && codec.GetString() == "av1";
+                    if (stream.TryGetProperty("width", out var w) && stream.TryGetProperty("height", out var h))
+                    {
+                        width = w.GetInt32();
+                        height = h.GetInt32();
+                    }
+                }
                 if (kind.GetString() != "audio")
                     continue;
                 var index = tracks.Count;
@@ -73,7 +86,7 @@ public static class AudioTracks
                 tracks.Add(new AudioTrack(index, title));
             }
 
-            return new ClipMetadata(seconds, av1, tracks);
+            return new ClipMetadata(seconds, av1, tracks, width, height);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or FfmpegException or System.ComponentModel.Win32Exception)
         {

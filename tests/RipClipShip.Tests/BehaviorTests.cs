@@ -78,7 +78,6 @@ public class BitrateTests
         var probeAt = args.ToList().IndexOf("-probesize");
         Assert.True(probeAt >= 0 && int.Parse(args[probeAt + 1]) > 1920 * 1080);
         Assert.DoesNotContain("-use_wallclock_as_timestamps", args);
-        Assert.Contains("passthrough", CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, hardwareDecode: true));
         Assert.Contains("passthrough", CaptureArguments.Fit("in.mp4", "out.mp4", EncoderKind.Nvenc, 2_000_000));
         Assert.DoesNotContain(args, arg => arg.Contains("fps=60", StringComparison.Ordinal));
         Assert.Contains("12000k", args);
@@ -105,22 +104,6 @@ public class BitrateTests
         Assert.Contains("qres", share);
         var fit = CaptureArguments.Fit("in.mp4", "out.mp4", EncoderKind.Qsv, 2_000_000, codec: "AV1");
         Assert.Contains(fit, arg => arg.Contains("av1_qsv", StringComparison.Ordinal));
-        var preview = CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, hardwareDecode: true);
-        Assert.Contains("av1_cuvid", preview);
-        Assert.Contains("h264_nvenc", preview);
-        Assert.DoesNotContain(preview, arg => arg.Contains("720", StringComparison.Ordinal));
-        Assert.Contains("16000k", CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, true, 16000));
-        Assert.Contains("scale=in_range=tv:out_range=pc", preview);
-        Assert.Contains(preview, arg => arg.Contains("video_full_range_flag=1", StringComparison.Ordinal));
-        var mixed = CaptureArguments.Preview("in.mp4", "out.mp4", EncoderKind.Nvenc, hardwareDecode: true, audioTracks: 3);
-        Assert.Contains(mixed, arg => arg.Contains("amix=inputs=3", StringComparison.Ordinal));
-        Assert.DoesNotContain("0:a?", mixed);
-        Assert.Contains("aac", mixed);
-        var copied = CaptureArguments.PreviewMix("in.mp4", "out.mp4", 3);
-        Assert.Contains("copy", copied);
-        Assert.Contains(copied, arg => arg.Contains("amix=inputs=3", StringComparison.Ordinal));
-        Assert.InRange(Bitrate.PreviewKbps(3440, 1440), 20000, 28000);
-        Assert.DoesNotContain("av1_nvenc", preview);
         var still = ClipExport.Still("clip.mp4");
         Assert.Contains("pipe:1", still);
         Assert.Contains("mjpeg", still);
@@ -270,17 +253,6 @@ public class BitrateTests
         process.WaitForExit();
         Assert.True(int.TryParse(text.Trim(), out var count));
         return count;
-    }
-
-    [Fact]
-    public void Av1BrandMarksAPreviewCandidate()
-    {
-        var path = Path.Combine(Path.GetTempPath(), "ripclipship-av1-brand.mp4");
-        File.WriteAllBytes(path, "xxxxftypisomav01iso2mp41"u8.ToArray());
-        Assert.True(PreviewFile.IsAv1(path));
-        File.WriteAllBytes(path, "xxxxftypisomiso2avc1mp41"u8.ToArray());
-        Assert.False(PreviewFile.IsAv1(path));
-        File.Delete(path);
     }
 
     [Fact]

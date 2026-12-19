@@ -12,6 +12,7 @@ public class ToolWindow : Window
     private const int WmSetIcon = 0x0080;
     private static readonly List<System.Drawing.Bitmap> IconBitmaps = new();
     private static readonly Dictionary<int, IntPtr> Icons = new();
+    private static readonly Uri IconUri = new("pack://application:,,,/RipClipShip;component/Assets/icon.png");
     private static System.Drawing.Bitmap? Png;
 
     public ToolWindow()
@@ -20,7 +21,7 @@ public class ToolWindow : Window
         Foreground = new SolidColorBrush(Color.FromRgb(0xF2, 0xF2, 0xF2));
         FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
         FontSize = 14;
-        Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Assets/icon.png", UriKind.Absolute));
+        Icon = BitmapFrame.Create(IconUri);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -65,7 +66,7 @@ public class ToolWindow : Window
     {
         if (Png != null)
             return Png;
-        var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/icon.png", UriKind.Absolute));
+        var info = Application.GetResourceStream(IconUri);
         Png = new System.Drawing.Bitmap(info!.Stream);
         return Png;
     }

@@ -19,11 +19,13 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="RipClipShip.Tests" />
+    <Content Include="..\THIRD_PARTY.md" Link="THIRD_PARTY.md" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\icon.png" />
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\flash.wav" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="NAudio.WinMM" Version="2.4.0" />
     <PackageReference Include="System.Management" Version="8.0.0" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
   </ItemGroup>

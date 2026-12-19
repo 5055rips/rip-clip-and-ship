@@ -154,13 +154,6 @@ public static class Bitrate
         _ => 0,
     };
 
-    // Enough bits for the editor copy to look like the saved picture at 60 fps.
-    public static int PreviewKbps(int width, int height)
-    {
-        var kbps = (int)(Math.Max(2, width) * (long)Math.Max(2, height) * 60 * 0.08 / 1000);
-        return Math.Clamp(kbps, 6000, 40000);
-    }
-
     public static string Picture(
         string quality,
         string codec,

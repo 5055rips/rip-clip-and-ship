@@ -108,17 +108,6 @@ public class DiscordExportTests
         Assert.DoesNotContain("-vf", CaptureArguments.Fit("in", "out", EncoderKind.Qsv, 20_000_000));
     }
 
-    [Fact]
-    public void ProxyCapUsesExistingRangeConversionAndRoundsDownToEven()
-    {
-        var original = CaptureArguments.Preview("in", "out", EncoderKind.Nvenc, true);
-        var small = CaptureArguments.Preview("in", "out", EncoderKind.Nvenc, true, maxHeight: 721);
-        Assert.Equal("scale=in_range=tv:out_range=pc", Option(original, "-vf"));
-        Assert.Equal("scale=w=-2:h='min(ih,720)':in_range=tv:out_range=pc", Option(small, "-vf"));
-        Assert.Equal("p1", Option(small, "-preset"));
-        Assert.DoesNotContain("-multipass", small);
-    }
-
     private static string Option(IReadOnlyList<string> args, string name)
     {
         var index = args.ToList().IndexOf(name);

@@ -224,25 +224,12 @@ public static class CaptureArguments
             args.AddRange(["-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]);
         }
 
-        AddSelectedAudio(args, audioTracks, copyVideo, 0);
+        AddSelectedAudio(args, audioTracks, copyVideo);
         args.AddRange(["-movflags", "+faststart", "-f", "mp4", dest]);
         return args;
     }
 
-    // Reuse the playable H.264 picture. Always take the chosen audio from
-    // the original master, not a previous preview's flattened mix.
-    internal static IReadOnlyList<string> RemixPreview(string source, string video, string dest, IReadOnlyList<int> tracks)
-    {
-        var args = new List<string> { "-hide_banner", "-loglevel", "error", "-y", "-nostdin", "-i", video };
-        if (source != video)
-            args.AddRange(["-i", source]);
-        args.AddRange(["-map", "0:v:0", "-c:v", "copy"]);
-        AddSelectedAudio(args, tracks, true, source == video ? 0 : 1);
-        args.Add(dest);
-        return args;
-    }
-
-    private static void AddSelectedAudio(List<string> args, IReadOnlyList<int>? audioTracks, bool copyVideo, int input)
+    private static void AddSelectedAudio(List<string> args, IReadOnlyList<int>? audioTracks, bool copyVideo)
     {
         if (audioTracks is { Count: 0 })
         {
@@ -252,7 +239,7 @@ public static class CaptureArguments
         {
             if (audioTracks is { Count: > 1 })
             {
-                var inputs = string.Concat(audioTracks.Select(t => $"[{input}:a:{t}]"));
+                var inputs = string.Concat(audioTracks.Select(t => $"[0:a:{t}]"));
                 args.Add("-filter_complex");
                 args.Add($"{inputs}amix=inputs={audioTracks.Count}:duration=longest:normalize=0[a]");
                 args.AddRange(["-map", "[a]"]);
@@ -260,7 +247,7 @@ public static class CaptureArguments
             else
             {
                 args.Add("-map");
-                args.Add(audioTracks == null ? $"{input}:a:0?" : $"{input}:a:{audioTracks[0]}");
+                args.Add(audioTracks == null ? "0:a:0?" : $"0:a:{audioTracks[0]}");
             }
 
             // Masters already have stereo AAC. Only a mix or a new size/trim
@@ -270,118 +257,6 @@ public static class CaptureArguments
             else
                 args.AddRange(["-c:a", "aac", "-b:a", "128k", "-ac", "2"]);
         }
-
-    }
-
-    // The editor player cannot open AV1, and it plays no sound when a file has more than one audio track.
-    // This H.264 copy is only for that preview. Several tracks are mixed into one.
-    public static IReadOnlyList<string> Preview(string source, string dest, EncoderKind encoder, bool hardwareDecode, int kbps = 16000, int audioTracks = 1, int maxHeight = 0)
-    {
-        var args = new List<string>
-        {
-            "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
-        };
-        if (hardwareDecode)
-        {
-            args.Add("-c:v");
-            args.Add(encoder switch
-            {
-                EncoderKind.Amf => "av1_amf",
-                EncoderKind.Qsv => "av1_qsv",
-                _ => "av1_cuvid",
-            });
-        }
-
-        args.Add("-i");
-        args.Add(source);
-        AddPreviewAudio(args, audioTracks, mixOnly: false);
-        // The editor player shows studio black (16) as gray. Expand to full range so black stays black.
-        args.Add("-vf");
-        args.Add(maxHeight > 0
-            ? $"scale=w=-2:h='min(ih,{Math.Max(2, maxHeight & ~1)})':in_range=tv:out_range=pc"
-            : "scale=in_range=tv:out_range=pc");
-        args.AddRange(VideoEncoder(encoder, Math.Clamp(kbps, 6000, 40000), discord: true, av1: false, fast: true));
-        args.Add("-bsf:v");
-        args.Add("h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=1");
-        args.Add("-colorspace");
-        args.Add("bt709");
-        args.Add("-color_primaries");
-        args.Add("bt709");
-        args.Add("-color_trc");
-        args.Add("bt709");
-        args.Add("-color_range");
-        args.Add("pc");
-        AddPreviewAudioCodec(args, audioTracks);
-        // A keyframe every quarter second, so dragging the playhead can show that frame.
-        args.Add("-g");
-        args.Add("15");
-        args.Add("-bf");
-        args.Add("0");
-        args.Add("-fps_mode");
-        args.Add("passthrough");
-        args.Add("-movflags");
-        args.Add("+faststart");
-        args.Add(dest);
-        return args;
-    }
-
-    // H.264 clips already play. The editor still needs one audio track.
-    public static IReadOnlyList<string> PreviewMix(string source, string dest, int audioTracks)
-    {
-        var args = new List<string>
-        {
-            "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
-            "-i", source,
-        };
-        AddPreviewAudio(args, audioTracks, mixOnly: true);
-        args.Add("-c:v");
-        args.Add("copy");
-        AddPreviewAudioCodec(args, audioTracks);
-        args.Add("-movflags");
-        args.Add("+faststart");
-        args.Add(dest);
-        return args;
-    }
-
-    private static void AddPreviewAudio(List<string> args, int audioTracks, bool mixOnly)
-    {
-        if (audioTracks > 1)
-        {
-            var inputs = string.Concat(Enumerable.Range(0, audioTracks).Select(i => "[0:a:" + i + "]"));
-            args.Add("-filter_complex");
-            args.Add($"{inputs}amix=inputs={audioTracks}:duration=longest:normalize=0[a]");
-            args.Add("-map");
-            args.Add("0:v:0");
-            args.Add("-map");
-            args.Add("[a]");
-            return;
-        }
-
-        args.Add("-map");
-        args.Add("0:v:0");
-        if (audioTracks == 1 || mixOnly)
-        {
-            args.Add("-map");
-            args.Add("0:a:0?");
-        }
-    }
-
-    private static void AddPreviewAudioCodec(List<string> args, int audioTracks)
-    {
-        if (audioTracks <= 0)
-            return;
-        args.Add("-c:a");
-        if (audioTracks > 1)
-        {
-            args.Add("aac");
-            args.Add("-b:a");
-            args.Add("160k");
-            args.Add("-ac");
-            args.Add("2");
-            return;
-        }
-
-        args.Add("copy");
     }
 
     private static void AddPcm(List<string> args, string pipe)
@@ -430,18 +305,18 @@ public static class CaptureArguments
         yield return "tv";
     }
 
-    private static IEnumerable<string> VideoEncoder(EncoderKind encoder, long kbps, bool discord, bool av1, bool fast = false)
+    private static IEnumerable<string> VideoEncoder(EncoderKind encoder, long kbps, bool discord, bool av1)
     {
         var rate = kbps.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var name = FfmpegRun.VideoCodecName(encoder, av1);
-        var export = discord && !fast;
+        var export = discord;
         switch (encoder)
         {
             case EncoderKind.Amf:
                 yield return "-c:v";
                 yield return name;
                 yield return "-quality";
-                yield return fast ? "speed" : export ? "quality" : "balanced";
+                yield return export ? "quality" : "balanced";
                 yield return "-rc";
                 yield return "cbr";
                 yield return "-b:v";
@@ -466,7 +341,7 @@ public static class CaptureArguments
                 yield return "-c:v";
                 yield return name;
                 yield return "-preset";
-                yield return fast ? "p1" : export ? "p6" : av1 ? "p5" : "p4";
+                yield return export ? "p6" : av1 ? "p5" : "p4";
                 yield return "-tune";
                 yield return av1 || export ? "hq" : "ll";
                 yield return "-rc";

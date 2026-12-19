@@ -42,11 +42,7 @@
         </DockPanel>
         <Grid Grid.Row="1">
             <Border Background="#0C0C0C">
-                <Grid x:Name="PreviewHost" SizeChanged="OnPreviewSize" ClipToBounds="True">
-                    <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close"
-                                  ScrubbingEnabled="True" Stretch="Uniform" Volume="0"/>
-                    <Image x:Name="Poster" Stretch="Uniform" Visibility="Collapsed" IsHitTestVisible="False"/>
-                </Grid>
+                <Image x:Name="Poster" Stretch="Uniform" IsHitTestVisible="False"/>
             </Border>
             <Button x:Name="PlayButton" Content="Play" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Click="OnPlay"/>
         </Grid>
