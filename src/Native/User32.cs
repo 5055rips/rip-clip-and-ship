@@ -23,6 +23,19 @@ public static class User32
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr hwnd, int command);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
+    public static extern int GetWindowLongW(IntPtr hwnd, int index);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
+    public static extern int SetWindowLongW(IntPtr hwnd, int index, int value);
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    public const uint EventObjectCreate = 0x8000;
     public const int HideWindow = 0;
     public const uint EventObjectShow = 0x8002;
     public const uint WinEventOutOfContext = 0;

@@ -13,8 +13,6 @@ internal sealed class ObsCapture : IDisposable
     private ObsSocket? _socket;
     private CancellationTokenSource? _start;
     private CancellationTokenSource? _hide;
-    private User32.WinEventProc? _hideCallback;
-    private IntPtr _hideHook;
     private ObsTarget _target;
     private DateTime _startedUtc;
     private bool _starting;
@@ -229,6 +227,7 @@ internal sealed class ObsCapture : IDisposable
             UseShellExecute = false,
             WorkingDirectory = Path.GetDirectoryName(exe)!,
             CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
         };
         foreach (var arg in new[]
         {
@@ -414,13 +413,32 @@ internal sealed class ObsCapture : IDisposable
 
     private void HideLoop(Process process, uint pid, CancellationToken cancel)
     {
-        _hideCallback = (_, _, hwnd, idObject, _, _, _) =>
+        // Prepare top-level windows before Qt shows them. A SHOW event alone
+        // arrives too late to prevent a flash or activation over the game.
+        User32.WinEventProc callback = (_, evt, hwnd, idObject, _, _, _) =>
         {
-            if (hwnd != IntPtr.Zero && idObject == User32.ObjIdWindow)
+            if (hwnd == IntPtr.Zero || idObject != User32.ObjIdWindow)
+                return;
+            User32.GetWindowThreadProcessId(hwnd, out var owner);
+            if (owner != pid || User32.GetAncestor(hwnd, 2) != hwnd)
+                return;
+            if (evt == User32.EventObjectCreate)
+            {
+                const int extendedStyle = -20;
+                const int noActivate = 0x08000000;
+                var style = User32.GetWindowLongW(hwnd, extendedStyle);
+                if (style != 0)
+                    User32.SetWindowLongW(hwnd, extendedStyle, style | noActivate);
+                int cloak = 1;
+                User32.DwmSetWindowAttribute(hwnd, 13 /* DWMWA_CLOAK */, ref cloak, sizeof(int));
+            }
+            else if (evt == User32.EventObjectShow)
                 User32.ShowWindow(hwnd, User32.HideWindow);
         };
-        _hideHook = User32.SetWinEventHook(User32.EventObjectShow, User32.EventObjectShow, IntPtr.Zero,
-            _hideCallback, pid, 0, User32.WinEventOutOfContext);
+        // Sessions can overlap during a settings restart. Keep both the hook
+        // and its delegate local to the thread that owns them.
+        var hook = User32.SetWinEventHook(User32.EventObjectCreate, User32.EventObjectShow, IntPtr.Zero,
+            callback, pid, 0, User32.WinEventOutOfContext);
         try
         {
             while (!cancel.IsCancellationRequested)
@@ -447,11 +465,9 @@ internal sealed class ObsCapture : IDisposable
         }
         finally
         {
-            if (_hideHook != IntPtr.Zero)
-            {
-                User32.UnhookWinEvent(_hideHook);
-                _hideHook = IntPtr.Zero;
-            }
+            if (hook != IntPtr.Zero)
+                User32.UnhookWinEvent(hook);
+            GC.KeepAlive(callback);
         }
     }
 
