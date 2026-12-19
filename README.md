@@ -9,7 +9,7 @@
   Trim the replay and paste it straight into Discord.
 </p>
 
-<p align="center">Free and open source for Windows. No account or watermark.</p>
+<p align="center">Free and open source for Windows. No account required and no watermarks on your clips.</p>
 
 <p align="center">
   <strong><a href="https://github.com/5055rips/rip-clip-and-ship/releases/latest/download/RipClipShip-win-x64.zip">Download for Windows (x64)</a></strong>
