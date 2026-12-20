@@ -136,8 +136,17 @@ public partial class SettingsWindow : ToolWindow
 
     private void OnSnoozeUpdate(object sender, RoutedEventArgs e) => SnoozeUpdate?.Invoke();
 
+    internal void SetUpdateStatus(string message, bool busy = false, bool error = false)
+    {
+        UpdateButton.IsEnabled = ViewUpdateButton.IsEnabled = LaterButton.IsEnabled = !busy;
+        UpdateStatus.Text = message;
+        UpdateStatus.Foreground = error ? Brushes.SandyBrown : busy ? Brushes.Silver : Brushes.LightGreen;
+        UpdateStatus.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     internal void SetUpdate(UpdateReminder? reminder)
     {
+        SetUpdateStatus("");
         UpdateButton.Visibility = reminder == null && _checkUpdates != null ? Visibility.Visible : Visibility.Collapsed;
         UpdateBanner.Visibility = reminder == null ? Visibility.Collapsed : Visibility.Visible;
         if (reminder == null) return;

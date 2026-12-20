@@ -132,7 +132,7 @@ public sealed class AppHost : IDisposable
         _updateTimer.Tick += (_, _) =>
         {
             _updateTimer.Interval = UpdateCheck.Interval;
-            _ = CheckForUpdate(manual: false);
+            _ = CheckForUpdate(UpdateSourceUi.Background);
         };
         if (DateTimeOffset.TryParse(_settings.LastUpdateCheckUtc, out var last))
         {
@@ -143,7 +143,7 @@ public sealed class AppHost : IDisposable
         _updateTimer.Start();
         UpdateTip();
         OfferDesktopShortcut();
-        _ = CheckForUpdate(manual: false);
+        _ = CheckForUpdate(UpdateSourceUi.Background);
         _ready = true;
         if (configured)
             OpenSettings();
@@ -234,7 +234,7 @@ public sealed class AppHost : IDisposable
         menu.Items.Add("Clips", null, (_, _) => OpenClips());
         menu.Items.Add("Setup", null, (_, _) => OpenSetup());
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
-        _updateItem = menu.Items.Add("Check for updates", null, (_, _) => _ = CheckForUpdate(manual: true));
+        _updateItem = menu.Items.Add("Check for updates", null, (_, _) => _ = CheckForUpdate(UpdateSourceUi.Tray));
         menu.Items.Add("About", null, (_, _) => new AboutWindow(EncoderLine()).Show());
         menu.Items.Add("Open save folder", null, (_, _) => OpenFolder(_settings.SaveFolder));
         menu.Items.Add("Open log", null, (_, _) => OpenFolder(SettingsStore.DirectoryPath));
@@ -298,7 +298,7 @@ public sealed class AppHost : IDisposable
         if ((DateTime.UtcNow - _closedAt).TotalMilliseconds < 400)
             return;
 
-        var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(manual: true), av1Available: _av1);
+        var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(UpdateSourceUi.Settings), av1Available: _av1);
         window.SetUpdate(_shownUpdate);
         window.SnoozeUpdate += SnoozeUpdate;
         window.SetCaptureStatus(CaptureStatus(), !_paused && CaptureRunning());
@@ -399,14 +399,31 @@ public sealed class AppHost : IDisposable
         RefreshReminder();
     }
 
-    private async Task CheckForUpdate(bool manual)
+    private enum UpdateSourceUi { Background, Tray, Settings }
+
+    private async Task CheckForUpdate(UpdateSourceUi source)
     {
-        if (_updateOpen)
-            return;
-        if (!manual && !UpdateCheck.Due(_settings.LastUpdateCheckUtc, DateTime.UtcNow))
+        var manual = source != UpdateSourceUi.Background;
+        var origin = source == UpdateSourceUi.Settings ? _open as SettingsWindow : null;
+        var viewRequested = manual && _shownUpdate != null;
+
+        void Report(string message, bool error = false)
+        {
+            if (_closing) return;
+            if (source == UpdateSourceUi.Tray)
+                Balloon(message);
+            else if (origin?.IsVisible == true)
+                origin.SetUpdateStatus(message, error: error);
+        }
+
+        if (_updateOpen || (!manual && !UpdateCheck.Due(_settings.LastUpdateCheckUtc, DateTime.UtcNow)))
             return;
         if (Interlocked.CompareExchange(ref _checking, 1, 0) != 0)
+        {
+            Report("An update check is already in progress. Try again shortly.", error: true);
             return;
+        }
+        origin?.SetUpdateStatus("Checking for updates…", busy: true);
         try
         {
             ReleaseInfo? info;
@@ -417,8 +434,7 @@ public sealed class AppHost : IDisposable
             catch (Exception ex)
             {
                 Log(ex.Message);
-                if (manual && !_closing)
-                    System.Windows.MessageBox.Show("Could not check for updates. Please try again later.", StackInfo.Product);
+                Report("Could not check for updates. Please try again later.", error: true);
                 return;
             }
 
@@ -429,6 +445,12 @@ public sealed class AppHost : IDisposable
             _updateTimer.Interval = UpdateCheck.Interval;
             _updateTimer.Start();
             _settings.Reminder = UpdateReminder.FromRelease(info, StackInfo.Version, _settings.Reminder);
+            if (manual && _settings.Reminder is { } available)
+            {
+                // An explicit check can reveal a previously snoozed release.
+                _settings.IgnoredUpdate = "";
+                _settings.Reminder = available with { SnoozedUntilUtc = null };
+            }
             SettingsStore.Save(_settings);
             RefreshReminder();
             if (!manual) return;
@@ -437,8 +459,17 @@ public sealed class AppHost : IDisposable
             {
                 var message = info == null ? "No release on GitHub yet." :
                     UpdateCheck.IsNewer(StackInfo.Version, info.Version) ? "The Windows download isn't ready yet." :
-                    "You're using the latest version.";
-                System.Windows.MessageBox.Show(message, StackInfo.Product);
+                    $"You're running the latest version (v{StackInfo.Version}).";
+                Report(message, error: info == null || UpdateCheck.IsNewer(StackInfo.Version, info.Version));
+                return;
+            }
+
+            if (origin != null && !origin.IsVisible) return;
+            origin?.SetUpdateStatus("");
+            if (!viewRequested)
+            {
+                if (source == UpdateSourceUi.Tray)
+                    Balloon($"Version {info.Version} is available. Open the tray menu or Settings to view it.");
                 return;
             }
 
