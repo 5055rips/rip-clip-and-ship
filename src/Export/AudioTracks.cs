@@ -7,7 +7,7 @@ namespace RipClipShip.Export;
 public readonly record struct AudioTrack(int Index, string Title);
 
 internal sealed record ClipMetadata(double Duration, string VideoCodec, IReadOnlyList<AudioTrack>? Tracks,
-    int Width, int Height, double FrameRate = 0, long VideoBits = 0)
+    int Width, int Height, double FrameRate = 0, long VideoBits = 0, bool PlainMp4 = false)
 {
     public bool IsAv1 => VideoCodec == "av1";
 }
@@ -118,7 +118,13 @@ public static class AudioTracks
                 tracks.Add(new AudioTrack(index, title));
             }
 
-            return new ClipMetadata(seconds, videoCodec, tracks, width, height, frameRate, videoBits);
+            // Only a fully enumerated single-video file with no extra streams is eligible
+            // for sharing unchanged. Never infer this from the fallback text probe.
+            var plain = streams.GetArrayLength() == 1 + tracks.Count && tracks.Count <= 1 &&
+                streams.EnumerateArray().All(s => s.TryGetProperty("codec_name", out var c) &&
+                    c.GetString() is "aac" or "h264" or "av1") &&
+                (tracks.Count == 0 || streams.EnumerateArray().Any(s => s.GetProperty("codec_name").GetString() == "aac"));
+            return new ClipMetadata(seconds, videoCodec, tracks, width, height, frameRate, videoBits, plain);
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or FfmpegException or System.ComponentModel.Win32Exception)
         {
@@ -126,7 +132,7 @@ public static class AudioTracks
         }
     }
 
-    private static string RunProbe(string exe, IReadOnlyList<string> args, bool summary = false)
+    internal static string RunProbe(string exe, IReadOnlyList<string> args, bool summary = false)
     {
         using var process = FfmpegRun.Start(exe, args, redirectStdout: true);
         var stdout = process.StandardOutput.ReadToEndAsync();

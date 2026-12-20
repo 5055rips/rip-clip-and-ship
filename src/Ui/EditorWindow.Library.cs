@@ -229,7 +229,7 @@ public partial class EditorWindow
             foreach (var frame in batch)
             {
                 var card = Item(frame);
-                if (string.Equals(_exportingPath, card.Path, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(DiscordPreparation.ExportingPath, card.Path, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("A selected clip is still encoding. Try again when it finishes.");
                 if (LibraryClip.Read(card.Path).Key != card.Info.Key)
                     throw new IOException("A clip changed. Reopen the library before deleting it.");

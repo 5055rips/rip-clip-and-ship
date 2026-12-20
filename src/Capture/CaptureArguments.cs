@@ -198,7 +198,7 @@ public static class CaptureArguments
         double startSeconds = 0,
         double endSeconds = 0,
         string codec = "H.264",
-        bool copyVideo = false)
+        bool copyVideo = false, bool verifiedCut = false)
     {
         var args = new List<string>
         {
@@ -217,8 +217,8 @@ public static class CaptureArguments
             args.Add((endSeconds - startSeconds).ToString("0.000###", System.Globalization.CultureInfo.InvariantCulture));
         }
         args.AddRange(["-map", "0:v:0"]);
-        // Never seek into a GOP in copy mode. A full clip is passed without trim points.
-        copyVideo = copyVideo && startSeconds == 0 && endSeconds == 0;
+        // A partial stream copy needs an independently verified random-access point.
+        copyVideo = copyVideo && (verifiedCut || (startSeconds == 0 && endSeconds == 0));
         if (copyVideo)
         {
             args.AddRange(["-c:v", "copy"]);
@@ -241,7 +241,8 @@ public static class CaptureArguments
             args.AddRange(["-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]);
         }
 
-        AddSelectedAudio(args, audioTracks, copyVideo);
+        // Trim AAC on the decoded timeline, including when the picture can be copied.
+        AddSelectedAudio(args, audioTracks, copyVideo && !verifiedCut);
         args.AddRange(["-movflags", "+faststart", "-f", "mp4", dest]);
         return args;
     }

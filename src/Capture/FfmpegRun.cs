@@ -88,11 +88,18 @@ public static class FfmpegRun
         return process;
     }
 
-    public static void Run(string ffmpeg, IReadOnlyList<string> args)
+    public static void Run(string ffmpeg, IReadOnlyList<string> args, CancellationToken cancel = default)
     {
+        cancel.ThrowIfCancellationRequested();
         using var process = Start(ffmpeg, args, redirectStdout: false);
+        using var registration = cancel.Register(() =>
+        {
+            try { if (!process.HasExited) process.Kill(); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        });
         var stderr = process.StandardError.ReadToEnd();
         process.WaitForExit();
+        cancel.ThrowIfCancellationRequested();
         if (process.ExitCode != 0)
             throw new FfmpegException(Tail(stderr));
     }

@@ -76,8 +76,9 @@ public static class ClipExport
         return dest;
     }
 
-    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0, double sourceDurationSeconds = 0)
+    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0, double sourceDurationSeconds = 0, CancellationToken cancel = default)
     {
+        cancel.ThrowIfCancellationRequested();
         const string tooLarge = "This clip won't fit the Discord limit. Shorten the selection or raise the size limit.";
         if (!double.IsFinite(startSeconds) || !double.IsFinite(endSeconds) || startSeconds < 0 ||
             (endSeconds != 0 && endSeconds <= startSeconds) || !double.IsFinite(durationSeconds) || durationSeconds <= 0)
@@ -103,16 +104,21 @@ public static class ClipExport
         using (File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
         try
         {
+            if (!full && endSeconds > startSeconds && selectionBytes > 0 && selectionBytes <= targetBytes &&
+                CompatibleVideo(ffmpeg, source, codec) &&
+                DiscordTrim.TryCopy(ffmpeg, source, temp, encoder, audioTracks, startSeconds, endSeconds, targetBytes, cancel))
+                return PublishExport(temp, dest);
+
             if (copyVideo)
             {
-                FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, temp, encoder, 0, audioTracks, codec: codec, copyVideo: true));
+                FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, temp, encoder, 0, audioTracks, codec: codec, copyVideo: true), cancel);
                 if (ExportLength(temp) <= targetBytes)
                     return PublishExport(temp, dest);
             }
 
             for (var attempt = 0; canEncode && attempt < 4 && bits > 0; attempt++)
             {
-                FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec));
+                FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec), cancel);
                 var length = ExportLength(temp);
                 if (length <= targetBytes)
                     return PublishExport(temp, dest);
@@ -168,7 +174,7 @@ public static class ClipExport
         return length > 0 ? length : throw new FfmpegException("FFmpeg produced an empty Discord copy.");
     }
 
-    private static string PublishExport(string temp, string dest)
+    internal static string PublishExport(string temp, string dest)
     {
         // Keep the -discord suffix so the gallery doesn't list renamed exports
         // as new masters. File.Move without overwrite also handles concurrent saves.

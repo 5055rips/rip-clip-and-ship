@@ -38,8 +38,7 @@ public partial class EditorWindow : ToolWindow
 
 
     private static readonly SemaphoreSlim ProbeSlot = new(1);
-    private static readonly SemaphoreSlim CopySlot = new(1);
-    private static string? _exportingPath;
+
     private readonly string _ffmpeg;
     private readonly string? _ffprobe;
     private readonly EncoderKind _encoder;
@@ -81,6 +80,7 @@ public partial class EditorWindow : ToolWindow
             SelectLimit(discordMegabytes);
         else
             SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
+        _prepareTimer.Tick += PrepareOnIdle;
         _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _scrub.Tick += (_, _) =>
         {
@@ -374,6 +374,7 @@ public partial class EditorWindow : ToolWindow
         try
         {
             ClipMetadata info;
+            var opening = FileStamp.Read(master);
             await ProbeSlot.WaitAsync(token);
             try
             {
@@ -384,7 +385,9 @@ public partial class EditorWindow : ToolWindow
                 ProbeSlot.Release();
             }
             token.ThrowIfCancellationRequested();
-            _sourceBytes = new FileInfo(master).Length;
+            _openedStamp = FileStamp.Read(master);
+            if (_openedStamp != opening) throw new IOException("The recording changed. Please reopen it.");
+            _sourceBytes = _openedStamp.Bytes;
             _out = _duration = info.Duration;
             _metadata = info;
             card.Duration.Text = Clock(_duration);
@@ -443,6 +446,7 @@ public partial class EditorWindow : ToolWindow
 
     private void StopPlayback()
     {
+        DiscardPreparation();
         SetPaused();
         _metadata = null;
         _selection?.Cancel();
@@ -618,6 +622,8 @@ public partial class EditorWindow : ToolWindow
 
     internal void SetExportCodec(string codec)
     {
+        if (_codec == codec) return;
+        DiscardPreparation();
         _codec = codec;
         if (SizeControls.IsEnabled)
             UpdateLabels();
@@ -660,6 +666,7 @@ public partial class EditorWindow : ToolWindow
         _drag = 0;
         _scrub.Stop();
         ApplySeek();
+        SchedulePreparation();
     }
 
     private int Hit(double x)
@@ -745,10 +752,12 @@ public partial class EditorWindow : ToolWindow
         FpsText.Text = estimate.Fps > 0 ? $"Up to {estimate.Fps:0} fps" : "Original";
         BitrateText.Text = estimate.VideoBits > 0 ? $"{estimate.VideoBits / 1_000_000d:0.00} Mbps" : "Original";
         ShowQuality(estimate.Quality);
+        SchedulePreparation();
     }
 
     private void ShowLimitError(string message)
     {
+        DiscardPreparation();
         ExportSize.Text = ResolutionText.Text = FpsText.Text = "Unavailable";
         QualityRow.Visibility = Visibility.Collapsed;
         LimitError.Text = message;
@@ -798,54 +807,90 @@ public partial class EditorWindow : ToolWindow
         Canvas.SetLeft(Playhead, Math.Clamp(_needle / _duration * width, 0, Math.Max(0, width - 2)));
     }
 
+    private const string Preparing = "Preparing in the background… You can keep editing.";
+    private DiscordPreparation? _discord;
+    private FileStamp _openedStamp;
+    private readonly DispatcherTimer _prepareTimer = new() { Interval = TimeSpan.FromMilliseconds(750) };
+
+    private void DiscardPreparation()
+    {
+        _prepareTimer.Stop();
+        if (StatusText.Text is "Ready to copy." or Preparing) StatusText.Text = "";
+        _discord?.Dispose();
+        _discord = null;
+    }
+
+    private DiscordPreparation CurrentPreparation()
+    {
+        var tracks = _tracksKnown ? SelectedAudio() : null;
+        var request = new DiscordRequest(_master, _openedStamp, _duration, _in, _out, _codec,
+            _limitMb * 1024L * 1024, SelectionBytes(_out - _in),
+            tracks == null ? null : string.Join(',', tracks),
+            DiscordRequest.Unchanged(_metadata!, _codec, tracks));
+        if (_discord != null && _discord.Request == request && _discord.Reusable) return _discord;
+        DiscardPreparation();
+        return _discord = new DiscordPreparation(request, _ffmpeg, _encoder, _saveFolder);
+    }
+
+    private void SchedulePreparation()
+    {
+        _prepareTimer.Stop();
+        if (_selection == null || _metadata == null || !CopyButton.IsEnabled) return;
+        var job = CurrentPreparation();
+        // Browsing a long recording shouldn't start a full transcode.
+        if (job.Request.Direct && StatusText.Text.Length == 0) StatusText.Text = "Ready to copy.";
+        if (_drag != 0 || job.Request.Direct || (job.Request.Whole && _duration > 60 &&
+            job.Request.Stamp.Bytes > job.Request.Cap)) return;
+        _prepareTimer.Start();
+    }
+
+    private async void PrepareOnIdle(object? sender, EventArgs e)
+    {
+        _prepareTimer.Stop();
+        if (_discord is not { } job || _drag != 0 || !CopyButton.IsEnabled) return;
+        try
+        {
+            if (StatusText.Text.Length == 0) StatusText.Text = Preparing;
+            await job.Prepare();
+            if (_discord == job && CopyButton.IsEnabled && StatusText.Text == Preparing)
+                StatusText.Text = "Ready to copy.";
+        }
+        catch (Exception ex)
+        {
+            // A failed speculative attempt is retried on demand.
+            if (_discord == job && CopyButton.IsEnabled) DiscardPreparation();
+            Debug.WriteLine(ex.Message);
+        }
+    }
+
     private async void OnCopy(object sender, RoutedEventArgs e)
     {
         if (_selection == null || !CopyButton.IsEnabled || _duration <= 0 || _out <= _in)
             return;
         var mb = _limitMb;
-
-        // Snapshot everything before yielding. An obsolete encode must never change the clipboard.
         var token = _selection.Token;
-        var source = _master;
-        var duration = _duration;
-        var start = _in;
-        var end = _out;
-        var length = end - start;
-        var piece = SelectionBytes(length);
-        var cap = mb * 1024L * 1024;
-        int[]? tracks = _tracksKnown ? SelectedAudio() : null;
+        _prepareTimer.Stop();
         SetEditing(false);
-        StatusText.Text = "Waiting for the previous export…";
+        StatusText.Text = "Preparing your Discord clip…";
         try
         {
-            var discord = Path.Combine(_saveFolder, Path.GetFileNameWithoutExtension(source) + "-discord.mp4");
-            var codec = _codec;
-            string output;
-            await CopySlot.WaitAsync(token);
-            try
-            {
-                token.ThrowIfCancellationRequested();
-                _exportingPath = source;
-                StatusText.Text = "Preparing your Discord clip…";
-                output = await Task.Run(() =>
-                    ClipExport.Fit(_ffmpeg, _encoder, source, discord, cap, length, tracks, start, end, codec, piece, duration), token);
-            }
-            finally
-            {
-                _exportingPath = null;
-                CopySlot.Release();
-            }
+            var job = CurrentPreparation();
+            var output = await job.Publish();
             token.ThrowIfCancellationRequested();
+            if (job != _discord || !job.Reusable)
+                throw new IOException("Export settings or the file changed. Try copying again.");
             var size = new FileInfo(output).Length;
-            if (size <= 0 || size > cap)
-                throw new IOException(size <= 0 ? "The encoded file is empty." : $"The encoded file exceeds {mb} MB. Shorten the clip or raise the limit.");
+            if (size <= 0 || size > job.Request.Cap) throw new IOException("Check the upload limit.");
             ClipExport.CopyFileToClipboard(output);
             StatusText.Text = $"Copied {Bitrate.FormatMegabytes(size)}. Press Ctrl+V in Discord to paste.";
             try
             {
                 var settings = SettingsStore.Load();
-                settings.DiscordMegabytes = mb;
-                SettingsStore.Save(settings);
+                if (settings.DiscordMegabytes != mb)
+                {
+                    settings.DiscordMegabytes = mb;
+                    SettingsStore.Save(settings);
+                }
             }
             catch (Exception ex)
             {
@@ -855,7 +900,10 @@ public partial class EditorWindow : ToolWindow
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested)
+            {
+                DiscardPreparation();
                 StatusText.Text = "Copy failed: " + ex.Message;
+            }
         }
         finally
         {
