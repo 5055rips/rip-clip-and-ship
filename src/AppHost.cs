@@ -27,7 +27,6 @@ public sealed class AppHost : IDisposable
     private bool _updateOpen;
     private Forms.ToolStripItem? _updateItem;
     private UpdateReminder? _shownUpdate;
-    private System.Drawing.Icon? _badgedIcon;
     private bool _paused;
     private bool _focused;
     private bool _exitAfterSave;
@@ -175,7 +174,6 @@ public sealed class AppHost : IDisposable
         {
             _tray.Visible = false;
             _tray.Dispose();
-            _badgedIcon?.Dispose();
         }
 
         _mutex?.Dispose();
@@ -386,7 +384,6 @@ public sealed class AppHost : IDisposable
             reminder = null;
         if (_shownUpdate == reminder || _tray == null || _updateItem == null) return;
         _shownUpdate = reminder;
-        _tray.Icon = reminder == null ? TrayIcon() : (_badgedIcon ??= CreateBadgedIcon());
         _updateItem.Text = reminder == null ? "Check for updates" : $"Update available (v{reminder.Version})";
         _updateItem.ForeColor = reminder == null ? System.Drawing.Color.Empty : System.Drawing.Color.Goldenrod;
         _updateItem.BackColor = reminder == null ? System.Drawing.Color.Empty : System.Drawing.Color.FromArgb(48, 39, 28);
@@ -1048,25 +1045,6 @@ public sealed class AppHost : IDisposable
             // Logging is best effort.
         }
     }
-
-    private static System.Drawing.Icon CreateBadgedIcon()
-    {
-        using var bitmap = TrayIcon().ToBitmap();
-        using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
-        {
-            graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            var size = bitmap.Width;
-            var diameter = size * 0.4f;
-            graphics.FillEllipse(System.Drawing.Brushes.Black, size - diameter, 0, diameter, diameter);
-            graphics.FillEllipse(System.Drawing.Brushes.Gold, size - diameter + 1, 1, diameter - 2, diameter - 2);
-        }
-        var handle = bitmap.GetHicon();
-        try { return (System.Drawing.Icon)System.Drawing.Icon.FromHandle(handle).Clone(); }
-        finally { DestroyIcon(handle); }
-    }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr handle);
 
     private static System.Drawing.Icon TrayIcon()
     {
