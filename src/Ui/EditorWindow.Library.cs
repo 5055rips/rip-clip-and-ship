@@ -37,7 +37,7 @@ public partial class EditorWindow
         image.Children.Add(clip.Picture);
         image.Children.Add(Badge(clip.Duration, HorizontalAlignment.Right, VerticalAlignment.Bottom));
         if (clip.Info.Label.Death)
-            image.Children.Add(Badge(new TextBlock { Text = "Death", FontSize = 12 },
+            image.Children.Add(Badge(new TextBlock { Text = "Death Autoclip", FontSize = 12 },
                 HorizontalAlignment.Left, VerticalAlignment.Bottom, new SolidColorBrush(Color.FromRgb(96, 38, 32))));
         image.Children.Add(clip.Check);
         stack.Children.Add(image);

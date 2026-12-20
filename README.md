@@ -33,8 +33,14 @@
 
 When you die in Path of Exile, Rip Clip & Ship saves a replay so you can go back and see what killed you. By default, the clip ends ten seconds after you die. You can change that in Settings. This works for both Path of Exile 1 and 2.
 
+### Manage your clips
+
+In **Choose a clip**, filter by game or sort by date or file size. **Death Autoclip** marks replays saved automatically when you died. Right-click an older clip and choose **Assign game** to organize it.
+
+Click **Select clips** to see the combined size of your selection. **Select all** applies to the current game tab. Choose **Delete selected** and confirm to move the clips to the Windows Recycle Bin.
+
 <p align="center">
-  <img src="docs/death-clip-library.png" alt="The clip library shows seven seconds left to record a death clip alongside two saved Path of Exile replays." width="860">
+  <a href="docs/clip-management.png"><img src="docs/clip-management.png" alt="Three of six clips selected across Path of Exile and Path of Exile 2, totaling 326 MB. Two have the Death Autoclip badge." width="860"></a>
 </p>
 
 ## Choose what you share
@@ -64,7 +70,7 @@ You'll need **Windows 10 22H2 or Windows 11** and an NVIDIA, AMD, or Intel GPU w
 
 - **Missing game footage?** Check that the game's executable is listed in Settings. Try borderless windowed mode if fullscreen capture doesn't work. If a minimized game stops rendering, the last frame stays on screen until the game resumes.
 - **Yellow border around the game?** On Windows 11, go to **Settings > Advanced > Open screenshot border settings** in Rip Clip & Ship. Allow desktop apps to turn off the screenshot border, then restart Rip Clip & Ship. On Windows 10, choose **Game Capture**, install portable OBS from Settings, and save. Window Capture stays active until that install finishes. Another app recording the same window can still require the border.
-- **Black Game Capture clip?** Restart the game, then record again. Game Capture updates a shared OBS capture file, and a game that is already running can keep the older copy until it restarts. If Game Capture still cannot see the game, the recorder saves the game window instead and says so.
+- **Black Game Capture clip?** Check the active capture method in Settings. If OBS cannot start Game Capture within 12 seconds, the recorder tries Window Capture instead. Use **Copy diagnostics** to share the capture status without sending full logs.
 - **Missing Discord audio?** Open Discord before recording starts. Everyone in the call shares one track, separate from your microphone.
 - **Missing death clips?** Open Advanced in Settings and check the path to Path of Exile's `Client.txt`. Only new log entries trigger clips.
 - **Want a different hotkey or save folder?** Change either in Settings. The app stores your preferences in `%AppData%\RipClipShip`.
