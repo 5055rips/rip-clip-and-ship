@@ -15,27 +15,35 @@ public partial class CaptureMethodCard : System.Windows.Controls.UserControl
         set => (value ? GameOption : WindowOption).IsChecked = true;
     }
 
-    public CaptureMethodCard()
+    public CaptureMethodCard() : this(AppSettings.IsWindows10(Environment.OSVersion.Version)) { }
+
+    internal CaptureMethodCard(bool windows10)
     {
         InitializeComponent();
+        if (windows10)
+        {
+            Methods.Children.Remove(GameOption);
+            Methods.Children.Insert(0, GameOption);
+        }
+
+        var recommended = windows10 ? GameOption : WindowOption;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(recommended, "Recommended");
+        WindowOption.Tag = windows10
+            ? "No extra download. A yellow border appears while recording."
+            : "Records just the game window. No extra download.";
+        GameOption.Tag = windows10
+            ? "Uses portable OBS to avoid the Windows 10 yellow border."
+            : "Uses portable OBS if Window Capture gives you trouble.";
+        GameOption.ToolTip = "If Game Capture cannot start, OBS tries Window Capture instead.";
+        WindowOption.ToolTip = windows10 ? "The border stays out of your clips." :
+            "If you see a yellow border, open Settings > Advanced.";
+        // Setup and Settings apply the saved choice after construction.
+        UseObs = windows10;
         PackageInfo.Text = $"OBS {ObsPortable.Version} · {ObsPortable.ZipBytes / 1_000_000d:N0} MB";
     }
 
     private void OnMethodChanged(object sender, RoutedEventArgs e)
     {
-        var windows10 = AppSettings.IsWindows10(Environment.OSVersion.Version);
-        PortablePanel.Visibility = UseObs ? Visibility.Visible : Visibility.Collapsed;
-        if (!UseObs)
-        {
-            Description.Text = windows10
-                ? "Windows 10 shows a yellow border around the game window while recording. The border stays out of your clips."
-                : "Windows records only the selected game window. No download needed. If you see a yellow border, open Settings > Advanced.";
-            return;
-        }
-
-        Description.Text = (windows10
-            ? "Game Capture avoids the yellow border. If OBS cannot capture the game directly, Window Capture will record it with a yellow border."
-            : "OBS records the selected game in the background. If Game Capture cannot start, OBS tries Window Capture.");
         UpdateInstallState();
     }
 
@@ -45,8 +53,7 @@ public partial class CaptureMethodCard : System.Windows.Controls.UserControl
         InstallRow.Visibility = !ready && !IsInstalling ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = IsInstalling ? Visibility.Visible : Visibility.Collapsed;
         InstallHint.Visibility = Fallback.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        ReadyText.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
-        ReadyText.Text = $"Portable OBS {ObsPortable.Version} is ready.";
+        PortablePanel.Visibility = UseObs && !ready ? Visibility.Visible : Visibility.Collapsed;
         ErrorText.Visibility = !ready && ErrorText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Methods.IsEnabled = !IsInstalling;
     }

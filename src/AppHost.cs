@@ -287,7 +287,7 @@ public sealed class AppHost : IDisposable
             return;
 
         var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(manual: true), av1Available: _av1);
-        window.SetCaptureStatus(CaptureStatus());
+        window.SetCaptureStatus(CaptureStatus(), !_paused && CaptureRunning());
         if (ShowModal(window))
             Apply(window.Settings);
     }
@@ -941,7 +941,7 @@ public sealed class AppHost : IDisposable
         }
 
         if (_open is SettingsWindow settingsWindow)
-            settingsWindow.SetCaptureStatus(CaptureStatus());
+            settingsWindow.SetCaptureStatus(CaptureStatus(), !_paused && CaptureRunning());
         if (_focused && CaptureRunning())
             _toldStartError = false;
         if (_obsMode && _obs?.Notice is string notice && notice != _obsNotice)

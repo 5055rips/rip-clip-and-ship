@@ -9,7 +9,11 @@ namespace RipClipShip.Ui;
 
 public partial class SettingsWindow : ToolWindow
 {
-    internal void SetCaptureStatus(string status) => CaptureStatusText.Text = status;
+    internal void SetCaptureStatus(string status, bool recording)
+    {
+        CaptureStatusText.Text = status;
+        RecordingDot.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void OnCopyCapture(object sender, RoutedEventArgs e)
     {

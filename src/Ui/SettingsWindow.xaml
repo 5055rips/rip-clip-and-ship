@@ -18,10 +18,11 @@
                     <Button x:Name="ShortcutButton" Content="Create desktop shortcut" Click="OnShortcut"/>
                 </WrapPanel>
                 <ui:CaptureMethodCard x:Name="CaptureMethod" Margin="0,0,0,6"/>
-                <WrapPanel Margin="0,0,0,12">
+                <DockPanel Margin="0,3,0,12">
+                    <Button DockPanel.Dock="Right" Content="Copy diagnostics" Click="OnCopyCapture" ToolTip="Copy app and Windows versions, capture status and OBS version"/>
+                    <Ellipse x:Name="RecordingDot" Width="9" Height="9" Fill="#79CA99" Margin="2,0,9,0" Visibility="Collapsed"/>
                     <TextBlock x:Name="CaptureStatusText" VerticalAlignment="Center" Margin="0,0,10,0" TextWrapping="Wrap"/>
-                    <Button Content="Copy diagnostics" Click="OnCopyCapture" ToolTip="Copy app and Windows versions, capture status and OBS version"/>
-                </WrapPanel>
+                </DockPanel>
 
                 <TextBlock Text="Picture" FontSize="16" Margin="0,4,0,8"/>
                 <TextBlock Text="Resolution" Margin="0,0,0,4"/>
