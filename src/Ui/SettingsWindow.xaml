@@ -17,6 +17,20 @@
                     <Button x:Name="UpdateButton" Content="Check for updates" Margin="0,0,8,0" Click="OnCheckUpdates"/>
                     <Button x:Name="ShortcutButton" Content="Create desktop shortcut" Click="OnShortcut"/>
                 </WrapPanel>
+                <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="#30271C" BorderBrush="#93662E"
+                        BorderThickness="1" CornerRadius="6" Padding="14,11" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="UpdateVersion" DockPanel.Dock="Right" Foreground="#FFB94B"/>
+                            <TextBlock Text="Update available" FontWeight="SemiBold" FontSize="15" Foreground="#FFBD59"/>
+                        </DockPanel>
+                        <TextBlock x:Name="UpdateSummary" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="View update" Style="{StaticResource PrimaryButton}" Click="OnCheckUpdates"/>
+                            <Button Content="Later" Margin="8,0,0,0" Click="OnSnoozeUpdate" ToolTip="Remind me in 24 hours"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
                 <ui:CaptureMethodCard x:Name="CaptureMethod" Margin="0,0,0,6"/>
                 <DockPanel Margin="0,3,0,12">
                     <Button DockPanel.Dock="Right" Content="Copy diagnostics" Click="OnCopyCapture" ToolTip="Copy app and Windows versions, capture status and OBS version"/>

@@ -42,6 +42,7 @@ public sealed class AppSettings
     ];
     public List<string> KnownInstalls { get; set; } = [];
     public int DeathPostRollSeconds { get; set; } = 10;
+    public UpdateReminder? Reminder { get; set; }
     public string IgnoredUpdate { get; set; } = "";
     public string LastUpdateCheckUtc { get; set; } = "";
 

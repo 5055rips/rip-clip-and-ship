@@ -132,6 +132,20 @@ public partial class SettingsWindow : ToolWindow
         UpdateEstimate();
     }
 
+    internal event Action? SnoozeUpdate;
+
+    private void OnSnoozeUpdate(object sender, RoutedEventArgs e) => SnoozeUpdate?.Invoke();
+
+    internal void SetUpdate(UpdateReminder? reminder)
+    {
+        UpdateButton.Visibility = reminder == null && _checkUpdates != null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBanner.Visibility = reminder == null ? Visibility.Collapsed : Visibility.Visible;
+        if (reminder == null) return;
+        UpdateVersion.Text = "v" + reminder.Version;
+        UpdateSummary.Text = reminder.Summary;
+        UpdateSummary.Visibility = string.IsNullOrWhiteSpace(reminder.Summary) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void OnCheckUpdates(object sender, RoutedEventArgs e) => _checkUpdates?.Invoke();
 
     private void OnCaptureBorderSettings(object sender, RoutedEventArgs e)
@@ -327,6 +341,7 @@ public partial class SettingsWindow : ToolWindow
             DeathPostRollSeconds = Parse(PostRollBox.Text, 10),
             ClientLogs = Lines(LogBox.Text),
             KnownInstalls = Settings.KnownInstalls,
+            Reminder = Settings.Reminder,
             IgnoredUpdate = Settings.IgnoredUpdate,
             LastUpdateCheckUtc = Settings.LastUpdateCheckUtc,
         };

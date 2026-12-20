@@ -16,6 +16,26 @@ public sealed class ReleaseInfo
     public string Sha256 { get; init; } = "";
 }
 
+// Persist only display data. Always obtain download links and checksums from GitHub.
+public sealed record UpdateReminder(string Version, string Summary, DateTime? SnoozedUntilUtc = null)
+{
+    public static UpdateReminder? FromRelease(ReleaseInfo? release, string installed, UpdateReminder? previous)
+    {
+        if (release == null || !UpdateCheck.IsNewer(installed, release.Version) ||
+            !UpdateCheck.IsReleaseAsset(release.AssetUrl))
+            return null;
+
+        return new(release.Version, UpdateCheck.Summary(release.Notes, installed),
+            previous?.Version == release.Version ? previous.SnoozedUntilUtc : null);
+    }
+
+    public bool Visible(string installed, string ignored, DateTime now) =>
+        (SnoozedUntilUtc == null || now >= SnoozedUntilUtc) &&
+        UpdateCheck.ShouldPrompt(installed, Version, ignored, manual: false);
+
+    public UpdateReminder Snooze(DateTime now) => this with { SnoozedUntilUtc = now.AddHours(24) };
+}
+
 public static class UpdateSource
 {
     public const string Owner = "5055rips";

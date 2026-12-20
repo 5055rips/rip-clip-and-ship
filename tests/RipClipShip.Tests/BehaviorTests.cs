@@ -719,6 +719,29 @@ internal static class SnapshotAssertions
 public class UpdateTests
 {
     [Fact]
+    public void SnoozeSurvivesRestartAndChecksButOnlyForTheSameVersion()
+    {
+        var now = DateTime.UtcNow;
+        ReleaseInfo Release(string version) => new()
+        {
+            Version = version,
+            Notes = "Short summary.\n\nDetails.",
+            AssetUrl = $"https://github.com/{UpdateSource.Owner}/{UpdateSource.Repo}/releases/download/v{version}/{UpdateSource.AssetName}"
+        };
+        var settings = new AppSettings { Reminder = UpdateReminder.FromRelease(Release("1.1"), "1.0", null)!.Snooze(now) };
+        var json = System.Text.Json.JsonSerializer.Serialize(settings);
+        var saved = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json)!.Reminder;
+        var same = UpdateReminder.FromRelease(Release("1.1"), "1.0", saved)!;
+        Assert.Equal("Short summary.", same.Summary);
+        Assert.False(same.Visible("1.0", "", now.AddHours(24).AddSeconds(-1)));
+        Assert.True(same.Visible("1.0", "", now.AddHours(24)));
+        Assert.False(same.Visible("1.1", "", now.AddDays(2)));
+        Assert.True(UpdateReminder.FromRelease(Release("1.2"), "1.0", saved)!.Visible("1.0", "", now));
+        Assert.Null(UpdateReminder.FromRelease(Release("1.0"), "1.0", saved));
+        Assert.Null(UpdateReminder.FromRelease(new ReleaseInfo { Version = "1.2" }, "1.0", saved));
+    }
+
+    [Fact]
     public void NewerReleasePromptsUntilItIsSkipped()
     {
         Assert.True(UpdateCheck.IsNewer("0.1.0", "0.2.0"));

@@ -229,6 +229,7 @@ public partial class SetupWindow : ToolWindow
                 .Where(folder => !string.IsNullOrWhiteSpace(folder))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList(),
+            Reminder = _source.Reminder,
             IgnoredUpdate = _source.IgnoredUpdate,
             LastUpdateCheckUtc = _source.LastUpdateCheckUtc,
         };

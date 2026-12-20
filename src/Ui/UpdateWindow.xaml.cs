@@ -9,6 +9,7 @@ public partial class UpdateWindow : ToolWindow
     private readonly string _summary;
     private bool _expanded;
 
+    public bool SnoozeRequested { get; private set; }
     public bool InstallRequested { get; private set; }
 
     public UpdateWindow(ReleaseInfo release)
@@ -72,6 +73,7 @@ public partial class UpdateWindow : ToolWindow
 
     private void OnLater(object sender, RoutedEventArgs e)
     {
+        SnoozeRequested = true;
         DialogResult = false;
     }
 }

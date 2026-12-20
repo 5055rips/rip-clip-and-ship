@@ -25,6 +25,9 @@ public sealed class AppHost : IDisposable
     private DispatcherTimer? _updateTimer;
     private int _checking;
     private bool _updateOpen;
+    private Forms.ToolStripItem? _updateItem;
+    private UpdateReminder? _shownUpdate;
+    private System.Drawing.Icon? _badgedIcon;
     private bool _paused;
     private bool _focused;
     private bool _exitAfterSave;
@@ -127,7 +130,17 @@ public sealed class AppHost : IDisposable
         _tipTimer.Tick += (_, _) => UpdateTip();
         _tipTimer.Start();
         _updateTimer = new DispatcherTimer { Interval = UpdateCheck.Interval };
-        _updateTimer.Tick += (_, _) => _ = CheckForUpdate(manual: false);
+        _updateTimer.Tick += (_, _) =>
+        {
+            _updateTimer.Interval = UpdateCheck.Interval;
+            _ = CheckForUpdate(manual: false);
+        };
+        if (DateTimeOffset.TryParse(_settings.LastUpdateCheckUtc, out var last))
+        {
+            var remaining = UpdateCheck.Interval - (DateTimeOffset.UtcNow - last);
+            if (remaining > TimeSpan.Zero && remaining < UpdateCheck.Interval)
+                _updateTimer.Interval = remaining;
+        }
         _updateTimer.Start();
         UpdateTip();
         OfferDesktopShortcut();
@@ -162,6 +175,7 @@ public sealed class AppHost : IDisposable
         {
             _tray.Visible = false;
             _tray.Dispose();
+            _badgedIcon?.Dispose();
         }
 
         _mutex?.Dispose();
@@ -222,7 +236,7 @@ public sealed class AppHost : IDisposable
         menu.Items.Add("Clips", null, (_, _) => OpenClips());
         menu.Items.Add("Setup", null, (_, _) => OpenSetup());
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
-        menu.Items.Add("Check for updates", null, (_, _) => _ = CheckForUpdate(manual: true));
+        _updateItem = menu.Items.Add("Check for updates", null, (_, _) => _ = CheckForUpdate(manual: true));
         menu.Items.Add("About", null, (_, _) => new AboutWindow(EncoderLine()).Show());
         menu.Items.Add("Open save folder", null, (_, _) => OpenFolder(_settings.SaveFolder));
         menu.Items.Add("Open log", null, (_, _) => OpenFolder(SettingsStore.DirectoryPath));
@@ -287,6 +301,8 @@ public sealed class AppHost : IDisposable
             return;
 
         var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(manual: true), av1Available: _av1);
+        window.SetUpdate(_shownUpdate);
+        window.SnoozeUpdate += SnoozeUpdate;
         window.SetCaptureStatus(CaptureStatus(), !_paused && CaptureRunning());
         if (ShowModal(window))
             Apply(window.Settings);
@@ -363,6 +379,29 @@ public sealed class AppHost : IDisposable
         UpdateTip();
     }
 
+    private void RefreshReminder()
+    {
+        var reminder = _settings.Reminder;
+        if (reminder?.Visible(StackInfo.Version, _settings.IgnoredUpdate, DateTime.UtcNow) != true)
+            reminder = null;
+        if (_shownUpdate == reminder || _tray == null || _updateItem == null) return;
+        _shownUpdate = reminder;
+        _tray.Icon = reminder == null ? TrayIcon() : (_badgedIcon ??= CreateBadgedIcon());
+        _updateItem.Text = reminder == null ? "Check for updates" : $"Update available (v{reminder.Version})";
+        _updateItem.ForeColor = reminder == null ? System.Drawing.Color.Empty : System.Drawing.Color.Goldenrod;
+        _updateItem.BackColor = reminder == null ? System.Drawing.Color.Empty : System.Drawing.Color.FromArgb(48, 39, 28);
+        if (_open is SettingsWindow settings)
+            settings.SetUpdate(reminder);
+    }
+
+    private void SnoozeUpdate()
+    {
+        if (_settings.Reminder == null) return;
+        _settings.Reminder = _settings.Reminder.Snooze(DateTime.UtcNow);
+        SettingsStore.Save(_settings);
+        RefreshReminder();
+    }
+
     private async Task CheckForUpdate(bool manual)
     {
         if (_updateOpen)
@@ -381,56 +420,45 @@ public sealed class AppHost : IDisposable
             catch (Exception ex)
             {
                 Log(ex.Message);
-                if (manual)
-                    Balloon(ex.Message);
+                if (manual && !_closing)
+                    System.Windows.MessageBox.Show("Could not check for updates. Please try again later.", StackInfo.Product);
                 return;
             }
 
+            if (_closing) return;
             _settings.LastUpdateCheckUtc = DateTime.UtcNow.ToString("o");
+            // Count from completion so request latency cannot make the next tick too early.
+            _updateTimer!.Stop();
+            _updateTimer.Interval = UpdateCheck.Interval;
+            _updateTimer.Start();
+            _settings.Reminder = UpdateReminder.FromRelease(info, StackInfo.Version, _settings.Reminder);
             SettingsStore.Save(_settings);
-            if (info == null)
+            RefreshReminder();
+            if (!manual) return;
+
+            if (info == null || _settings.Reminder == null)
             {
-                if (manual)
-                    Balloon("No release on GitHub yet.");
+                var message = info == null ? "No release on GitHub yet." :
+                    UpdateCheck.IsNewer(StackInfo.Version, info.Version) ? "The Windows download isn't ready yet." :
+                    "You're using the latest version.";
+                System.Windows.MessageBox.Show(message, StackInfo.Product);
                 return;
             }
 
-            if (!UpdateCheck.ShouldPrompt(StackInfo.Version, info.Version, _settings.IgnoredUpdate, manual))
+            _updateOpen = true;
+            try
             {
-                if (manual)
-                    Balloon("This is the latest version.");
-                return;
-            }
-
-            if (!UpdateCheck.IsReleaseAsset(info.AssetUrl))
-            {
-                if (manual)
-                    Balloon(info.Version + " is published, and the Windows zip is not attached yet.");
-                return;
-            }
-
-            var install = false;
-            void Prompt()
-            {
-                _updateOpen = true;
                 var window = new UpdateWindow(info);
-                install = window.ShowDialog() == true && window.InstallRequested;
+                if (_open?.IsVisible == true) window.Owner = _open;
+                if (window.ShowDialog() == true && window.InstallRequested)
+                    System.Windows.Application.Current.Shutdown();
+                else if (window.SnoozeRequested)
+                    SnoozeUpdate();
+            }
+            finally
+            {
                 _updateOpen = false;
             }
-
-            var app = System.Windows.Application.Current;
-            if (app.Dispatcher.CheckAccess())
-                Prompt();
-            else
-                app.Dispatcher.Invoke(Prompt);
-            if (!install)
-            {
-                _settings.IgnoredUpdate = info.Version;
-                SettingsStore.Save(_settings);
-                return;
-            }
-
-            app.Shutdown();
         }
         finally
         {
@@ -914,6 +942,7 @@ public sealed class AppHost : IDisposable
     {
         if (_tray == null)
             return;
+        RefreshReminder();
         RevealEditor();
         if (!_paused && (_capture != null || _obs != null) && !_exitAfterSave)
         {
@@ -964,7 +993,7 @@ public sealed class AppHost : IDisposable
                         : _games?.IsGameRunning() == true
                             ? "Game is open"
                             : "Waiting for a game";
-        var text = StackInfo.Product + " — " + state;
+        var text = StackInfo.Product + " — " + (_shownUpdate == null ? state : "Update available");
         _tray.Text = text.Length <= 63 ? text : text[..63];
     }
 
@@ -1020,11 +1049,30 @@ public sealed class AppHost : IDisposable
         }
     }
 
+    private static System.Drawing.Icon CreateBadgedIcon()
+    {
+        using var bitmap = TrayIcon().ToBitmap();
+        using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
+        {
+            graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var size = bitmap.Width;
+            var diameter = size * 0.4f;
+            graphics.FillEllipse(System.Drawing.Brushes.Black, size - diameter, 0, diameter, diameter);
+            graphics.FillEllipse(System.Drawing.Brushes.Gold, size - diameter + 1, 1, diameter - 2, diameter - 2);
+        }
+        var handle = bitmap.GetHicon();
+        try { return (System.Drawing.Icon)System.Drawing.Icon.FromHandle(handle).Clone(); }
+        finally { DestroyIcon(handle); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
+
     private static System.Drawing.Icon TrayIcon()
     {
         if (_icon != null)
             return _icon;
-        var info = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/icon.png", UriKind.Absolute));
+        var info = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/RipClipShip;component/Assets/icon.png", UriKind.Absolute));
         using var source = new System.Drawing.Bitmap(info!.Stream);
         var size = Math.Max(GetSystemMetrics(49), 32);
         _iconBitmap = new System.Drawing.Bitmap(size, size);
