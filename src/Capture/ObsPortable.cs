@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 
 namespace RipClipShip.Capture;
 
-internal static class ObsPortable
+internal static partial class ObsPortable
 {
     public const string Version = "33.0.3";
     public const long ZipBytes = 235_774_237;
@@ -23,7 +23,7 @@ internal static class ObsPortable
     public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "RipClipShip", "obs-" + Version);
     public static string Executable => Path.Combine(Root, Exe);
-    public static bool IsInstalled => IsInstalledAt(Root);
+    public static bool IsInstalled => Status.State == PortableState.Current;
 
     internal static bool IsInstalledAt(string root)
     {
@@ -56,8 +56,6 @@ internal static class ObsPortable
             progress.Report((1, "Portable OBS is ready."));
             return;
         }
-        if (Path.Exists(Root))
-            throw new IOException($"Portable OBS is incomplete. Move {Root} aside and try again.");
 
         progress.Report((0, "Connecting to GitHub for OBS Studio " + Version + "."));
         using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
@@ -69,7 +67,7 @@ internal static class ObsPortable
             throw new InvalidDataException("The OBS download size does not match the release.");
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancel).ConfigureAwait(false);
-        await InstallFromStreamAsync(stream, Root, ZipBytes, Sha256, progress, cancel).ConfigureAwait(false);
+        await InstallFromStreamAsync(stream, Root, ZipBytes, Sha256, progress, cancel, maintenance: true).ConfigureAwait(false);
     }
 
     private static async Task<HttpResponseMessage> OpenDownloadAsync(HttpClient http, CancellationToken cancel)
@@ -93,7 +91,7 @@ internal static class ObsPortable
     }
 
     internal static async Task InstallFromStreamAsync(Stream input, string root, long expectedBytes, string expectedHash,
-        IProgress<(double Fraction, string Status)> progress, CancellationToken cancel)
+        IProgress<(double Fraction, string Status)> progress, CancellationToken cancel, bool maintenance = false)
     {
         cancel.ThrowIfCancellationRequested();
         var parent = Directory.CreateDirectory(Path.GetDirectoryName(root)!);
@@ -134,10 +132,11 @@ internal static class ObsPortable
         {
             await ExtractAsync(zip, stage, progress, cancel).ConfigureAwait(false);
             using (File.Open(Path.Combine(stage, Marker), FileMode.CreateNew)) { }
-            if (!IsInstalledAt(stage))
+            bool Valid(string directory) => IsInstalledAt(directory) && (!maintenance || CorrectVersion(directory));
+            if (!Valid(stage))
                 throw new InvalidDataException("The download is missing required OBS Studio files.");
             cancel.ThrowIfCancellationRequested();
-            Directory.Move(stage, root);
+            Publish(stage, root, maintenance, Valid);
         }
         catch
         {

@@ -115,6 +115,29 @@ public static class UpdateCheck
         };
     }
 
+    // Release authors put one short user-facing summary first. Keep safety
+    // notices visible even when the remaining paragraphs are collapsed.
+    internal static string Summary(string notes, string installed)
+    {
+        var paragraphs = Regex.Split(VisibleNotes(notes), @"\r?\n[ \t]*\r?\n")
+            .Select(p => p.Trim()).Where(p => p.Length > 0 && !p.StartsWith("![")).ToList();
+        if (paragraphs.Count == 0) return "";
+        var first = paragraphs[0];
+        if (first.Length > 220 && !IsWarning(first))
+        {
+            var cut = first.LastIndexOfAny(['.', '!', '?'], 219);
+            var space = first.LastIndexOf(' ', 216);
+            first = cut > 30 ? first[..(cut + 1)] : first[..(space > 0 ? space : 216)].TrimEnd() + "…";
+        }
+        var warnings = paragraphs.Skip(1).Where(IsWarning).Where(p =>
+            !(p.StartsWith("If you use v0.1.20 or earlier", StringComparison.OrdinalIgnoreCase) &&
+              IsNewer("0.1.20", installed)));
+        return string.Join(Environment.NewLine + Environment.NewLine, warnings.Prepend(first));
+    }
+
+    private static bool IsWarning(string text) =>
+        Regex.IsMatch(text, @"(?im)^\s*(?:[#>*!\[ -]*)(?:warning|important|caution|security|breaking change|if you use v0\.1\.20)\b");
+
     public static string VisibleNotes(string notes)
     {
         if (string.IsNullOrEmpty(notes))

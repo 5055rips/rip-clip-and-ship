@@ -20,7 +20,7 @@ public partial class SettingsWindow : ToolWindow
         // Explicit allowlist. OBS logs can contain credentials and personal paths.
         var report = string.Join(Environment.NewLine,
             $"Rip Clip & Ship {StackInfo.Version}", $"Windows build {Environment.OSVersion.Version.Build}",
-            $"Portable OBS {(ObsPortable.IsInstalled ? ObsPortable.Version : "not installed")}",
+            ObsPortable.Status.Message,
             $"Saved preference: {(Settings.UseObs ? "Game Capture" : "Window Capture")}",
             $"Current status: {CaptureStatusText.Text}");
         try

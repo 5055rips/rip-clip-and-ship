@@ -4,7 +4,7 @@
               xmlns:ui="clr-namespace:RipClipShip.Ui"
               Title="Update"
               Width="480"
-              Height="420"
+              SizeToContent="Height" MaxHeight="510"
               WindowStartupLocation="CenterScreen"
               ResizeMode="NoResize">
     <Grid Margin="20">
@@ -21,9 +21,13 @@
                 <Border x:Name="ProgressFill" Background="#D7A15F" CornerRadius="3" HorizontalAlignment="Left" Width="0"/>
             </Border>
         </StackPanel>
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-            <TextBlock x:Name="Notes" TextWrapping="Wrap"/>
-        </ScrollViewer>
+        <StackPanel Grid.Row="2">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="245">
+                <TextBlock x:Name="Notes" TextWrapping="Wrap"/>
+            </ScrollViewer>
+            <Button x:Name="MoreNotes" Content="Full release notes" HorizontalAlignment="Left"
+                    Visibility="Collapsed" Click="ToggleNotes" Margin="0,10,0,0"/>
+        </StackPanel>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="LaterButton" Content="Later" VerticalAlignment="Center" Click="OnLater"/>
             <Button x:Name="InstallButton" Content="Download and install" Style="{StaticResource PrimaryButton}" Width="180" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnInstall"/>

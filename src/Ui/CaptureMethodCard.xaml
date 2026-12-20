@@ -69,9 +69,13 @@
             <Border x:Name="PortablePanel" Margin="0,10,0,0" Padding="0,10,0,0"
                     BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
                 <StackPanel>
-                    <DockPanel x:Name="InstallRow">
+                    <DockPanel x:Name="StatusRow">
+                        <Ellipse x:Name="InstallDot" Width="9" Height="9" Margin="0,0,9,0"/>
+                        <TextBlock x:Name="InstallStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    </DockPanel>
+                    <DockPanel x:Name="InstallRow" Margin="0,9,0,0">
                         <Button x:Name="InstallButton" Style="{StaticResource PrimaryButton}" Click="OnInstall"
-                                FontSize="14" Padding="12,6" Margin="0,0,12,0" Content="Install portable OBS"
+                                FontSize="14" Padding="12,6" Margin="0,0,12,0" Content="Install OBS"
                                 FocusVisualStyle="{DynamicResource {x:Static SystemParameters.FocusVisualStyleKey}}"/>
                         <TextBlock x:Name="PackageInfo" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
                     </DockPanel>

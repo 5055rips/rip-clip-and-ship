@@ -49,13 +49,29 @@ public partial class CaptureMethodCard : System.Windows.Controls.UserControl
 
     private void UpdateInstallState()
     {
-        var ready = !IsInstalling && ObsPortable.IsInstalled;
+        PortablePanel.Visibility = UseObs ? Visibility.Visible : Visibility.Collapsed;
+        Methods.IsEnabled = !IsInstalling;
+        if (!UseObs) return;
+        ShowInstallStatus(ObsPortable.Status);
+    }
+
+    internal void ShowInstallStatus(PortableStatus status)
+    {
+        var ready = status.State == PortableState.Current;
+        StatusRow.Visibility = IsInstalling ? Visibility.Collapsed : Visibility.Visible;
+        InstallStatus.Text = status.Message;
+        InstallButton.Content = status.Action;
+        InstallDot.Fill = status.State switch
+        {
+            PortableState.Current => Brushes.MediumSeaGreen,
+            PortableState.Outdated => Brushes.Orange,
+            PortableState.Damaged => Brushes.Salmon,
+            _ => Brushes.Silver
+        };
         InstallRow.Visibility = !ready && !IsInstalling ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = IsInstalling ? Visibility.Visible : Visibility.Collapsed;
         InstallHint.Visibility = Fallback.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        PortablePanel.Visibility = UseObs && !ready ? Visibility.Visible : Visibility.Collapsed;
         ErrorText.Visibility = !ready && ErrorText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Methods.IsEnabled = !IsInstalling;
     }
 
     private async void OnInstall(object sender, RoutedEventArgs e)
@@ -86,12 +102,11 @@ public partial class CaptureMethodCard : System.Windows.Controls.UserControl
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-            InstallButton.Content = "Retry install";
+            ErrorText.Text = "Download canceled. You can try again.";
         }
         catch (Exception ex)
         {
-            InstallButton.Content = "Retry install";
-            ErrorText.Text = $"Could not install portable OBS. {ex.Message}";
+            ErrorText.Text = $"Portable OBS setup failed. {ex.Message}";
         }
         finally
         {

@@ -119,6 +119,79 @@ public sealed class ObsPortableTests : IDisposable
         Assert.Single(Directory.GetFileSystemEntries(_parent));
     }
 
+    [Fact]
+    public async Task StatusRecognizesOlderCopiesButIgnoresNewerAndUnrelatedFolders()
+    {
+        var approved = Path.Combine(_parent, "obs-" + ObsPortable.Version);
+        Assert.Equal(PortableState.Missing, ObsPortable.Inspect(approved).State);
+        await Install(Archive());
+        Directory.Move(Root, Path.Combine(_parent, "obs-99.0.0"));
+        Directory.CreateDirectory(Path.Combine(_parent, "obs-31.0.0"));
+        Assert.Equal(PortableState.Missing, ObsPortable.Inspect(approved).State);
+        await Install(Archive());
+        Directory.Move(Root, Path.Combine(_parent, "obs-32.0.0"));
+        var status = ObsPortable.Inspect(approved);
+        Assert.Equal(PortableState.Outdated, status.State);
+        Assert.Equal("32.0.0", status.Previous);
+        Assert.Equal("Update OBS", status.Action);
+        Directory.CreateDirectory(approved);
+        Assert.Equal(PortableState.Damaged, ObsPortable.Inspect(approved).State);
+        Assert.Equal("Repair OBS", ObsPortable.Inspect(approved).Action);
+    }
+
+    [Fact]
+    public async Task UpgradeRetiresOnlyOlderPackagesAfterVerification()
+    {
+        var approved = Path.Combine(_parent, "obs-" + ObsPortable.Version);
+        var older = Path.Combine(_parent, "obs-32.0.0");
+        var newer = Path.Combine(_parent, "obs-99.0.0");
+        await Install(Archive());
+        Directory.Move(Root, older);
+        await Install(Archive());
+        Directory.Move(Root, newer);
+        Directory.CreateDirectory(Path.Combine(older, "replays"));
+        File.WriteAllText(Path.Combine(older, "replays", "keep.mp4"), "keep");
+        await Install(Archive());
+        Assert.Throws<InvalidDataException>(() => ObsPortable.Publish(Root, approved, true, _ => false));
+        Assert.True(ObsPortable.IsInstalledAt(older));
+        ObsPortable.Publish(Root, approved, true, ObsPortable.IsInstalledAt);
+        Assert.True(ObsPortable.IsInstalledAt(approved));
+        Assert.True(ObsPortable.IsInstalledAt(newer));
+        Assert.False(Directory.Exists(older));
+        Assert.Single(Directory.GetFiles(_parent, "keep.mp4", SearchOption.AllDirectories));
+        Assert.Equal(2, Directory.GetFiles(_parent, "obs64.exe", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public async Task RepairRestoresOriginalOnFailureThenAcceptsVerifiedPackage()
+    {
+        var approved = Path.Combine(_parent, "obs-" + ObsPortable.Version);
+        await Install(Archive());
+        Directory.Move(Root, approved);
+        File.Delete(Path.Combine(approved, "bin", "64bit", "obs.dll"));
+        var keep = Path.Combine(approved, "keep.txt");
+        File.WriteAllText(keep, "keep");
+        await Install(Archive());
+        Assert.Throws<InvalidDataException>(() => ObsPortable.Publish(Root, approved, true, _ => false));
+        Assert.Equal("keep", File.ReadAllText(keep));
+        Assert.False(ObsPortable.IsInstalledAt(approved));
+        ObsPortable.Publish(Root, approved, true, ObsPortable.IsInstalledAt);
+        Assert.True(ObsPortable.IsInstalledAt(approved));
+        Assert.Single(Directory.GetFiles(_parent, "keep.txt", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void UpdaterKeepsSummaryAndRelevantWarnings()
+    {
+        var notes = "Faster copies.\r\n\r\nAdditional details.\r\n\r\n![preview](test.png)\r\n\r\nImportant: Back up first.";
+        Assert.Equal("Faster copies." + Environment.NewLine + Environment.NewLine + "Important: Back up first.",
+            UpdateCheck.Summary(notes, "0.1.30"));
+        var legacy = "Faster copies.\n\nIf you use v0.1.20 or earlier, choose Later.";
+        Assert.Equal("Faster copies.", UpdateCheck.Summary(legacy, "0.1.30"));
+        Assert.Contains("choose Later", UpdateCheck.Summary(legacy, "0.1.20"));
+        Assert.True(UpdateCheck.Summary(new string('a', 400), "0.1.30").Length <= 220);
+    }
+
     private Task Install(byte[] bytes, Action<double>? report = null, CancellationToken cancel = default) =>
         ObsPortable.InstallFromStreamAsync(new MemoryStream(bytes), Root, bytes.Length,
             Convert.ToHexString(SHA256.HashData(bytes)), new Reporter(report), cancel);

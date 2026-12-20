@@ -342,7 +342,8 @@ public sealed class AppHost : IDisposable
             else
                 Balloon("Hotkey already in use. Choose another shortcut in Settings.");
         }
-        var restart = !_settings.SameRecordingAs(next);
+        var restart = !_settings.SameRecordingAs(next) ||
+            (CaptureRunning() && _obsMode != (next.UseObs && ObsPortable.IsInstalled));
         var pid = CaptureProcessId();
         _settings = next;
         _editor?.SetExportCodec(_settings.Codec);
