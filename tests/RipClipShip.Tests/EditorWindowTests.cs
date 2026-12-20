@@ -64,9 +64,21 @@ public class EditorWindowTests
             editor.AddClip("old.mp4", 1);
             editor.ShowProcessing(0);
             editor.AddSavedClip(file, 8);
-            Assert.Equal(2, editor.ClipStrip.Children.Count);
-            var latest = (Border)editor.ClipStrip.Children[0];
+            var cards = editor.ClipStrip.Children.OfType<Border>().ToArray();
+            Assert.Equal(2, cards.Length);
+            var latest = cards[0];
             Assert.Equal("clip", latest.ToolTip);
+            static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(editor.SelectMode);
+            Click(editor.SelectAllClips);
+            Assert.Contains("2 selected", editor.SelectedSize.Text);
+            Click(editor.DeleteSelected);
+            Assert.Equal(Visibility.Visible, editor.Confirm.Visibility);
+            Click(editor.CancelRecycle);
+            Assert.True(File.Exists(file));
+            Click(editor.ClearSelectionButton);
+            Assert.False(editor.DeleteSelected.IsEnabled);
+            Click(editor.SelectMode);
             latest.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
                 { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
             editor.PlayButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

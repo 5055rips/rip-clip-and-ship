@@ -11,19 +11,21 @@ namespace RipClipShip.Ui;
 
 public partial class EditorWindow : ToolWindow
 {
-    private sealed class Card(string path)
+    private sealed class Card(LibraryClip info)
     {
-        public string Path { get; } = path;
-        public Image Picture { get; } = new() { Stretch = Stretch.Uniform, Height = 135 };
+        public LibraryClip Info = info;
+        public string Path => Info.Path;
+        public TextBlock Title { get; } = new() { VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = FontWeights.SemiBold };
+        public TextBlock Check { get; } = new() { Visibility = Visibility.Collapsed, Width = 22, Height = 22,
+            TextAlignment = TextAlignment.Center, FontSize = 16, Margin = new Thickness(10),
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        public Image Picture { get; } = new() { Stretch = Stretch.UniformToFill, Height = 135 };
         public TextBlock Duration { get; } = new()
         {
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)),
-            FontSize = 12,
-            Margin = new Thickness(0, 2, 0, 0),
+            Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold,
         };
         public CancellationTokenSource? Loading;
-        public double Aspect = 9d / 16;
 
         public void Unload()
         {
@@ -34,7 +36,7 @@ public partial class EditorWindow : ToolWindow
         }
     }
 
-    private static readonly SemaphoreSlim CardSlots = new(2);
+
     private static readonly SemaphoreSlim ProbeSlot = new(1);
     private static readonly SemaphoreSlim CopySlot = new(1);
     private static string? _exportingPath;
@@ -54,7 +56,7 @@ public partial class EditorWindow : ToolWindow
     private double _needle;
     private int _drag;
     private bool _playing;
-    private string? _pendingDelete;
+
     private Border? _processing;
     private CancellationTokenSource? _selection;
     private readonly SemaphoreSlim _previewSlot = new(1);
@@ -97,7 +99,13 @@ public partial class EditorWindow : ToolWindow
     public void AddClip(string masterPath, double fallbackSeconds, bool newest = false)
     {
         // The host's estimate may be 1 second for a reopened clip. Never use it for editing.
-        var card = new Card(masterPath);
+        AddLibraryClip(LibraryClip.Read(masterPath), newest);
+    }
+
+    internal void AddLibraryClip(LibraryClip info, bool newest = false)
+    {
+        var masterPath = info.Path;
+        var card = new Card(info);
         var trash = TrashButton();
         var layer = new Grid();
         layer.Children.Add(ThumbCard(card));
@@ -106,7 +114,8 @@ public partial class EditorWindow : ToolWindow
         {
             Width = 240,
             Margin = new Thickness(0, 0, 12, 12),
-            Padding = new Thickness(0, 0, 0, 8),
+            CornerRadius = new CornerRadius(7),
+            Focusable = true,
             BorderThickness = new Thickness(2),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)),
             Background = new SolidColorBrush(Color.FromRgb(0x23, 0x23, 0x23)),
@@ -118,9 +127,19 @@ public partial class EditorWindow : ToolWindow
         trash.Click += (_, e) =>
         {
             e.Handled = true;
-            AskDelete(masterPath);
+            AskDelete(frame);
         };
-        frame.MouseEnter += (_, _) => trash.Visibility = Visibility.Visible;
+        frame.ContextMenu = new ContextMenu();
+        frame.ContextMenuOpening += (_, e) =>
+        {
+            if (_selecting) { e.Handled = true; return; }
+            if (frame.ContextMenu.Items.Count == 0) AssignMenu(frame);
+        };
+        frame.KeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space) { e.Handled = true; Choose(frame); }
+        };
+        frame.MouseEnter += (_, _) => { if (!_selecting) trash.Visibility = Visibility.Visible; };
         frame.MouseLeave += (_, _) => trash.Visibility = Visibility.Collapsed;
         // Adding a card to a partially filled row may not change the scroll extent.
         frame.Loaded += (_, _) => RefreshCard(frame);
@@ -128,10 +147,11 @@ public partial class EditorWindow : ToolWindow
         {
             if (trash.IsMouseOver)
                 return;
-            OpenClip(frame);
+            Choose(frame);
         };
         _clips.Insert(newest ? 0 : _clips.Count, frame);
-        ClipStrip.Children.Insert(newest ? 0 : ClipStrip.Children.Count, frame);
+        if (newest) Rebuild();
+        else QueueLibrary();
         EmptyText.Visibility = Visibility.Collapsed;
         if (ClipScroller.ViewportWidth > 0)
             ResizeCard(frame, CardWidth(ClipScroller.ViewportWidth));
@@ -152,6 +172,8 @@ public partial class EditorWindow : ToolWindow
         {
             if (child is Border card)
                 ResizeCard(card, width);
+            else if (child is TextBlock heading)
+                heading.Width = Math.Max(1, available - 1);
         }
     }
 
@@ -176,7 +198,7 @@ public partial class EditorWindow : ToolWindow
         if (card.Child is not Grid grid)
             return;
         if (card.Tag is Card clip)
-            clip.Picture.Height = Math.Max(90, width * clip.Aspect);
+            clip.Picture.Height = Math.Max(90, (width - 4) * 9 / 21.5);
         else
             grid.Height = width * 9 / 16;
     }
@@ -211,70 +233,6 @@ public partial class EditorWindow : ToolWindow
             ToolTip = "Delete",
             Content = icon,
         };
-    }
-
-    private void AskDelete(string masterPath)
-    {
-        _pendingDelete = masterPath;
-        ConfirmName.Text = When(masterPath);
-        ConfirmError.Text = "";
-        ConfirmError.Visibility = Visibility.Collapsed;
-        Confirm.Visibility = Visibility.Visible;
-    }
-
-    private void OnDeleteBackdrop(object sender, MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource == Confirm)
-            CancelDelete();
-    }
-
-    private void OnDeleteCancel(object sender, RoutedEventArgs e) => CancelDelete();
-
-    private void CancelDelete()
-    {
-        _pendingDelete = null;
-        Confirm.Visibility = Visibility.Collapsed;
-        RefreshCards();
-    }
-
-    private async void OnDeleteConfirm(object sender, RoutedEventArgs e)
-    {
-        var path = _pendingDelete;
-        var frame = _clips.FirstOrDefault(f => f.Tag is Card item && string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrEmpty(path) || frame?.Tag is not Card card)
-        {
-            CancelDelete();
-            return;
-        }
-
-        Confirm.IsEnabled = false;
-        try
-        {
-            if (string.Equals(_exportingPath, path, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("A copy of this clip is still encoding. Try again when it finishes.");
-            card.Unload();
-            await Task.Run(() => ClipFiles.Delete(path));
-        }
-        catch (Exception ex)
-        {
-            if (_closed)
-                return;
-            ConfirmError.Text = ex.Message;
-            ConfirmError.Visibility = Visibility.Visible;
-            return;
-        }
-        finally
-        {
-            if (!_closed)
-                Confirm.IsEnabled = true;
-        }
-
-        if (_closed)
-            return;
-        _clips.Remove(frame);
-        ClipStrip.Children.Remove(frame);
-        CancelDelete();
-        EmptyText.Visibility = _clips.Count == 0 && _processing == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void ShowLibrary()
@@ -313,7 +271,7 @@ public partial class EditorWindow : ToolWindow
 
     private void RefreshCard(Border frame)
     {
-        if (_closed || !Picker.IsVisible || ClipScroller.ViewportHeight <= 0 || frame.ActualHeight == 0)
+        if (_closed || frame.Parent != ClipStrip || !Picker.IsVisible || ClipScroller.ViewportHeight <= 0 || frame.ActualHeight == 0)
             return;
         var card = (Card)frame.Tag;
         var y = VisualTreeHelper.GetOffset(frame).Y - ClipScroller.VerticalOffset;
@@ -322,48 +280,33 @@ public partial class EditorWindow : ToolWindow
             if (card.Loading != null)
                 card.Unload();
         }
-        else if (card.Loading == null && (Confirm.IsEnabled || _pendingDelete != card.Path))
+        else if (card.Loading == null && !_pending.Contains(frame))
         {
             card.Loading = new CancellationTokenSource();
-            _ = LoadCard(frame, card, card.Loading.Token);
+            _ = LoadCard(card, card.Loading.Token);
         }
     }
 
-    private async Task LoadCard(Border frame, Card card, CancellationToken token)
+    private async Task LoadCard(Card card, CancellationToken token)
     {
         try
         {
-            await CardSlots.WaitAsync(token);
-            try
-            {
-                if (card.Duration.Text.Length == 0)
-                {
-                    var info = await Task.Run(() => AudioTracks.Inspect(_ffmpeg, _ffprobe, card.Path), token);
-                    token.ThrowIfCancellationRequested();
-                    card.Duration.Text = Clock(info.Duration);
-                }
-                var picture = await Task.Run(() =>
-                {
-                    var bytes = ClipExport.Frame(_ffmpeg, card.Path, 480);
-                    return bytes is { Length: > 0 } ? Bitmap(bytes) : null;
-                }, token);
-                if (token.IsCancellationRequested || picture == null)
-                    return;
-                card.Picture.Source = picture;
-                card.Aspect = (double)picture.PixelHeight / picture.PixelWidth;
-                ResizeCard(frame, frame.Width);
-                if (_master == card.Path && Poster.Source == null)
-                    Poster.Source = picture;
-            }
-            finally
-            {
-                CardSlots.Release();
-            }
+            var preview = await card.Info.Preview(_ffmpeg, _ffprobe, token);
+            token.ThrowIfCancellationRequested();
+            card.Duration.Text = Clock(preview.Duration);
+            var picture = await Task.Run(() => Bitmap(preview.Jpeg), token);
+            if (token.IsCancellationRequested) return;
+            card.Picture.Source = picture;
+            if (_master == card.Path && Poster.Source == null)
+                Poster.Source = picture;
         }
         catch (Exception)
         {
             if (!token.IsCancellationRequested)
+            {
+                card.Info.ClearPreview();
                 card.Duration.Text = "Preview unavailable";
+            }
         }
     }
 
@@ -376,20 +319,6 @@ public partial class EditorWindow : ToolWindow
         image.EndInit();
         image.Freeze();
         return image;
-    }
-
-    private static StackPanel ThumbCard(Card clip)
-    {
-        var card = new StackPanel();
-        card.Children.Add(clip.Picture);
-        card.Children.Add(new TextBlock
-        {
-            Text = When(clip.Path),
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            Margin = new Thickness(0, 6, 0, 0),
-        });
-        card.Children.Add(clip.Duration);
-        return card;
     }
 
     private static string When(string masterPath)
@@ -558,6 +487,12 @@ public partial class EditorWindow : ToolWindow
             return;
         }
 
+        if (Picker.IsVisible && _selecting && _pending.Length == 0 && e.Key == Key.Escape)
+        {
+            ToggleSelection(sender, e);
+            e.Handled = true;
+            return;
+        }
         if (Editor.Visibility != Visibility.Visible || e.Key != Key.Space)
             return;
         e.Handled = true;

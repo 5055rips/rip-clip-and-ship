@@ -477,7 +477,7 @@ public sealed class AppHost : IDisposable
             if (_editor != window)
                 return;
             var known = window.LibraryPaths();
-            var files = await Task.Run(() => SavedClips(folder).ToArray());
+            var files = await Task.Run(() => SavedClips(folder).Select(LibraryClip.Read).ToArray());
             if (_editor != window)
                 return;
 
@@ -489,9 +489,9 @@ public sealed class AppHost : IDisposable
             var added = 0;
             foreach (var file in files)
             {
-                if (!known.Add(file))
+                if (!known.Add(file.Path))
                     continue;
-                window.AddClip(file, 1);
+                window.AddLibraryClip(file);
                 if (++added % 24 == 0)
                 {
                     await Dispatcher.Yield(DispatcherPriority.Background);
@@ -726,6 +726,7 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
+            var game = LibraryClip.GameFor(CaptureProcessId());
             var capture = _capture;
             var ring = capture.Ring;
             var buffered = ring.DurationSeconds >= 0.25;
@@ -777,6 +778,7 @@ public sealed class AppHost : IDisposable
             if (_exitAfterSave || _closing)
                 return;
 
+            LibraryClip.Saved(master, game, character != null, ffmpeg);
             savedPath = master;
             savedSeconds = Math.Max(1, duration);
             _editor?.AddSavedClip(master, savedSeconds);
@@ -837,6 +839,7 @@ public sealed class AppHost : IDisposable
             return (null, 0);
         }
 
+        var game = LibraryClip.GameFor(obs.GameProcessId);
         var buffered = obs.RecordedSeconds >= 0.25;
         var recording = buffered || obs.IsRunning;
         if (character != null && recording)
@@ -889,7 +892,8 @@ public sealed class AppHost : IDisposable
             return (null, 0);
 
         var probe = FfmpegLocator.ProbeBeside(ffmpeg);
-        var duration = AudioTracks.Inspect(ffmpeg, probe, master).Duration;
+        var duration = await Task.Run(() => AudioTracks.Inspect(ffmpeg, probe, master).Duration);
+        LibraryClip.Saved(master, game, character != null, ffmpeg, duration);
         var savedSeconds = Math.Max(1, duration);
         _editor?.AddSavedClip(master, savedSeconds);
         var saved = "Clip saved.";

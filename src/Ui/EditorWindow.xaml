@@ -14,15 +14,39 @@
         <Grid x:Name="Picker">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <TextBlock Text="Choose a clip" FontSize="18" Margin="0,0,0,12"/>
-            <ScrollViewer x:Name="ClipScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+            <DockPanel Margin="0,0,0,12">
+                <Button x:Name="SelectMode" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Select clips" Click="ToggleSelection" Padding="14,6" Margin="10,0,0,0"/>
+                <ComboBox x:Name="SortClips" DockPanel.Dock="Right" Width="148" SelectedIndex="0" SelectionChanged="SortChanged">
+                    <ComboBoxItem Content="Newest first"/>
+                    <ComboBoxItem Content="Oldest first"/>
+                    <ComboBoxItem Content="Largest first"/>
+                </ComboBox>
+                <TextBlock Text="Choose a clip" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock x:Name="LibrarySize" Foreground="{StaticResource Muted}" Margin="14,0,0,0" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Border Grid.Row="1" BorderBrush="#383839" BorderThickness="0,0,0,1" Padding="0,0,0,8">
+                <DockPanel>
+                    <Button x:Name="SelectAllClips" DockPanel.Dock="Right" Content="Select all" Visibility="Collapsed" Click="SelectVisible"/>
+                    <WrapPanel x:Name="GameTabs"/>
+                </DockPanel>
+            </Border>
+            <ScrollViewer x:Name="ClipScroller" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                           SizeChanged="OnClipStripSize" ScrollChanged="OnClipScroll">
                 <WrapPanel x:Name="ClipStrip"/>
             </ScrollViewer>
-            <TextBlock x:Name="EmptyText" Grid.Row="1" Text="No saved clips." Foreground="{StaticResource Muted}"
+            <TextBlock x:Name="EmptyText" Grid.Row="2" Text="No saved clips." Foreground="{StaticResource Muted}"
                        HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <Border Grid.Row="3" x:Name="SelectionBar" Visibility="Collapsed" Background="#232427" Padding="12">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="DeleteSelected" Background="#FF938A" Foreground="#251212" FontWeight="SemiBold" Click="AskSelected"/>
+                    <TextBlock x:Name="SelectedSize" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"/>
+                    <Button x:Name="ClearSelectionButton" Content="Clear selection" Click="ClearSelected" HorizontalAlignment="Left" Margin="14,0,0,0"/>
+                </DockPanel>
+            </Border>
         </Grid>
         <Grid x:Name="Editor" Visibility="Collapsed">
         <Grid.Resources>
@@ -218,13 +242,13 @@
             <Border Background="#232323" BorderBrush="#3A3A3A" BorderThickness="1" Width="420" Padding="20"
                     HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
-                    <TextBlock Text="Delete this clip?" FontSize="18" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="ConfirmTitle" TextWrapping="Wrap" FontSize="18" Margin="0,0,0,8"/>
                     <TextBlock x:Name="ConfirmName" Margin="0,0,0,8"/>
-                    <TextBlock Text="The video is removed from the save folder." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <TextBlock Text="Windows will warn you if a clip cannot be recycled. Cancel that warning to keep the file." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
                     <TextBlock x:Name="ConfirmError" Foreground="#E07070" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="Cancel" Click="OnDeleteCancel"/>
-                        <Button Content="Delete" Style="{StaticResource PrimaryButton}" Width="120" Click="OnDeleteConfirm"/>
+                        <Button x:Name="CancelRecycle" Content="Cancel" Click="OnDeleteCancel"/>
+                        <Button Content="Move to Recycle Bin" Background="#FF938A" Foreground="#251212" Margin="10,0,0,0" Click="OnDeleteConfirm"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
