@@ -33,8 +33,14 @@
 
 When you die in Path of Exile, Rip Clip & Ship saves a replay so you can go back and see what killed you. By default, the clip ends ten seconds after you die. You can change that in Settings. This works for both Path of Exile 1 and 2.
 
+### Manage your clips
+
+In **Choose a clip**, filter by game or sort by date or file size. **Death Autoclip** marks replays saved automatically when you died. Right-click an older clip and choose **Assign game** to organize it.
+
+Click **Select clips** to see the combined size of your selection. **Select all** applies to the current game tab. Choose **Delete selected** and confirm to move the clips to the Windows Recycle Bin.
+
 <p align="center">
-  <img src="docs/death-clip-library.png" alt="The clip library shows seven seconds left to record a death clip alongside two saved Path of Exile replays." width="860">
+  <a href="docs/clip-management.png"><img src="docs/clip-management.png" alt="Three of six clips selected across Path of Exile and Path of Exile 2, totaling 326 MB. Two have the Death Autoclip badge." width="860"></a>
 </p>
 
 ## Choose what you share
@@ -43,7 +49,7 @@ When you die in Path of Exile, Rip Clip & Ship saves a replay so you can go back
 
 If you recorded a boss fight while chatting with friends, you can leave the call out of the clip and keep the game audio. Your mic and Discord each get a separate track if you enable them in Settings. Both are off by default.
 
-The recorder captures **only the game window**, even when you switch to another app. Your clips stay on your PC until you share them. Rip Clip & Ship doesn't inject code into games, read game memory, or add an overlay.
+The recorder captures **only the game window**, even when you switch to another app. Your clips stay on your PC until you share them. Window Capture does not inject code into games, read game memory, or add an overlay. Optional Game Capture uses a private copy of OBS Studio, which hooks the game to record it.
 
 The default is **1080p at 60 fps**. Depending on your GPU, you can record at up to 4K and 120 fps using H.264 or AV1. You can compare estimated memory use and file sizes in Settings.
 
@@ -63,6 +69,8 @@ You'll need **Windows 10 22H2 or Windows 11** and an NVIDIA, AMD, or Intel GPU w
 <summary><strong>Recording tips and troubleshooting</strong></summary>
 
 - **Missing game footage?** Check that the game's executable is listed in Settings. Try borderless windowed mode if fullscreen capture doesn't work. If a minimized game stops rendering, the last frame stays on screen until the game resumes.
+- **Yellow border around the game?** On Windows 11, go to **Settings > Advanced > Open screenshot border settings** in Rip Clip & Ship. Allow desktop apps to turn off the screenshot border, then restart Rip Clip & Ship. On Windows 10, choose **Game Capture**, install portable OBS from Settings, and save. Window Capture stays active until that install finishes. Another app recording the same window can still require the border.
+- **Black Game Capture clip?** Check the active capture method in Settings. If OBS cannot start Game Capture within 12 seconds, the recorder tries Window Capture instead. Use **Copy diagnostics** to share the capture status without sending full logs.
 - **Missing Discord audio?** Open Discord before recording starts. Everyone in the call shares one track, separate from your microphone.
 - **Missing death clips?** Open Advanced in Settings and check the path to Path of Exile's `Client.txt`. Only new log entries trigger clips.
 - **Want a different hotkey or save folder?** Change either in Settings. The app stores your preferences in `%AppData%\RipClipShip`.
@@ -109,3 +117,4 @@ dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained tru
 
 - App: [MIT License](LICENSE). See [SECURITY.md](SECURITY.md) and use the repository's [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new) to report security issues.
 - FFmpeg: Separate binary under LGPL-2.1-or-later; downloaded and verified on first launch if not bundled. See [THIRD_PARTY.md](THIRD_PARTY.md).
+- OBS Studio: Optional Game Capture download under GPL-2.0-or-later. See [THIRD_PARTY.md](THIRD_PARTY.md).
