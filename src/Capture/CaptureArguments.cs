@@ -359,7 +359,7 @@ public static class CaptureArguments
                 yield return "-c:v";
                 yield return name;
                 yield return "-preset";
-                yield return export ? "p6" : av1 ? "p5" : "p4";
+                yield return export ? "p7" : av1 ? "p5" : "p4";
                 yield return "-tune";
                 yield return av1 || export ? "hq" : "ll";
                 yield return "-rc";
@@ -383,7 +383,7 @@ public static class CaptureArguments
                 if (export)
                 {
                     yield return "-multipass";
-                    yield return "qres";
+                    yield return "fullres";
                 }
 
                 if (!av1)

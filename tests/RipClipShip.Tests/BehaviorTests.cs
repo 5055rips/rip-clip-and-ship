@@ -99,9 +99,9 @@ public class BitrateTests
         Assert.Contains("-spatial-aq", av1);
         Assert.DoesNotContain(av1, arg => arg.Contains("h264_", StringComparison.Ordinal));
         var share = CaptureArguments.Fit("in.mp4", "out.mp4", EncoderKind.Nvenc, 2_000_000, codec: "AV1");
-        Assert.Contains("p6", share);
+        Assert.Contains("p7", share);
         Assert.Contains("vbr", share);
-        Assert.Contains("qres", share);
+        Assert.Contains("fullres", share);
         var fit = CaptureArguments.Fit("in.mp4", "out.mp4", EncoderKind.Qsv, 2_000_000, codec: "AV1");
         Assert.Contains(fit, arg => arg.Contains("av1_qsv", StringComparison.Ordinal));
         var still = ClipExport.Still("clip.mp4");

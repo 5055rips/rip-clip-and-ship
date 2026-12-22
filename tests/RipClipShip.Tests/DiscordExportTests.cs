@@ -52,7 +52,7 @@ public class DiscordExportTests
             Assert.Equal("1.125", Option(args, "-ss"));
         Assert.DoesNotContain("copy", args);
         Assert.Contains("hq", args);
-        Assert.Contains("qres", args);
+        Assert.Contains("fullres", args);
     }
 
     [Fact]

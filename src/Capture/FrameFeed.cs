@@ -78,6 +78,7 @@ public sealed class FrameFeed : IDisposable
         // The default Windows timer wakes in ~15ms steps. At 60 and 120 fps that
         // makes frames late. The picture still carries the clock time, so a late
         // frame holds instead of shortening the clip.
+        var backlog = new FrameBacklog(_capture.FrameBytes, _fps, _cancel.Token);
         timeBeginPeriod(1);
         try
         {
@@ -88,6 +89,13 @@ public sealed class FrameFeed : IDisposable
             WindowCapture.FillStudioBlack(picture, _capture.Width, _capture.Height);
             var changed = new bool[_slots.Length];
             _mux.WriteHeader(_pipe);
+            var fresh = true; // Include the initial black picture if capture has not started.
+            var writer = new Thread(() =>
+            {
+                try { backlog.Drain((bytes, time) => _mux.WriteFrame(_pipe, bytes, time)); }
+                catch (Exception) { _cancel.Cancel(); } // Broken pipe or shutdown wakes a blocked producer.
+            }) { IsBackground = true, Name = "RipClipShip encoder input" };
+            writer.Start();
             var ticksPerFrame = Math.Max(1, Stopwatch.Frequency / _fps);
             var next = Stopwatch.GetTimestamp();
             var slot = 0;
@@ -96,10 +104,11 @@ public sealed class FrameFeed : IDisposable
             var lastPts = -1L;
             while (!_cancel.IsCancellationRequested)
             {
-                // An empty tick repeats the last picture without copying it.
-                // Only recycle it after the previous synchronous write finished.
                 if (changed[slot])
+                {
                     (picture, _slots[slot]) = (_slots[slot], picture);
+                    fresh = true;
+                }
                 changed[slot] = _capture.TryTakeFrame(ref _slots[slot], out var requested);
                 seen |= changed[slot] || requested;
                 slot = (slot + 1) % _slots.Length;
@@ -124,22 +133,12 @@ public sealed class FrameFeed : IDisposable
                     Volatile.Write(ref _clockStarted, 1);
                 }
 
-                // Stamp the picture with the time it belongs to. If the encoder is
-                // still busy, this write waits. The next picture then carries the
-                // later clock time, and playback stays at real speed.
+                // Timestamp before queueing. Draining a backlog must not speed up the replay.
                 var start = Volatile.Read(ref _start);
-                var pts = (now - start) * 1_000_000 / Stopwatch.Frequency;
-                if (pts <= lastPts)
-                    pts = lastPts + 1;
-                try
-                {
-                    _mux.WriteFrame(_pipe, picture, pts);
-                    lastPts = pts;
-                }
-                catch
-                {
-                    return;
-                }
+                var pts = Math.Max(lastPts + 1, (now - start) * 1_000_000 / Stopwatch.Frequency);
+                backlog.Post(ref picture, fresh, pts);
+                fresh = false;
+                lastPts = pts;
 
                 next += ticksPerFrame;
                 now = Stopwatch.GetTimestamp();
@@ -155,6 +154,7 @@ public sealed class FrameFeed : IDisposable
         }
         finally
         {
+            backlog.Finish();
             timeEndPeriod(1);
         }
     }

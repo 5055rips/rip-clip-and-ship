@@ -34,7 +34,7 @@ public sealed class CaptureSession : IDisposable
         var waiting = Stopwatch.StartNew();
         var latest = ring.LatestSeconds;
         var progressed = TimeSpan.Zero;
-        while (latest < seconds && waiting.Elapsed < TimeSpan.FromSeconds(8))
+        while (latest < seconds && waiting.Elapsed < TimeSpan.FromSeconds(15))
         {
             if (!IsRunning || !ReferenceEquals(Ring, ring))
                 break;
@@ -45,7 +45,7 @@ public sealed class CaptureSession : IDisposable
                 latest = now;
                 progressed = waiting.Elapsed;
             }
-            else if (waiting.Elapsed - progressed >= TimeSpan.FromSeconds(2))
+            else if (waiting.Elapsed - progressed >= TimeSpan.FromSeconds(4))
                 break;
         }
         return ring.Snapshot(seconds);
