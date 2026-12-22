@@ -34,6 +34,8 @@ public sealed class WindowCapture : IDisposable
     private ID3D11Texture2D? _output;
     private ID3D11VideoProcessorOutputView? _outputView;
     private ID3D11Texture2D? _staging;
+    private ID3D11DeviceContext3? _completionContext;
+    private AutoResetEvent? _copyComplete;
     private IDirect3DDevice? _winrtDevice;
     private GraphicsCaptureItem? _item;
     private Direct3D11CaptureFramePool? _pool;
@@ -252,6 +254,8 @@ public sealed class WindowCapture : IDisposable
         _outputView?.Dispose();
         _output?.Dispose();
         _staging?.Dispose();
+        _completionContext?.Dispose();
+        _copyComplete?.Dispose();
         _screen?.Dispose();
         try
         {
@@ -340,6 +344,9 @@ public sealed class WindowCapture : IDisposable
         multithread.SetMultithreadProtected(true);
         _videoDevice = _device.QueryInterface<ID3D11VideoDevice>();
         _videoContext = _context.QueryInterface<ID3D11VideoContext>();
+        _completionContext = _context.QueryInterfaceOrNull<ID3D11DeviceContext3>();
+        if (_completionContext != null)
+            _copyComplete = new AutoResetEvent(false);
     }
 
     private bool TryDuplicate()
@@ -610,6 +617,17 @@ public sealed class WindowCapture : IDisposable
         };
         _videoContext!.VideoProcessorBlt(_processor, _outputView, _outputFrame++, 1, _streams);
         _context!.CopyResource(_staging, _output);
+        // Let the capture thread sleep while the GPU finishes the copy. Map
+        // remains authoritative even on timeout or on an older D3D runtime.
+        if (_completionContext != null && _copyComplete != null)
+        {
+            _completionContext.Flush1(ContextType.All, _copyComplete.SafeWaitHandle.DangerousGetHandle());
+            if (!_copyComplete.WaitOne(8))
+            {
+                _completionContext.Dispose();
+                _completionContext = null;
+            }
+        }
         _context.Map(_staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out MappedSubresource mapped);
         if (mapped.DataPointer == IntPtr.Zero)
             throw new InvalidOperationException("The GPU did not return a capture surface.");

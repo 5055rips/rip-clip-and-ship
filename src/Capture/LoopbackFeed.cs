@@ -232,7 +232,8 @@ public sealed class LoopbackFeed : IDisposable
             capture.GetNextPacketSize(out var frames);
             if (frames == 0)
             {
-                Thread.Sleep(1);
+                // Each pipe block covers 20 ms. Drain all queued packets on wake.
+                Thread.Sleep(3);
                 continue;
             }
 
@@ -305,9 +306,7 @@ public sealed class LoopbackFeed : IDisposable
 
                 if (clock.ElapsedMilliseconds >= next)
                 {
-                    var wait = Stopwatch.GetTimestamp();
-                    while (queue.Count < tickBytes && Stopwatch.GetElapsedTime(wait).TotalMilliseconds < 15 && !_cancel.IsCancellationRequested)
-                        Thread.Sleep(1);
+                    queue.WaitForBlock(tickBytes, 15);
                     var got = queue.Take(block, tickBytes);
                     if (got < tickBytes)
                         Array.Clear(block, got, tickBytes - got);
@@ -643,6 +642,7 @@ public sealed class LoopbackFeed : IDisposable
                     Buffer.BlockCopy(data, length - _buffer.Length, _buffer, 0, _buffer.Length);
                     _start = 0;
                     _count = _buffer.Length;
+                    Monitor.Pulse(_gate);
                     return;
                 }
 
@@ -659,6 +659,21 @@ public sealed class LoopbackFeed : IDisposable
                 if (first < length)
                     Buffer.BlockCopy(data, first, _buffer, 0, length - first);
                 _count += length;
+                Monitor.Pulse(_gate);
+            }
+        }
+
+        public void WaitForBlock(int length, int timeoutMs)
+        {
+            lock (_gate)
+            {
+                var start = Stopwatch.GetTimestamp();
+                while (_count < length)
+                {
+                    var remaining = timeoutMs - (int)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    if (remaining <= 0 || !Monitor.Wait(_gate, remaining))
+                        return;
+                }
             }
         }
 
