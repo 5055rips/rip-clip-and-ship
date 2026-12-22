@@ -42,7 +42,8 @@ public partial class EditorWindow : ToolWindow
     private readonly string _ffmpeg;
     private readonly string? _ffprobe;
     private readonly EncoderKind _encoder;
-    private readonly string _saveFolder;
+    private string _saveFolder;
+    private bool _keepExports;
     private readonly List<Border> _clips = [];
     private string _master = "";
     private readonly List<CheckBox> _audio = [];
@@ -241,7 +242,11 @@ public partial class EditorWindow : ToolWindow
         ShowPicker();
     }
 
-    private void OnBack(object sender, RoutedEventArgs e) => ShowPicker();
+    private void OnBack(object sender, RoutedEventArgs e)
+    {
+        if (Owner is SettingsWindow) Close();
+        else ShowPicker();
+    }
 
     public void ShowPicker()
     {
@@ -310,7 +315,7 @@ public partial class EditorWindow : ToolWindow
         }
     }
 
-    private static BitmapImage Bitmap(byte[] jpeg)
+    internal static BitmapImage Bitmap(byte[] jpeg)
     {
         var image = new BitmapImage();
         image.BeginInit();
@@ -343,6 +348,12 @@ public partial class EditorWindow : ToolWindow
         if (minutes >= 60)
             return $"{minutes / 60}:{(minutes % 60):00}:{whole.Seconds:00}";
         return $"{minutes}:{whole.Seconds:00}";
+    }
+
+    internal void EditSingle(LibraryClip clip)
+    {
+        AddLibraryClip(clip);
+        Loaded += (_, _) => OpenClip(_clips[0]);
     }
 
     private async void OpenClip(Border frame)
@@ -620,6 +631,26 @@ public partial class EditorWindow : ToolWindow
         System.Windows.Automation.AutomationProperties.SetItemStatus(button, on ? "Selected" : "");
     }
 
+    internal void SetSharing(AppSettings settings)
+    {
+        if (_keepExports != settings.SaveDiscordExports || _saveFolder != settings.SaveFolder)
+        {
+            DiscardPreparation();
+            _keepExports = settings.SaveDiscordExports;
+            _saveFolder = settings.SaveFolder;
+        }
+        if (_limitMb != settings.DiscordMegabytes)
+        {
+            var mb = settings.DiscordMegabytes;
+            if (mb is 20 or 50 or 100)
+            {
+                SizeBox.Clear();
+                SelectLimit(mb);
+            }
+            else SizeBox.Text = mb.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
     internal void SetExportCodec(string codec)
     {
         if (_codec == codec) return;
@@ -829,7 +860,8 @@ public partial class EditorWindow : ToolWindow
             DiscordRequest.Unchanged(_metadata!, _codec, tracks));
         if (_discord != null && _discord.Request == request && _discord.Reusable) return _discord;
         DiscardPreparation();
-        return _discord = new DiscordPreparation(request, _ffmpeg, _encoder, _saveFolder);
+        return _discord = new DiscordPreparation(request, _ffmpeg, _encoder,
+            _keepExports ? _saveFolder : DiscordCopies.Cache, temporary: !_keepExports);
     }
 
     private void SchedulePreparation()

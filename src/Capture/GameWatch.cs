@@ -32,29 +32,33 @@ public sealed class GameWatch : IDisposable
         return ForegroundId(names);
     }
 
-    public bool IsGameRunning()
+    public bool IsGameRunning() => RunningId() != 0;
+
+    internal uint RunningId(bool requireWindow = false)
     {
         HashSet<string> names;
         lock (_gate)
             names = _names;
-        foreach (var name in names)
+        // Normalize stores both the executable and its bare name.
+        foreach (var name in names.Where(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
         {
-            var bare = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+            Process[] found;
+            try { found = Process.GetProcessesByName(name[..^4]); }
+            catch { continue; }
             try
             {
-                var found = Process.GetProcessesByName(bare);
                 foreach (var process in found)
-                    process.Dispose();
-                if (found.Length > 0)
-                    return true;
+                {
+                    var pid = (uint)process.Id;
+                    if (!requireWindow || GameWindow.TryClient(names, pid, out var client) && client.ProcessId == pid)
+                        return pid;
+                }
             }
-            catch
-            {
-                // A process can exit between the list and the open.
-            }
+            catch (InvalidOperationException) { /* Exited during the check. */ }
+            catch (System.ComponentModel.Win32Exception) { }
+            finally { foreach (var process in found) process.Dispose(); }
         }
-
-        return false;
+        return 0;
     }
 
     public void UpdateProcesses(IEnumerable<string> processNames)

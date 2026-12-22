@@ -213,7 +213,7 @@ public static class ClipExport
         }
     }
 
-    private static byte[]? Grab(string ffmpeg, string video, string seconds, int maxWidth)
+    internal static byte[]? Grab(string ffmpeg, string video, string seconds, int maxWidth)
     {
         using var process = FfmpegRun.Start(ffmpeg, Still(video, seconds, maxWidth), redirectStdout: true);
         var stderr = Task.Run(() => process.StandardError.ReadToEnd());

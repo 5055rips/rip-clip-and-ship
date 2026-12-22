@@ -28,7 +28,28 @@ public class ToolWindow : Window
     {
         base.OnSourceInitialized(e);
         var hwnd = new WindowInteropHelper(this).Handle;
+        ApplyFrame(hwnd);
         Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => SetTaskbarIcon(hwnd));
+    }
+
+    private static void ApplyFrame(IntPtr hwnd)
+    {
+        if (SystemParameters.HighContrast || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763))
+            return;
+
+        // Unsupported attributes leave the native frame in place.
+        int Set(int attribute, int value) =>
+            Native.User32.DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
+
+        if (Set(20, 1) < 0) // DWMWA_USE_IMMERSIVE_DARK_MODE
+            Set(19, 1); // Earlier Windows 10 builds
+
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            Set(34, 0x383838); // Border
+            Set(35, 0x1C1C1C); // Caption
+            Set(36, 0xF2F2F2); // Text
+        }
     }
 
     private static void SetTaskbarIcon(IntPtr hwnd)

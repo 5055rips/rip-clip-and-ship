@@ -16,6 +16,71 @@
         <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
     </Style>
 
+    <ControlTemplate x:Key="ScrollPage" TargetType="RepeatButton">
+        <Border Background="Transparent"/>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="ScrollTrack" TargetType="ScrollBar">
+        <Grid Background="{StaticResource Bg}">
+            <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton x:Name="Before" Focusable="False" Template="{StaticResource ScrollPage}"
+                                  Command="ScrollBar.PageLeftCommand"/>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb Focusable="False">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border Background="Transparent">
+                                    <Border x:Name="Grip" Background="#777777" CornerRadius="4" Margin="2"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Grip" Property="Background" Value="#AAAAAA"/>
+                                    </Trigger>
+                                    <Trigger Property="IsDragging" Value="True">
+                                        <Setter TargetName="Grip" Property="Background" Value="{StaticResource Accent}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton x:Name="After" Focusable="False" Template="{StaticResource ScrollPage}"
+                                  Command="ScrollBar.PageRightCommand"/>
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="Orientation" Value="Vertical">
+                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="True"/>
+                <Setter TargetName="Before" Property="Command" Value="ScrollBar.PageUpCommand"/>
+                <Setter TargetName="After" Property="Command" Value="ScrollBar.PageDownCommand"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <Style TargetType="ScrollBar">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False">
+                <Setter Property="Template" Value="{StaticResource ScrollTrack}"/>
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="MinHeight" Value="0"/>
+                <Setter Property="MaxWidth" Value="12"/>
+                <Setter Property="MaxHeight" Value="Infinity"/>
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="False"/>
+                    <Condition Binding="{Binding Orientation, RelativeSource={RelativeSource Self}}" Value="Horizontal"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="MaxWidth" Value="Infinity"/>
+                <Setter Property="MaxHeight" Value="12"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <Style TargetType="ScrollViewer">
         <Setter Property="Background" Value="Transparent"/>
     </Style>

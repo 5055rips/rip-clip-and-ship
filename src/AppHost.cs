@@ -27,7 +27,6 @@ public sealed class AppHost : IDisposable
     private bool _updateOpen;
     private Forms.ToolStripItem? _updateItem;
     private UpdateReminder? _shownUpdate;
-    private bool _paused;
     private bool _focused;
     private bool _exitAfterSave;
     private static System.Drawing.Bitmap? _iconBitmap;
@@ -127,6 +126,8 @@ public sealed class AppHost : IDisposable
 
         _tipTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _tipTimer.Tick += (_, _) => UpdateTip();
+        _tipTimer.Tick += (_, _) => CheckStorage();
+        DiscordCopies.StartCleanup();
         _tipTimer.Start();
         _updateTimer = new DispatcherTimer { Interval = UpdateCheck.Interval };
         _updateTimer.Tick += (_, _) =>
@@ -142,10 +143,10 @@ public sealed class AppHost : IDisposable
         }
         _updateTimer.Start();
         UpdateTip();
-        OfferDesktopShortcut();
+        if (!_settings.StartMinimized) OfferDesktopShortcut();
         _ = CheckForUpdate(UpdateSourceUi.Background);
         _ready = true;
-        if (configured)
+        if (configured && !_settings.StartMinimized)
             OpenSettings();
         return true;
     }
@@ -216,21 +217,6 @@ public sealed class AppHost : IDisposable
     private void BuildTray()
     {
         var menu = new Forms.ContextMenuStrip();
-        var pause = new Forms.ToolStripMenuItem("Pause") { CheckOnClick = true };
-        pause.CheckedChanged += (_, _) =>
-        {
-            _paused = pause.Checked;
-            if (_paused)
-            {
-                _postRoll?.Cancel();
-                StopCapture();
-                _startFailedAt = DateTime.MinValue;
-            }
-            else if (_focused)
-                TryStart();
-            UpdateTip();
-        };
-        menu.Items.Add(pause);
         menu.Items.Add("Clips", null, (_, _) => OpenClips());
         menu.Items.Add("Setup", null, (_, _) => OpenSetup());
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
@@ -287,6 +273,32 @@ public sealed class AppHost : IDisposable
             Apply(window.Settings);
     }
 
+    private DateTime _nextCleanup;
+    private bool _cleaning;
+
+    private async void CheckStorage()
+    {
+        var now = DateTime.UtcNow;
+        var rules = _settings.Cleanup;
+        if (_cleaning || !rules.Due(now) || now < _nextCleanup || _closing ||
+            _open != null || _editor != null || _save.Active) return;
+        _nextCleanup = now.AddMinutes(15);
+        _cleaning = true;
+        var folder = _settings.SaveFolder;
+        try
+        {
+            var clips = await Task.Run(() => ClipStorage.Scan(folder));
+            foreach (var clip in rules.Plan(clips, now))
+            {
+                if (_closing || _open != null || _editor != null || _save.Active ||
+                    rules != _settings.Cleanup || folder != _settings.SaveFolder) break;
+                await ClipStorage.RecycleAsync([clip], automatic: true);
+            }
+        }
+        catch (Exception ex) { Debug.WriteLine(ex); }
+        finally { _cleaning = false; }
+    }
+
     private void OpenSettings()
     {
         if (_open != null)
@@ -299,20 +311,40 @@ public sealed class AppHost : IDisposable
             return;
 
         var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(UpdateSourceUi.Settings), av1Available: _av1);
+        window.ConfigureLibrary(_ffmpeg ?? "", CaptureProcessId, clip =>
+        {
+            var viewer = CreateEditor();
+            viewer.Owner = window;
+            viewer.EditSingle(clip);
+            viewer.ShowDialog();
+        });
         window.SetUpdate(_shownUpdate);
         window.SnoozeUpdate += SnoozeUpdate;
-        window.SetCaptureStatus(CaptureStatus(), !_paused && CaptureRunning());
-        if (ShowModal(window))
-            Apply(window.Settings);
+        RefreshCaptureStatus(window);
+        window.ApplySettings = next => Apply(next, fromSettings: true);
+        ShowModal(window);
     }
 
-    private string CaptureStatus()
+    private uint _namedPid;
+    private string? _gameName;
+
+    private void RefreshCaptureStatus(SettingsWindow? window)
     {
-        if (_paused) return "Paused";
-        if (_obsMode && _obs?.IsStarting == true) return "Starting OBS capture";
-        if (!CaptureRunning()) return CaptureError() == null ? "Waiting for a game" : "Capture unavailable";
-        if (!_obsMode) return "Recording with Window Capture";
-        return _obs?.Notice == null ? "Recording with Game Capture" : "Recording with Window Capture (OBS fallback)";
+        var running = CaptureRunning();
+        var pid = running ? CaptureProcessId() : 0;
+        if (_namedPid != pid || _gameName == null)
+        {
+            _namedPid = pid;
+            _gameName = pid == 0 ? null : LibraryClip.GameFor(pid);
+            if (_gameName == LibraryClip.Unknown) _gameName = null;
+        }
+        var state = CaptureIndicator.Create(running, _gameName);
+        window?.SetCaptureStatus(state.Text, state.Active);
+        if (_tray != null)
+        {
+            var text = StackInfo.Product + " — " + state.Text + (_shownUpdate == null ? "" : " · Update available");
+            _tray.Text = text.Length <= 127 ? text : text[..126] + "…";
+        }
     }
 
     private bool ShowModal(Window window)
@@ -344,10 +376,11 @@ public sealed class AppHost : IDisposable
         _open.Activate();
     }
 
-    private void Apply(AppSettings next)
+    private void Apply(AppSettings next, bool fromSettings = false)
     {
         if (_hotkey != null && !_hotkey.Register(next.Hotkey))
         {
+            if (fromSettings) throw new InvalidOperationException("Shortcut already in use. Choose another shortcut.");
             if (_hotkey.IsRegistered)
             {
                 next.Hotkey = _settings.Hotkey;
@@ -359,9 +392,16 @@ public sealed class AppHost : IDisposable
         var restart = !_settings.SameRecordingAs(next) ||
             (CaptureRunning() && _obsMode != (next.UseObs && ObsPortable.IsInstalled));
         var pid = CaptureProcessId();
+        try { SettingsStore.Save(next); }
+        catch
+        {
+            _hotkey?.Register(_settings.Hotkey);
+            throw;
+        }
+        _nextCleanup = default;
         _settings = next;
-        _editor?.SetExportCodec(_settings.Codec);
-        SettingsStore.Save(_settings);
+        _editor?.SetSharing(next);
+        _editor?.SetExportCodec(next.Codec);
         _games?.UpdateProcesses(_settings.WatchedProcesses);
         _logs?.Update(_settings.ClientLogs);
         if (restart)
@@ -371,7 +411,7 @@ public sealed class AppHost : IDisposable
             StopCapture();
             _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
-            if (!_paused && GameWindow.IsWatched(pid, next.WatchedProcesses))
+            if (GameWindow.IsWatched(pid, next.WatchedProcesses))
                 TryStart(pid);
         }
         UpdateTip();
@@ -564,13 +604,13 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    private static IEnumerable<string> SavedClips(string folder)
+    internal static IEnumerable<string> SavedClips(string folder, bool includeExports = false)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
             yield break;
         foreach (var file in Directory.EnumerateFiles(folder, "*.mp4")
                      .Where(path => !Path.GetFileName(path).StartsWith(".rip-", StringComparison.OrdinalIgnoreCase) &&
-                                    !Path.GetFileNameWithoutExtension(path).EndsWith("-discord", StringComparison.OrdinalIgnoreCase))
+                                    (includeExports || !path.EndsWith("-discord.mp4", StringComparison.OrdinalIgnoreCase)))
                      .OrderByDescending(File.GetLastWriteTimeUtc))
             yield return file;
     }
@@ -585,6 +625,7 @@ public sealed class AppHost : IDisposable
             _settings.DiscordMegabytes,
             _settings.SaveFolder,
             _settings.Codec);
+        window.SetSharing(_settings);
         window.Closed += (_, _) =>
         {
             if (_editor == window)
@@ -604,7 +645,7 @@ public sealed class AppHost : IDisposable
     private void OnFocus(bool focused)
     {
         _focused = focused;
-        if (_paused || _save.IsDeath)
+        if (_save.IsDeath)
             return;
         if (focused)
             TryStart();
@@ -835,6 +876,7 @@ public sealed class AppHost : IDisposable
             if (_exitAfterSave || _closing)
                 return;
 
+            _nextCleanup = default;
             LibraryClip.Saved(master, game, character != null, ffmpeg);
             savedPath = master;
             savedSeconds = Math.Max(1, duration);
@@ -950,6 +992,7 @@ public sealed class AppHost : IDisposable
 
         var probe = FfmpegLocator.ProbeBeside(ffmpeg);
         var duration = await Task.Run(() => AudioTracks.Inspect(ffmpeg, probe, master).Duration);
+        _nextCleanup = default;
         LibraryClip.Saved(master, game, character != null, ffmpeg, duration);
         var savedSeconds = Math.Max(1, duration);
         _editor?.AddSavedClip(master, savedSeconds);
@@ -972,7 +1015,7 @@ public sealed class AppHost : IDisposable
             return;
         RefreshReminder();
         RevealEditor();
-        if (!_paused && (_capture != null || _obs != null) && !_exitAfterSave)
+        if ((_capture != null || _obs != null) && !_exitAfterSave)
         {
             var foreground = _games?.ForegroundId() ?? 0;
             var pid = CaptureProcessId();
@@ -994,12 +1037,16 @@ public sealed class AppHost : IDisposable
                     TryStart(pid);
                 }
             }
-            else if (foreground != 0 && !holding)
-                TryStart(foreground);
+            else if (!holding && !(_obsMode && _obs?.IsStarting == true))
+            {
+                // Settings can be in front when the recorder launches. Only start
+                // against a configured game window, never the foreground desktop.
+                var target = foreground != 0 ? foreground : _games?.RunningId(requireWindow: true) ?? 0;
+                if (target != 0) TryStart(target);
+            }
         }
 
-        if (_open is SettingsWindow settingsWindow)
-            settingsWindow.SetCaptureStatus(CaptureStatus(), !_paused && CaptureRunning());
+        RefreshCaptureStatus(_open as SettingsWindow);
         if (_focused && CaptureRunning())
             _toldStartError = false;
         if (_obsMode && _obs?.Notice is string notice && notice != _obsNotice)
@@ -1009,20 +1056,6 @@ public sealed class AppHost : IDisposable
         }
         else if (!_obsMode)
             _obsNotice = null;
-
-        var state = _paused
-            ? "Paused"
-            : _ffmpeg == null
-                ? "FFmpeg missing"
-                : _encoder == EncoderKind.None
-                    ? "No hardware encoder"
-                    : CaptureRunning()
-                        ? CaptureStatus()
-                        : _games?.IsGameRunning() == true
-                            ? "Game is open"
-                            : "Waiting for a game";
-        var text = StackInfo.Product + " — " + (_shownUpdate == null ? state : "Update available");
-        _tray.Text = text.Length <= 63 ? text : text[..63];
     }
 
     private IReadOnlyList<string> MicDevices()

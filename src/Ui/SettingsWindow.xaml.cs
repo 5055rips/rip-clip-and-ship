@@ -11,6 +11,7 @@ public partial class SettingsWindow : ToolWindow
 {
     internal void SetCaptureStatus(string status, bool recording)
     {
+        if (CaptureStatusText.Text == status && recording == (RecordingDot.Visibility == Visibility.Visible)) return;
         CaptureStatusText.Text = status;
         RecordingDot.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -86,7 +87,7 @@ public partial class SettingsWindow : ToolWindow
         InitializeComponent();
         RefreshShortcut();
         CaptureMethod.UseObs = settings.UseObs;
-        CaptureMethod.InstallingChanged += busy => SaveButton.IsEnabled = !busy;
+        CaptureMethod.InstallingChanged += _ => RefreshSaveState();
         Closed += (_, _) => CaptureMethod.CancelInstall();
         EncoderText.Text = encoderLine;
         SaveFolderBox.Text = settings.SaveFolder;
@@ -101,12 +102,15 @@ public partial class SettingsWindow : ToolWindow
             CaptureBorderHelp.Visibility = Visibility.Collapsed;
 
         MarkChoices();
-        MonitorBox.Text = settings.MonitorIndex.ToString(CultureInfo.InvariantCulture);
+        StartMinimizedBox.IsChecked = settings.StartMinimized;
+        KeepExports.IsChecked = settings.SaveDiscordExports;
+        InitializeStorage(settings);
         DiscordBox.Text = settings.DiscordMegabytes.ToString(CultureInfo.InvariantCulture);
         _committedHotkey = settings.Hotkey;
         HotkeyBox.Text = settings.Hotkey;
-        ProcessBox.Text = string.Join(Environment.NewLine, settings.WatchedProcesses);
-        GameVolumeBox.Text = settings.GameVolume.ToString(CultureInfo.InvariantCulture);
+        _games.AddRange(settings.WatchedProcesses);
+        RenderGames();
+        GameVolumeBox.Value = settings.GameVolume;
         MicBox.IsChecked = settings.Microphone;
         MicDeviceBox.Items.Add("Default");
         foreach (var name in microphones ?? [])
@@ -117,10 +121,10 @@ public partial class SettingsWindow : ToolWindow
             MicDeviceBox.Items.Add(settings.MicrophoneDevice);
             MicDeviceBox.SelectedItem = settings.MicrophoneDevice;
         }
-        MicVolumeBox.Text = settings.MicrophoneVolume.ToString(CultureInfo.InvariantCulture);
+        MicVolumeBox.Value = settings.MicrophoneVolume;
         MicMuteBox.IsChecked = settings.MicrophoneMuted;
         DiscordTrackBox.IsChecked = settings.RecordDiscord;
-        DiscordVolumeBox.Text = settings.DiscordVolume.ToString(CultureInfo.InvariantCulture);
+        DiscordVolumeBox.Value = settings.DiscordVolume;
         DiscordMuteBox.IsChecked = settings.DiscordMuted;
         ApplyMicMute();
         ApplyDiscordMute();
@@ -130,6 +134,7 @@ public partial class SettingsWindow : ToolWindow
         if (checkUpdates == null)
             UpdateButton.Visibility = Visibility.Collapsed;
         UpdateEstimate();
+        TrackChanges();
     }
 
     internal event Action? SnoozeUpdate;
@@ -204,6 +209,7 @@ public partial class SettingsWindow : ToolWindow
 
     private void MarkChoices()
     {
+        RefreshSaveState();
         Mark(Res720, _resolution == "720p");
         Mark(Res1080, _resolution == "1080p");
         Mark(Res1440, _resolution == "1440p");
@@ -221,7 +227,7 @@ public partial class SettingsWindow : ToolWindow
 
     private static void Mark(Button button, bool on)
     {
-        button.Background = on ? new SolidColorBrush(Color.FromRgb(0xD7, 0xA1, 0x5F)) : new SolidColorBrush(Color.FromRgb(0x23, 0x23, 0x23));
+        button.Background = on ? new SolidColorBrush(Color.FromRgb(0xD7, 0xA1, 0x5F)) : new SolidColorBrush(Color.FromRgb(0x35, 0x35, 0x35));
         button.Foreground = on ? Brushes.Black : Brushes.White;
     }
 
@@ -229,10 +235,13 @@ public partial class SettingsWindow : ToolWindow
 
     private PixelSize CurrentScreen()
     {
-        var index = 0;
-        if (MonitorBox != null)
-            int.TryParse(MonitorBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out index);
-        return FrameSize.Screen(index);
+        if (_pid != null && GameWindow.TryClient(Settings.WatchedProcesses, _pid(), out var game))
+        {
+            var monitor = System.Windows.Forms.Screen.FromHandle(game.Window);
+            return FrameSize.Screen(Array.FindIndex(System.Windows.Forms.Screen.AllScreens,
+                screen => screen.DeviceName == monitor.DeviceName));
+        }
+        return FrameSize.Screen(0);
     }
 
     private void UpdateEstimate()
@@ -255,7 +264,10 @@ public partial class SettingsWindow : ToolWindow
             InitialDirectory = Directory.Exists(SaveFolderBox.Text) ? SaveFolderBox.Text : "",
         };
         if (dialog.ShowDialog() == true)
+        {
             SaveFolderBox.Text = dialog.FolderName;
+            LoadLibrary();
+        }
     }
 
     private void OnAddLog(object sender, RoutedEventArgs e)
@@ -275,6 +287,7 @@ public partial class SettingsWindow : ToolWindow
 
     private void OnHotkeyClick(object sender, MouseButtonEventArgs e)
     {
+        _listeningHotkey = true;
         HotkeyBox.Focus();
         e.Handled = true;
     }
@@ -283,49 +296,63 @@ public partial class SettingsWindow : ToolWindow
 
     private void OnHotkeyBlur(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (e.NewFocus == HotkeyButton)
-            return;
         HotkeyBox.Text = _committedHotkey;
-        _listeningHotkey = false;
-    }
-
-    private void OnSetHotkey(object sender, RoutedEventArgs e)
-    {
-        var text = HotkeyBox.Text.Trim();
-        if (!GlobalHotkey.TryParse(text, out _, out _))
-        {
-            EncoderText.Text = "Use a modifier and a key, like Ctrl+Alt+F9, then click Set.";
-            HotkeyBox.Focus();
-            return;
-        }
-
-        _committedHotkey = text;
-        HotkeyBox.Text = text;
+        Validation.Text = "";
         _listeningHotkey = false;
     }
 
     private void OnPreviewKey(object sender, KeyEventArgs e)
     {
-        if (!_listeningHotkey || !HotkeyBox.IsKeyboardFocused)
+        if (!_listeningHotkey || !HotkeyBox.IsKeyboardFocused || e.Key == Key.Tab)
             return;
         e.Handled = true;
         if (e.Key == Key.Escape)
         {
             HotkeyBox.Text = _committedHotkey;
             _listeningHotkey = false;
+            Validation.Text = "";
+            SaveButton.Focus();
             return;
         }
 
         if (GlobalHotkey.TryCapture(e, out var gesture))
-            HotkeyBox.Text = gesture;
+        {
+            _committedHotkey = HotkeyBox.Text = gesture;
+            RefreshSaveState();
+            Validation.Text = "";
+            SaveButton.Focus();
+        }
+        else if (!e.IsRepeat && e.Key is not (Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.System))
+            Validation.Text = "Try a shortcut with a modifier key, such as Ctrl + F9.";
     }
 
-    private void OnSave(object sender, RoutedEventArgs e)
+    private bool CheckNumber(TextBox box, int page, int min, int max, string label)
     {
-        if (CaptureMethod.IsInstalling)
-            return;
+        if (int.TryParse(box.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) &&
+            n >= min && n <= max) return true;
+        Pages.SelectedIndex = page;
+        box.Focus();
+        box.SelectAll();
+        box.BringIntoView();
+        Validation.Text = $"{label} must be a whole number from {min} to {max}.";
+        return false;
+    }
+
+    private void OnSave(object sender, RoutedEventArgs e) => SaveChanges();
+
+    private bool SaveChanges()
+    {
+        if (CaptureMethod.IsInstalling || !Dirty) return false;
+        if (!CheckNumber(BufferBox, 2, 30, 300, "Replay length in seconds") ||
+            (DeathBox.IsChecked == true && !CheckNumber(PostRollBox, 4, 0, 15, "Seconds after death")) ||
+            !CheckNumber(DiscordBox, 5, 1, 1024, "Discord limit in MB") ||
+            (SizeRule.IsChecked == true && !CheckNumber(Limit, 6, 1, 100000, "Storage limit in GB")) ||
+            (AgeRule.IsChecked == true && !CheckNumber(Days, 6, 1, 36500, "Clip age in days")) ||
+            !TryGetRules(out var rules)) return false;
         var next = new AppSettings
         {
+            SaveDiscordExports = KeepExports.IsChecked == true,
+            StartMinimized = StartMinimizedBox.IsChecked == true,
             UseObs = CaptureMethod.UseObs,
             SaveFolder = SaveFolderBox.Text.Trim(),
             BufferSeconds = Parse(BufferBox.Text, 300),
@@ -334,17 +361,17 @@ public partial class SettingsWindow : ToolWindow
             Codec = _codec,
             RecordMbps = Settings.RecordMbps,
             FrameRate = _frameRate,
-            GameVolume = Parse(GameVolumeBox.Text, 100),
-            MonitorIndex = Parse(MonitorBox.Text, 0),
+            GameVolume = (int)GameVolumeBox.Value,
+            Cleanup = rules,
             DiscordMegabytes = Parse(DiscordBox.Text, 20),
             Hotkey = _committedHotkey,
-            WatchedProcesses = Lines(ProcessBox.Text),
+            WatchedProcesses = [.. _games],
             Microphone = MicBox.IsChecked == true,
             MicrophoneDevice = MicDeviceBox.SelectedItem as string == "Default" ? "" : MicDeviceBox.SelectedItem as string ?? "",
-            MicrophoneVolume = Parse(MicVolumeBox.Text, 100),
+            MicrophoneVolume = (int)MicVolumeBox.Value,
             MicrophoneMuted = MicMuteBox.IsChecked == true,
             RecordDiscord = DiscordTrackBox.IsChecked == true,
-            DiscordVolume = Parse(DiscordVolumeBox.Text, 100),
+            DiscordVolume = (int)DiscordVolumeBox.Value,
             DiscordMuted = DiscordMuteBox.IsChecked == true,
             AutoClipOnDeath = DeathBox.IsChecked == true,
             DeathPostRollSeconds = Parse(PostRollBox.Text, 10),
@@ -357,36 +384,58 @@ public partial class SettingsWindow : ToolWindow
         SettingsStore.Normalize(next);
         if (next.AutoClipOnDeath && next.ClientLogs.Count == 0)
         {
-            EncoderText.Text = "Add a Client.txt game log under Advanced or turn off death clips.";
-            return;
+            Pages.SelectedIndex = 4;
+            LogBox.Focus();
+            LogBox.BringIntoView();
+            Validation.Text = "Add a Client.txt game log under Games & Autoclips or turn off death clips.";
+            return false;
         }
         if (!GlobalHotkey.TryParse(next.Hotkey, out _, out _))
         {
-            EncoderText.Text = "Hotkey needs a modifier and a key, like Ctrl+Alt+F9.";
-            return;
+            Validation.Text = "Hotkey needs a modifier and a key, like Ctrl+Alt+F9.";
+            return false;
         }
 
+        try { ApplySettings?.Invoke(next); }
+        catch (Exception ex)
+        {
+            Validation.Text = ex.Message;
+            return false;
+        }
         Settings = next;
-        DialogResult = true;
+        MarkSaved();
+        return true;
     }
 
     private void OnMicMute(object sender, RoutedEventArgs e) => ApplyMicMute();
 
     private void OnDiscordMute(object sender, RoutedEventArgs e) => ApplyDiscordMute();
 
+    private void AudioChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        ApplyMicMute();
+        ApplyDiscordMute();
+    }
+
+    private static void SetAudioControls(FrameworkElement controls, bool enabled)
+    {
+        controls.IsEnabled = enabled;
+        controls.Opacity = enabled || SystemParameters.HighContrast ? 1 : 0.45;
+    }
+
     private void ApplyMicMute()
     {
-        var on = MicMuteBox.IsChecked != true;
-        MicBox.IsEnabled = on;
-        MicDeviceBox.IsEnabled = on;
-        MicVolumeBox.IsEnabled = on;
+        var enabled = MicBox.IsChecked == true;
+        MicMuteBox.IsEnabled = enabled;
+        SetAudioControls(MicControls, enabled && MicMuteBox.IsChecked != true);
     }
 
     private void ApplyDiscordMute()
     {
-        var on = DiscordMuteBox.IsChecked != true;
-        DiscordTrackBox.IsEnabled = on;
-        DiscordVolumeBox.IsEnabled = on;
+        var enabled = DiscordTrackBox.IsChecked == true;
+        DiscordMuteBox.IsEnabled = enabled;
+        SetAudioControls(DiscordControls, enabled && DiscordMuteBox.IsChecked != true);
     }
 
     private static int Parse(string text, int fallback) =>

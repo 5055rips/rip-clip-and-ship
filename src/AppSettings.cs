@@ -8,6 +8,7 @@ public sealed class AppSettings
     internal static bool IsWindows10(Version version) =>
         version is { Major: 10, Minor: 0, Build: >= 10240 and < 22000 };
 
+    public bool StartMinimized { get; set; }
     public bool UseObs { get; set; } = IsWindows10(Environment.OSVersion.Version);
     public int BufferSeconds { get; set; } = 300;
     public string Resolution { get; set; } = "1080p";
@@ -18,8 +19,10 @@ public sealed class AppSettings
     public int MaxHeight { get; set; } = 1080;
     public int GameVolume { get; set; } = 100;
     public int MonitorIndex { get; set; } = 0;
+    public bool SaveDiscordExports { get; set; }
     public int DiscordMegabytes { get; set; } = 20;
     public string Hotkey { get; set; } = "Ctrl+Alt+F9";
+    public CleanupRules Cleanup { get; set; } = new();
     public string SaveFolder { get; set; } = "";
     public List<string> WatchedProcesses { get; set; } =
     [
@@ -111,6 +114,7 @@ public static class SettingsStore
 
     public static void Normalize(AppSettings settings)
     {
+        if (settings.Cleanup is not { Valid: true }) settings.Cleanup = new();
         settings.BufferSeconds = Math.Clamp(settings.BufferSeconds, 30, 300);
         settings.Resolution = settings.Resolution switch
         {

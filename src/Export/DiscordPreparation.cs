@@ -31,7 +31,7 @@ internal sealed record DiscordRequest(string Source, FileStamp Stamp, double Dur
 // One job per editor selection. Only a click may publish the staged file.
 // All methods except Render run on the editor dispatcher.
 internal sealed class DiscordPreparation(DiscordRequest request, string ffmpeg, EncoderKind encoder,
-    string folder) : IDisposable
+    string folder, bool temporary = false) : IDisposable
 {
     internal DiscordRequest Request => request;
     private readonly CancellationTokenSource _stop = new();
@@ -93,10 +93,15 @@ internal sealed class DiscordPreparation(DiscordRequest request, string ffmpeg, 
         if (_published != null)
         {
             if (!Reusable) throw new IOException("The exported file changed.");
+            if (temporary)
+            {
+                File.SetLastWriteTimeUtc(_published, DateTime.UtcNow);
+                _publishedStamp = FileStamp.Read(_published);
+            }
             return _published;
         }
         if (FileStamp.Read(_stage) != result) throw new IOException("The prepared copy changed. Please retry.");
-        var dest = Path.Combine(folder, Path.GetFileNameWithoutExtension(request.Source) + "-discord.mp4");
+        var dest = DiscordCopies.Destination(folder, request.Source, temporary);
         _published = ClipExport.PublishExport(_stage, dest);
         _publishedStamp = FileStamp.Read(_published);
         return _published;

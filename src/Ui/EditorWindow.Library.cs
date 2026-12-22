@@ -17,8 +17,7 @@ public partial class EditorWindow
     private List<Border> _visible = [];
     private Border[] _pending = [];
     private static Card Item(Border frame) => (Card)frame.Tag;
-    private static string SizeOf(long bytes) => bytes is > 0 and < 100_000 ? "<0.1 MB" : bytes >= 1_000_000_000
-        ? $"{bytes / 1e9:0.##} GB" : $"{bytes / 1e6:0.#} MB";
+    private static string SizeOf(long bytes) => ClipStorage.DisplaySize(bytes);
     private static string CountOf(int count) => count == 1 ? "1 clip" : $"{count} clips";
     private static readonly Brush Gold = new SolidColorBrush(Color.FromRgb(237, 180, 108));
     private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(178, 181, 188));
@@ -176,7 +175,9 @@ public partial class EditorWindow
                 var card = Item(frame);
                 try
                 {
-                    card.Info = card.Info.SetLabel(card.Info.Label with { Game = name });
+                    var current = LibraryClip.Read(card.Path);
+                    if (current.Key != card.Info.Key) throw new IOException("Reopen the library to refresh this clip.");
+                    card.Info = current.SetLabel(current.Label with { Game = name });
                     card.Title.Text = name;
                     Rebuild();
                 }
@@ -193,6 +194,11 @@ public partial class EditorWindow
     private void AskDelete(params Border[] frames)
     {
         if (frames.Length == 0 || _pending.Length != 0) return;
+        if (frames.Any(f => LibraryClip.Read(Item(f).Path).Label.Protected))
+        {
+            System.Windows.MessageBox.Show(this, "Unprotect selected clips in Manage clips before deleting them.");
+            return;
+        }
         _pending = frames;
         ConfirmTitle.Text = $"Move {CountOf(frames.Length)} to the Recycle Bin?";
         ConfirmName.Text = (frames.Length == 1 ? When(Item(frames[0]).Path) + "   ·   " : "") +
@@ -231,7 +237,8 @@ public partial class EditorWindow
                 var card = Item(frame);
                 if (string.Equals(DiscordPreparation.ExportingPath, card.Path, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("A selected clip is still encoding. Try again when it finishes.");
-                if (LibraryClip.Read(card.Path).Key != card.Info.Key)
+                var current = LibraryClip.Read(card.Path);
+                if (current.Label.Protected || current.Key != card.Info.Key)
                     throw new IOException("A clip changed. Reopen the library before deleting it.");
             }
             foreach (var frame in batch) Item(frame).Unload();

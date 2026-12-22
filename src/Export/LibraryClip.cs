@@ -4,11 +4,13 @@ using System.Text.Json;
 
 namespace RipClipShip.Export;
 
-internal sealed record ClipLabel(string Game, bool Death);
+internal sealed record ClipLabel(string Game, bool Death, bool Protected = false, bool Recorded = false);
 internal sealed record ClipPreview(double Duration, byte[] Jpeg);
 
 internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, string Key, ClipLabel Label)
 {
+    internal bool IsDiscordExport => Path.EndsWith("-discord.mp4", StringComparison.OrdinalIgnoreCase);
+    internal bool Managed => Label.Recorded && !IsDiscordExport;
     internal const string Unknown = "Uncategorized";
     private static readonly SemaphoreSlim Slots = new(2);
     // Saving and opening a clip often happen together. Serialize cache misses for the same key.
@@ -66,7 +68,7 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
     {
         try
         {
-            var clip = Read(path).SetLabel(new(game, death));
+            var clip = Read(path).SetLabel(new(game, death, Recorded: true));
             _ = Warm(clip, ffmpeg, duration);
         }
         catch (Exception ex) { Debug.WriteLine(ex); }
