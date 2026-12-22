@@ -914,6 +914,7 @@ public partial class EditorWindow : ToolWindow
             var size = new FileInfo(output).Length;
             if (size <= 0 || size > job.Request.Cap) throw new IOException("Check the upload limit.");
             ClipExport.CopyFileToClipboard(output);
+            ClipHealth.Shared(job, _ffmpeg, output, size);
             StatusText.Text = $"Copied {Bitrate.FormatMegabytes(size)}. Press Ctrl+V in Discord to paste.";
             try
             {

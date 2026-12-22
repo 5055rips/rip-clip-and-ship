@@ -106,6 +106,7 @@ internal static class ClipStorage
                     Validate(clip, automatic);
                     Recycle(clip.Path);
                     clip.ClearPreview();
+                    clip.ClearHealth();
                 }
                 done.SetResult();
             }

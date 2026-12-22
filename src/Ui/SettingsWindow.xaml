@@ -127,6 +127,8 @@
                             <Button x:Name="SelectAll" Click="SelectVisible" Content="Select all" />
                             <Button x:Name="ProtectPicked" Content="Protect" Click="ProtectSelection" />
                             <Button x:Name="DeletePicked" Content="Delete" Click="DeleteSelection" />
+                            <Button x:Name="AnalyzePicked" Content="Analyze clip" Click="AnalyzeSelection"
+                                    Visibility="Collapsed" ToolTip="Check one clip for pauses and audio timing on this PC" />
                             <TextBlock x:Name="Picked" VerticalAlignment="Center" Margin="10,0" />
                         </WrapPanel>
                         <TextBlock x:Name="LibraryMessage" TextWrapping="Wrap" Foreground="#E9B574" Margin="0,8" />
@@ -442,7 +444,9 @@
                                     <TextBlock Style="{StaticResource MutedText}" Text="In Windows, turn on “Let desktop apps turn off the screenshot border”, then restart Rip Clip &amp; Ship. This setting applies to all desktop apps." />
                                     <Button Content="Open screenshot border settings" HorizontalAlignment="Left" Click="OnCaptureBorderSettings" />
                                 </StackPanel>
-                                <Button HorizontalAlignment="Left" Margin="0,8,0,0" Content="Copy diagnostics" Click="OnCopyCapture" ToolTip="Copy app and Windows versions, capture status and OBS version" />
+                                <TextBlock Text="Recording health" FontWeight="SemiBold" Margin="0,12,0,0" />
+                                <TextBlock Style="{StaticResource MutedText}" Text="Copy a report about your hardware, current session and latest recording. To check an older video for stutters, select it in Manage clips and choose Analyze clip." />
+                                <Button HorizontalAlignment="Left" Margin="0,8,0,0" Content="Copy diagnostics" Click="OnCopyCapture" ToolTip="Copies text only. No videos, filenames or file paths." />
                             </StackPanel>
                         </Border>
                     </StackPanel>

@@ -16,25 +16,6 @@ public partial class SettingsWindow : ToolWindow
         RecordingDot.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnCopyCapture(object sender, RoutedEventArgs e)
-    {
-        // Explicit allowlist. OBS logs can contain credentials and personal paths.
-        var report = string.Join(Environment.NewLine,
-            $"Rip Clip & Ship {StackInfo.Version}", $"Windows build {Environment.OSVersion.Version.Build}",
-            ObsPortable.Status.Message,
-            $"Saved preference: {(Settings.UseObs ? "Game Capture" : "Window Capture")}",
-            $"Current status: {CaptureStatusText.Text}");
-        try
-        {
-            System.Windows.Clipboard.SetText(report);
-            AppDialog.ShowMessage(this, "Copied to the clipboard.\n\n" + report, "Capture diagnostics");
-        }
-        catch (System.Runtime.InteropServices.ExternalException)
-        {
-            AppDialog.ShowMessage(this, "Clipboard busy. Please try again.", "Capture diagnostics");
-        }
-    }
-
     private bool _removeShortcut;
 
     private void RefreshShortcut()

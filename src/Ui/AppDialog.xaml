@@ -25,6 +25,8 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,14">
                 <Button x:Name="Dismiss" Content="OK" IsCancel="True" Width="100" Height="38"
                         Style="{StaticResource PrimaryButton}"/>
+                <Button x:Name="CopyAction" Content="Copy report" Margin="10,0,0,0" Width="124" Height="38"
+                        Style="{StaticResource PrimaryButton}" Visibility="Collapsed"/>
                 <Button x:Name="DeleteAction" Content="Delete" Margin="10,0,0,0" Width="100" Height="38"
                         Background="#FF938A" Foreground="#251212" FontWeight="SemiBold"
                         Visibility="Collapsed" Click="ConfirmDelete"/>

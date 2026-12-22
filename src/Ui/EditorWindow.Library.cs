@@ -259,6 +259,7 @@ public partial class EditorWindow
         foreach (var frame in batch.Where(f => !File.Exists(Item(f).Path)))
         {
             Item(frame).Info.ClearPreview();
+            Item(frame).Info.ClearHealth();
             _clips.Remove(frame);
             _picked.Remove(frame);
         }

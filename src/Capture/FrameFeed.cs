@@ -18,6 +18,7 @@ public sealed class FrameFeed : IDisposable
     private long _start;
     private int _clockStarted;
 
+    internal FrameHealth? Health { get; init; }
     public string ClientPath { get; }
 
     public double ElapsedSeconds
@@ -90,6 +91,7 @@ public sealed class FrameFeed : IDisposable
             var changed = new bool[_slots.Length];
             _mux.WriteHeader(_pipe);
             var fresh = true; // Include the initial black picture if capture has not started.
+            bool fromCapture = false;
             var writer = new Thread(() =>
             {
                 try { backlog.Drain((bytes, time) => _mux.WriteFrame(_pipe, bytes, time)); }
@@ -107,7 +109,7 @@ public sealed class FrameFeed : IDisposable
                 if (changed[slot])
                 {
                     (picture, _slots[slot]) = (_slots[slot], picture);
-                    fresh = true;
+                    fresh = fromCapture = true;
                 }
                 changed[slot] = _capture.TryTakeFrame(ref _slots[slot], out var requested);
                 seen |= changed[slot] || requested;
@@ -137,6 +139,7 @@ public sealed class FrameFeed : IDisposable
                 var start = Volatile.Read(ref _start);
                 var pts = Math.Max(lastPts + 1, (now - start) * 1_000_000 / Stopwatch.Frequency);
                 backlog.Post(ref picture, fresh, pts);
+                Health?.Record(pts, fresh && fromCapture, (int)Stopwatch.GetElapsedTime(now).TotalMilliseconds);
                 fresh = false;
                 lastPts = pts;
 

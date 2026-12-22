@@ -18,6 +18,15 @@ public sealed class CaptureSession : IDisposable
     public string? LastError { get; private set; }
     public IReadOnlyList<string> AudioTitles { get; private set; } = ["Game"];
 
+    internal FrameHealth? Health => _frames?.Health;
+
+    internal CaptureStats? LiveHealth()
+    {
+        var frames = _frames;
+        var end = frames?.ElapsedSeconds ?? 0;
+        return end > 0 ? frames?.Health?.Read(end, 10, end - Ring.LatestSeconds) : null;
+    }
+
     public double RecordedSeconds
     {
         get
@@ -92,7 +101,11 @@ public sealed class CaptureSession : IDisposable
             try
             {
                 _window = WindowCapture.Start(source.Window, settings.MaxHeight, settings.FrameRate);
-                _frames = new FrameFeed(_window, settings.FrameRate);
+                _frames = new FrameFeed(_window, settings.FrameRate)
+                {
+                    Health = new FrameHealth(settings.FrameRate, settings.BufferSeconds, _window.Width,
+                        _window.Height, encoder, settings.Codec == "AV1")
+                };
                 LastError = null;
                 StartEncoder(ffmpeg, settings, encoder, microphone, source, _window, _frames);
             }

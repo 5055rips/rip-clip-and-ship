@@ -318,6 +318,9 @@ public sealed class AppHost : IDisposable
             viewer.EditSingle(clip);
             viewer.ShowDialog();
         });
+        window.LiveReport = () => !CaptureRunning() ? "Idle" : _obsMode
+            ? "Game Capture (OBS) | live counters unavailable"
+            : _capture?.LiveHealth()?.ToString() ?? "Window Capture starting";
         window.SetUpdate(_shownUpdate);
         window.SnoozeUpdate += SnoozeUpdate;
         RefreshCaptureStatus(window);
@@ -853,6 +856,8 @@ public sealed class AppHost : IDisposable
             // Pin the recording identity before yielding. Restarting capture must
             // never substitute a different game's ring or track list in a save.
             var button = capture.RecordedSeconds;
+            var health = capture.Health;
+            var lag = button - ring.LatestSeconds;
             var ffmpeg = _ffmpeg;
             var titles = capture.AudioTitles;
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff");
@@ -862,7 +867,13 @@ public sealed class AppHost : IDisposable
                 ClipCue.Play();
 
             _editor?.ShowProcessing(0);
-            var snapshotTask = Task.Run(() => capture.SnapshotAt(ring, button));
+            var wait = Stopwatch.StartNew();
+            var snapshotTask = Task.Run(() =>
+            {
+                var result = capture.SnapshotAt(ring, button);
+                wait.Stop();
+                return result;
+            });
             if (recording)
                 RevealEditor();
             var snapshot = await snapshotTask;
@@ -881,12 +892,13 @@ public sealed class AppHost : IDisposable
 
             if (character == null && !buffered)
                 ClipCue.Play();
+            var stats = health == null ? null : SavedHealth.Window(health, snapshot, button, lag, (int)wait.ElapsedMilliseconds);
             await Task.Run(() => ClipExport.Remux(ffmpeg, snapshot, master, ring is Mp4Ring, titles));
             if (_exitAfterSave || _closing)
                 return;
 
             _nextCleanup = default;
-            LibraryClip.Saved(master, game, character != null, ffmpeg);
+            LibraryClip.Saved(master, game, character != null, ffmpeg, health: stats);
             savedPath = master;
             savedSeconds = Math.Max(1, duration);
             _editor?.AddSavedClip(master, savedSeconds);
@@ -1002,7 +1014,7 @@ public sealed class AppHost : IDisposable
         var probe = FfmpegLocator.ProbeBeside(ffmpeg);
         var duration = await Task.Run(() => AudioTracks.Inspect(ffmpeg, probe, master).Duration);
         _nextCleanup = default;
-        LibraryClip.Saved(master, game, character != null, ffmpeg, duration);
+        LibraryClip.Saved(master, game, character != null, ffmpeg, duration, SavedHealth.Obs());
         var savedSeconds = Math.Max(1, duration);
         _editor?.AddSavedClip(master, savedSeconds);
         var saved = "Clip saved.";

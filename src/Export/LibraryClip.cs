@@ -64,11 +64,12 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
         return this with { Label = label };
     }
 
-    internal static void Saved(string path, string game, bool death, string ffmpeg, double? duration = null)
+    internal static void Saved(string path, string game, bool death, string ffmpeg, double? duration = null, SavedHealth? health = null)
     {
         try
         {
             var clip = Read(path).SetLabel(new(game, death, Recorded: true));
+            if (health != null) clip.StoreHealth(".health", health);
             _ = Warm(clip, ffmpeg, duration);
         }
         catch (Exception ex) { Debug.WriteLine(ex); }
@@ -92,6 +93,31 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
             File.Move(tmp, FileFor(suffix), true);
         }
         finally { File.Delete(tmp); }
+    }
+
+    internal void StoreHealth<T>(string suffix, T stats)
+    {
+        try { Store(suffix, JsonSerializer.SerializeToUtf8Bytes(stats)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+    }
+
+    internal T? ReadHealth<T>(string suffix) where T : class
+    {
+        try
+        {
+            var file = new FileInfo(FileFor(suffix));
+            return file.Exists && file.Length <= 8192 ? JsonSerializer.Deserialize<T>(File.ReadAllBytes(file.FullName)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
+    }
+
+    internal void ClearHealth()
+    {
+        foreach (var suffix in new[] { ".health", ".share" })
+        {
+            try { File.Delete(FileFor(suffix)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     internal void ClearPreview()

@@ -288,6 +288,7 @@ public partial class SettingsWindow
 
     private void SelectionSummary()
     {
+        AnalyzePicked.Visibility = _selected.Count == 1 ? Visibility.Visible : Visibility.Collapsed;
         SelectAll.IsEnabled = _filtered.Length != 0;
         ProtectPicked.IsEnabled = DeletePicked.IsEnabled = _selected.Count != 0 &&
             _filtered.Any(c => !c.Label.Protected && _selected.Contains(c.Key));

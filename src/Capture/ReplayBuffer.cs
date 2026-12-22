@@ -13,6 +13,7 @@ public interface IClipBuffer
 public sealed class ClipSnapshot
 {
     private readonly List<ReadOnlyMemory<byte>> _parts = [];
+    internal int VideoFrames { get; set; }
     public long Length { get; private set; }
     public double DurationSeconds { get; internal set; }
     public double LatestSeconds { get; internal set; }
@@ -107,6 +108,7 @@ internal sealed class ReplayBuffer(double seconds, long maxBytes)
             if (last < 0)
                 break;
             result.LatestSeconds = group.Frames[last].Time;
+            result.VideoFrames += last + 1;
             group.AddPrefix(result, length);
             if (last < group.Frames.Count - 1)
                 break;
