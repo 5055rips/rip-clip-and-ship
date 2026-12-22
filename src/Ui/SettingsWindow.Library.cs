@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using MessageBox = System.Windows.MessageBox;
 using Orientation = System.Windows.Controls.Orientation;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using VerticalAlignment = System.Windows.VerticalAlignment;
@@ -327,14 +326,11 @@ public partial class SettingsWindow
     {
         var batch = _filtered.Where(c => _selected.Contains(c.Key) && !c.Label.Protected).ToArray();
         if (batch.Length == 0) { LibraryMessage.Text = "Select unprotected clips first."; return; }
-        var names = string.Join("\n", batch.Take(8).Select(c => Path.GetFileName(c.Path)));
-        if (batch.Length > 8) names += $"\n… and {batch.Length - 8} more";
-        if (MessageBox.Show(this, $"Move {batch.Length} {(batch.Length == 1 ? "clip" : "clips")} ({Size(batch.Sum(c => c.Bytes))}) to the Recycle Bin?\nProtected clips are excluded.\n\n{names}",
-            "Review deletion", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        if (!AppDialog.AskDelete(this, batch, _selected.Count - batch.Length)) return;
         IsEnabled = false;
         _cards.Cancel();
         try { await ClipStorage.RecycleAsync(batch, automatic: false); }
-        catch (Exception ex) { if (!_closed) MessageBox.Show(this, ex.Message, "Recycle clips"); }
+        catch (Exception ex) { if (!_closed) AppDialog.ShowMessage(this, ex.Message, "Unable to delete clips"); }
         finally { if (!_closed) { IsEnabled = true; LoadLibrary(); } }
     }
 

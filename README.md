@@ -23,7 +23,7 @@
 
 **Want to share a boss kill?** Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F9</kbd> or your custom hotkey to save a replay. By default, you can save up to the last five minutes of gameplay. The hotkey also works in other games you add to **Games & Autoclips**.
 
-## Share the fight without the voice chat
+## From gameplay to Discord
 
 <p align="center">
   <a href="docs/discord-editor.png"><img src="docs/discord-editor.png" alt="An 18-second cut with game and microphone audio selected, Discord audio excluded and a 20 MB upload limit" width="860"></a>
@@ -37,10 +37,10 @@ Your clips stay on your PC until you share them. Editing leaves the original int
 
 ## Find the right replay
 
-In **Manage clips**, filter by game or **Death Autoclip**, then move your pointer across a thumbnail to preview the action. Click the thumbnail to edit the replay. Use **Protect** on clips you want to keep, or select several clips and review them together before recycling them.
+In **Manage clips**, filter by game or **Death Autoclip**, then move your pointer across a thumbnail to preview the action. Click the thumbnail to edit the replay. Use **Protect** on clips you want to keep, or select several clips and click **Delete** to confirm which files to move to the Recycle Bin.
 
 <p align="center">
-  <a href="docs/clip-management.png"><img src="docs/clip-management.png" alt="Manage clips showing six replay thumbnails, two Death Autoclip labels and one protected recording" width="860"></a>
+  <a href="docs/clip-management.png"><img src="docs/clip-management.png" alt="Manage clips with two of six replays selected and the Protect and Delete buttons enabled" width="860"></a>
 </p>
 
 <details>

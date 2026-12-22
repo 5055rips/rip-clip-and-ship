@@ -126,7 +126,7 @@
                         <WrapPanel>
                             <Button x:Name="SelectAll" Click="SelectVisible" Content="Select all" />
                             <Button x:Name="ProtectPicked" Content="Protect" Click="ProtectSelection" />
-                            <Button x:Name="DeletePicked" Content="Review deletion" Click="DeleteSelection" />
+                            <Button x:Name="DeletePicked" Content="Delete" Click="DeleteSelection" />
                             <TextBlock x:Name="Picked" VerticalAlignment="Center" Margin="10,0" />
                         </WrapPanel>
                         <TextBlock x:Name="LibraryMessage" TextWrapping="Wrap" Foreground="#E9B574" Margin="0,8" />

@@ -24,8 +24,8 @@ public sealed class AppHost : IDisposable
     private DispatcherTimer? _tipTimer;
     private DispatcherTimer? _updateTimer;
     private int _checking;
+    private readonly TrayUpdateFeedback _trayFeedback = new();
     private bool _updateOpen;
-    private Forms.ToolStripItem? _updateItem;
     private UpdateReminder? _shownUpdate;
     private bool _focused;
     private bool _exitAfterSave;
@@ -220,7 +220,7 @@ public sealed class AppHost : IDisposable
         menu.Items.Add("Clips", null, (_, _) => OpenClips());
         menu.Items.Add("Setup", null, (_, _) => OpenSetup());
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
-        _updateItem = menu.Items.Add("Check for updates", null, (_, _) => _ = CheckForUpdate(UpdateSourceUi.Tray));
+        menu.Items.Add(TrayUpdateFeedback.Command, null, (_, _) => _ = CheckForUpdate(UpdateSourceUi.Tray));
         menu.Items.Add("About", null, (_, _) => new AboutWindow(EncoderLine()).Show());
         menu.Items.Add("Open save folder", null, (_, _) => OpenFolder(_settings.SaveFolder));
         menu.Items.Add("Open log", null, (_, _) => OpenFolder(SettingsStore.DirectoryPath));
@@ -422,11 +422,8 @@ public sealed class AppHost : IDisposable
         var reminder = _settings.Reminder;
         if (reminder?.Visible(StackInfo.Version, _settings.IgnoredUpdate, DateTime.UtcNow) != true)
             reminder = null;
-        if (_shownUpdate == reminder || _tray == null || _updateItem == null) return;
+        if (_shownUpdate == reminder || _tray == null) return;
         _shownUpdate = reminder;
-        _updateItem.Text = reminder == null ? "Check for updates" : $"Update available (v{reminder.Version})";
-        _updateItem.ForeColor = reminder == null ? System.Drawing.Color.Empty : System.Drawing.Color.Goldenrod;
-        _updateItem.BackColor = reminder == null ? System.Drawing.Color.Empty : System.Drawing.Color.FromArgb(48, 39, 28);
         if (_open is SettingsWindow settings)
             settings.SetUpdate(reminder);
     }
@@ -441,26 +438,40 @@ public sealed class AppHost : IDisposable
 
     private enum UpdateSourceUi { Background, Tray, Settings }
 
+    private void ReportTrayResult(string message, bool error)
+    {
+        if (_closing || !_trayFeedback.Complete()) return;
+        // Return control to the shell so the tray menu closes before the notification.
+        System.Windows.Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            if (!_closing)
+                _tray?.ShowBalloonTip(8000, StackInfo.Product, message,
+                    error ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+        }));
+    }
+
     private async Task CheckForUpdate(UpdateSourceUi source)
     {
         var manual = source != UpdateSourceUi.Background;
         var origin = source == UpdateSourceUi.Settings ? _open as SettingsWindow : null;
-        var viewRequested = manual && _shownUpdate != null;
+        var viewRequested = source == UpdateSourceUi.Settings && _shownUpdate != null;
 
         void Report(string message, bool error = false)
         {
             if (_closing) return;
-            if (source == UpdateSourceUi.Tray)
-                Balloon(message);
-            else if (origin?.IsVisible == true)
+            ReportTrayResult(message, error);
+            if (origin?.IsVisible == true)
                 origin.SetUpdateStatus(message, error: error);
         }
 
         if (_updateOpen || (!manual && !UpdateCheck.Due(_settings.LastUpdateCheckUtc, DateTime.UtcNow)))
             return;
+        // A tray click during a scheduled lookup subscribes to its final result.
+        if (source == UpdateSourceUi.Tray)
+            _trayFeedback.Request();
         if (Interlocked.CompareExchange(ref _checking, 1, 0) != 0)
         {
-            Report("An update check is already in progress. Try again shortly.", error: true);
+            origin?.SetUpdateStatus("An update check is already in progress. Try again shortly.", error: true);
             return;
         }
         origin?.SetUpdateStatus("Checking for updates…", busy: true);
@@ -485,6 +496,7 @@ public sealed class AppHost : IDisposable
             _updateTimer.Interval = UpdateCheck.Interval;
             _updateTimer.Start();
             _settings.Reminder = UpdateReminder.FromRelease(info, StackInfo.Version, _settings.Reminder);
+            manual |= _trayFeedback.Pending;
             if (manual && _settings.Reminder is { } available)
             {
                 // An explicit check can reveal a previously snoozed release.
@@ -499,19 +511,15 @@ public sealed class AppHost : IDisposable
             {
                 var message = info == null ? "No release on GitHub yet." :
                     UpdateCheck.IsNewer(StackInfo.Version, info.Version) ? "The Windows download isn't ready yet." :
-                    $"You're running the latest version (v{StackInfo.Version}).";
+                    TrayUpdateFeedback.Current(StackInfo.Version);
                 Report(message, error: info == null || UpdateCheck.IsNewer(StackInfo.Version, info.Version));
                 return;
             }
 
+            ReportTrayResult(TrayUpdateFeedback.Available(info.Version), false);
             if (origin != null && !origin.IsVisible) return;
             origin?.SetUpdateStatus("");
-            if (!viewRequested)
-            {
-                if (source == UpdateSourceUi.Tray)
-                    Balloon($"Version {info.Version} is available. Open the tray menu or Settings to view it.");
-                return;
-            }
+            if (!viewRequested) return;
 
             _updateOpen = true;
             try
@@ -530,6 +538,7 @@ public sealed class AppHost : IDisposable
         }
         finally
         {
+            ReportTrayResult("Could not check for updates. Please try again later.", true);
             Interlocked.Exchange(ref _checking, 0);
         }
     }

@@ -181,7 +181,7 @@ public partial class EditorWindow
                     card.Title.Text = name;
                     Rebuild();
                 }
-                catch (Exception ex) { System.Windows.MessageBox.Show(this, ex.Message); }
+                catch (Exception ex) { AppDialog.ShowMessage(this, ex.Message, "Unable to assign game"); }
             };
             assign.Items.Add(option);
         }
@@ -196,7 +196,7 @@ public partial class EditorWindow
         if (frames.Length == 0 || _pending.Length != 0) return;
         if (frames.Any(f => LibraryClip.Read(Item(f).Path).Label.Protected))
         {
-            System.Windows.MessageBox.Show(this, "Unprotect selected clips in Manage clips before deleting them.");
+            AppDialog.ShowMessage(this, "Unprotect selected clips in Manage clips before deleting them.", "Protected clips");
             return;
         }
         _pending = frames;
@@ -266,6 +266,6 @@ public partial class EditorWindow
         CancelDelete();
         if (_picked.Count == 0) _selecting = false;
         Rebuild();
-        if (error != null) System.Windows.MessageBox.Show(this, error, "Recycle clips");
+        if (error != null) AppDialog.ShowMessage(this, error, "Unable to delete clips");
     }
 }

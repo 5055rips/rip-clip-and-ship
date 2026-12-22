@@ -27,11 +27,11 @@ public partial class SettingsWindow : ToolWindow
         try
         {
             System.Windows.Clipboard.SetText(report);
-            System.Windows.MessageBox.Show(this, "Copied to the clipboard.\n\n" + report, "Capture diagnostics");
+            AppDialog.ShowMessage(this, "Copied to the clipboard.\n\n" + report, "Capture diagnostics");
         }
         catch (System.Runtime.InteropServices.ExternalException)
         {
-            System.Windows.MessageBox.Show(this, "Clipboard busy. Please try again.", "Capture diagnostics");
+            AppDialog.ShowMessage(this, "Clipboard busy. Please try again.", "Capture diagnostics");
         }
     }
 
@@ -64,7 +64,7 @@ public partial class SettingsWindow : ToolWindow
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show(this, ex.Message, "Desktop shortcut");
+            AppDialog.ShowMessage(this, ex.Message, "Desktop shortcut");
         }
         RefreshShortcut();
     }
@@ -170,7 +170,7 @@ public partial class SettingsWindow : ToolWindow
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            System.Windows.MessageBox.Show(this, "Open Windows Settings > Privacy & security > Screenshot borders.",
+            AppDialog.ShowMessage(this, "Open Windows Settings > Privacy & security > Screenshot borders.",
                 "Screenshot borders");
         }
     }
