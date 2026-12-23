@@ -108,7 +108,22 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,12">
-            <Button Content="Back" Click="OnBack"/>
+            <StackPanel x:Name="EditorNav" DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="ManageButton" Click="GoToSettings" Margin="8,0" AutomationProperties.Name="Manage clips">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B2;" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <TextBlock Text="Manage clips"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="SettingsButton" Click="GoToSettings" AutomationProperties.Name="Settings">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <TextBlock Text="Settings"/>
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+            <Button Content="&#xE72B;" FontFamily="Segoe MDL2 Assets" Click="OnBack" ToolTip="Back to clip picker" AutomationProperties.Name="Back to clip picker"/>
+            <TextBlock Text="Edit clip" FontSize="21" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
             <TextBlock x:Name="PreviewStatus" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                        ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </DockPanel>
@@ -189,8 +204,12 @@
                     </StackPanel>
                     <Border Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="15,0,0,0">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource SummaryLabel}" Text="Discord export"/>
-                            <TextBlock x:Name="ExportSize" Style="{StaticResource SummaryValue}" Foreground="#E3B170"/>
+                            <TextBlock Style="{StaticResource SummaryLabel}" Text="Discord limit"/>
+                            <Button x:Name="LimitLink" HorizontalAlignment="Left" Padding="0" Background="Transparent"
+                                    Click="GoToSettings" ToolTip="Change the default Discord limit in Storage &amp; Sharing"
+                                    AutomationProperties.Name="Change default Discord file size" Cursor="Hand">
+                                <TextBlock x:Name="ExportSize" Style="{StaticResource SummaryValue}" Foreground="#F1B76F" TextDecorations="Underline"/>
+                            </Button>
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="2" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="15,0,0,0">

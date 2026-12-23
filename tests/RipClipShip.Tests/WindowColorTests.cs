@@ -8,15 +8,17 @@ namespace RipClipShip.Tests;
 
 public class WindowColorTests
 {
-    [Fact]
-    public void GameWindowBecomesStudioNv12AndTheFileSaysBt709()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GameWindowBecomesStudioNv12AndTheFileSaysBt709(bool pipeline)
     {
         string? error = null;
         var thread = new Thread(() =>
         {
             try
             {
-                Run();
+                Run(pipeline);
             }
             catch (Exception ex)
             {
@@ -30,14 +32,14 @@ public class WindowColorTests
             throw new Xunit.Sdk.XunitException(error);
     }
 
-    private static void Run()
+    private static void Run(bool pipeline)
     {
         var hwnd = OpenWhiteWindow();
         WindowCapture? capture = null;
         try
         {
             Pump(400);
-            capture = WindowCapture.Start(hwnd, 0);
+            capture = WindowCapture.StartWindow(hwnd, 0, 60, pipeline);
             var frame = new byte[capture.FrameBytes];
             var best = 0;
             var until = DateTime.UtcNow.AddSeconds(3);
@@ -61,12 +63,46 @@ public class WindowColorTests
             }
 
             Assert.InRange(best, 210, 245);
+            if (pipeline && Environment.GetEnvironmentVariable("RIPCLIPSHIP_REQUIRE_DUAL") == "1")
+                Assert.True(capture.Transfers.Mode == "dual", $"{capture.Transfers.Snapshot()} {capture.Fault}");
+            if (pipeline && capture.Transfers.Mode == "dual")
+            {
+                // Draw distinct RGB patches. Check both planes against an independent
+                // single-texture capture of the same window, including padded rows.
+                using var reference = WindowCapture.StartWindow(hwnd, 0, 60, false);
+                var expected = new byte[reference.FrameBytes];
+                Assert.Equal(expected.Length, frame.Length);
+                var previous = frame[capture.Width * (capture.Height / 2) + capture.Width / 2];
+                foreach (var color in new uint[] { 0x0000FF, 0x00FF00, 0xFF0000 })
+                {
+                    var dc = GetDC(hwnd);
+                    var brush = CreateSolidBrush(color);
+                    var rect = new Rect { Left = 40, Top = 30, Right = 600, Bottom = 330 };
+                    try { Assert.NotEqual(0, FillRect(dc, ref rect, brush)); }
+                    finally { DeleteObject(brush); ReleaseDC(hwnd, dc); }
+                    var clock = Stopwatch.StartNew();
+                    var center = capture.Width * (capture.Height / 2) + capture.Width / 2;
+                    do
+                    {
+                        Pump(15);
+                        capture.CopyInto(frame);
+                        reference.CopyInto(expected);
+                    } while ((frame[center] == previous || expected[center] != frame[center]) &&
+                             clock.Elapsed < TimeSpan.FromSeconds(2));
+                    Assert.NotEqual(previous, frame[center]);
+                    Assert.True(frame.AsSpan().SequenceEqual(expected), "NV12 planes differ between capture paths.");
+                    previous = frame[center];
+                }
+                Assert.True(capture.Transfers.Mode == "dual", $"{capture.Transfers.Snapshot()} {capture.Fault}");
+            }
 
             var ffmpeg = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "third_party", "ffmpeg", "ffmpeg.exe"));
             if (!File.Exists(ffmpeg))
                 ffmpeg = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
             Assert.True(File.Exists(ffmpeg), "ffmpeg.exe was not next to the test or in third_party.");
             var probe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+            if (pipeline && capture.Transfers.Mode == "dual")
+                VerifyMovingFeed(hwnd, capture, ffmpeg);
             var mp4 = Path.Combine(Path.GetTempPath(), "rip-window-color.mp4");
             Encode(ffmpeg, capture, frame, mp4);
             var text = RunProbe(probe, mp4);
@@ -79,6 +115,49 @@ public class WindowColorTests
         {
             capture?.Dispose();
             DestroyWindow(hwnd);
+        }
+    }
+
+    // Feed alternating patches through the real capture clock, jitter buffer,
+    // backlog and NUT pipe. Read one luma sample per frame without a disk export.
+    private static void VerifyMovingFeed(IntPtr hwnd, WindowCapture capture, string ffmpeg)
+    {
+        using var feed = new FrameFeed(capture, 60);
+        using var reader = FfmpegRun.Start(ffmpeg,
+            ["-v", "error", "-f", "nut", "-probesize", "3000000", "-analyzeduration", "0",
+             "-i", feed.ClientPath, "-vf", "crop=2:2:100:100",
+             "-fps_mode", "passthrough", "-frames:v", "60", "-f", "rawvideo", "pipe:1"], true);
+        var errors = reader.StandardError.ReadToEndAsync();
+        using var samples = new MemoryStream();
+        var copy = reader.StandardOutput.BaseStream.CopyToAsync(samples);
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            while (!reader.HasExited && clock.ElapsedMilliseconds < 7000)
+            {
+                var dc = GetDC(hwnd);
+                var brush = CreateSolidBrush(clock.ElapsedMilliseconds / 120 % 2 == 0 ? 0x0000FFu : 0x00FF00u);
+                var rect = new Rect { Left = 40, Top = 30, Right = 600, Bottom = 330 };
+                try { Assert.NotEqual(0, FillRect(dc, ref rect, brush)); }
+                finally { DeleteObject(brush); ReleaseDC(hwnd, dc); }
+                Pump(16);
+            }
+            Assert.True(reader.HasExited, "Frame feed stalled.");
+            Assert.True(reader.ExitCode == 0, $"FFmpeg exited {reader.ExitCode}. {errors.GetAwaiter().GetResult()}");
+            copy.GetAwaiter().GetResult();
+            var bytes = samples.ToArray();
+            const int stride = 6; // Four Y samples and two interleaved UV bytes.
+            Assert.Equal(60 * stride, bytes.Length);
+            var changes = 0;
+            for (var i = stride; i < bytes.Length; i += stride)
+                if (Math.Abs(bytes[i] - bytes[i - stride]) > 50) changes++;
+            Assert.True(changes >= 4, $"Only {changes} color transitions survived the live pipe.");
+            Assert.True(capture.Transfers.Mode == "dual", $"{capture.Transfers.Snapshot()} {capture.Fault}");
+            Assert.Null(capture.Fault);
+        }
+        finally
+        {
+            if (!reader.HasExited) reader.Kill();
         }
     }
 
@@ -119,6 +198,16 @@ public class WindowColorTests
             Thread.Sleep(5);
         }
     }
+
+    private struct Rect { public int Left, Top, Right, Bottom; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int FillRect(IntPtr dc, ref Rect rect, IntPtr brush);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr handle);
 
     private static WndProc? _proc;
 

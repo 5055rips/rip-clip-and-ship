@@ -72,6 +72,7 @@ public partial class EditorWindow : ToolWindow
         _ffmpeg = ffmpeg;
         _ffprobe = ffprobe;
         _encoder = encoder;
+        _defaultLimit = discordMegabytes;
         _saveFolder = saveFolder;
         _codec = codec;
         InitializeComponent();
@@ -82,6 +83,17 @@ public partial class EditorWindow : ToolWindow
         else
             SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
         _prepareTimer.Tick += PrepareOnIdle;
+        Activated += (_, _) =>
+        {
+            if (!_closed && _selection != null && _discord?.Started != true) SchedulePreparation();
+        };
+        Deactivated += (_, _) =>
+        {
+            _prepareTimer.Stop();
+            // Do not compete with the game for the hardware encoder. A user-requested
+            // export disables CopyButton until publication and must always finish.
+            if (_discord?.Preparing == true && CopyButton.IsEnabled) DiscardPreparation();
+        };
         _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _scrub.Tick += (_, _) =>
         {
@@ -173,7 +185,7 @@ public partial class EditorWindow : ToolWindow
         {
             if (child is Border card)
                 ResizeCard(card, width);
-            else if (child is TextBlock heading)
+            else if (child is FrameworkElement heading)
                 heading.Width = Math.Max(1, available - 1);
         }
     }
@@ -244,8 +256,7 @@ public partial class EditorWindow : ToolWindow
 
     private void OnBack(object sender, RoutedEventArgs e)
     {
-        if (Owner is SettingsWindow) Close();
-        else ShowPicker();
+        ShowPicker();
     }
 
     public void ShowPicker()
@@ -350,11 +361,6 @@ public partial class EditorWindow : ToolWindow
         return $"{minutes}:{whole.Seconds:00}";
     }
 
-    internal void EditSingle(LibraryClip clip)
-    {
-        AddLibraryClip(clip);
-        Loaded += (_, _) => OpenClip(_clips[0]);
-    }
 
     private async void OpenClip(Border frame)
     {
@@ -403,6 +409,7 @@ public partial class EditorWindow : ToolWindow
             _metadata = info;
             card.Duration.Text = Clock(_duration);
             SetTracks(info.Tracks);
+            RestoreEdit();
             DrawTimeline();
             SetEditing(true);
 
@@ -457,6 +464,7 @@ public partial class EditorWindow : ToolWindow
 
     private void StopPlayback()
     {
+        if (!_closed) RememberEdit();
         DiscardPreparation();
         SetPaused();
         _metadata = null;
@@ -639,15 +647,10 @@ public partial class EditorWindow : ToolWindow
             _keepExports = settings.SaveDiscordExports;
             _saveFolder = settings.SaveFolder;
         }
-        if (_limitMb != settings.DiscordMegabytes)
+        if (_defaultLimit != settings.DiscordMegabytes)
         {
-            var mb = settings.DiscordMegabytes;
-            if (mb is 20 or 50 or 100)
-            {
-                SizeBox.Clear();
-                SelectLimit(mb);
-            }
-            else SizeBox.Text = mb.ToString(CultureInfo.InvariantCulture);
+            _defaultLimit = settings.DiscordMegabytes;
+            ApplyLimit(_defaultLimit);
         }
     }
 
@@ -778,7 +781,9 @@ public partial class EditorWindow : ToolWindow
         LimitError.Visibility = Visibility.Collapsed;
         QualityRow.Visibility = Visibility.Visible;
         CopyButton.IsEnabled = SizeControls.IsEnabled;
-        ExportSize.Text = piece > 0 && piece < cap ? "~" + Bitrate.FormatMegabytes(piece) : $"{_limitMb} MB max";
+        ExportSize.Text = $"{_limitMb} MB max ↗";
+        LimitLink.ToolTip = (piece > 0 && piece < cap ? $"Estimated export: ~{Bitrate.FormatMegabytes(piece)}. " : "") +
+            "Change the default Discord limit in Storage & Sharing.";
         ResolutionText.Text = estimate.Width > 0 && estimate.Height > 0 ? $"{estimate.Width} × {estimate.Height}" : "Unknown";
         FpsText.Text = estimate.Fps > 0 ? $"Up to {estimate.Fps:0} fps" : "Original";
         BitrateText.Text = estimate.VideoBits > 0 ? $"{estimate.VideoBits / 1_000_000d:0.00} Mbps" : "Original";
@@ -789,7 +794,9 @@ public partial class EditorWindow : ToolWindow
     private void ShowLimitError(string message)
     {
         DiscardPreparation();
-        ExportSize.Text = ResolutionText.Text = FpsText.Text = "Unavailable";
+        ExportSize.Text = _limitMb is >= 1 and <= 1024 ? $"{_limitMb} MB max ↗" : "Set limit ↗";
+        LimitLink.ToolTip = "Change the default Discord limit in Storage & Sharing.";
+        ResolutionText.Text = FpsText.Text = "Unavailable";
         QualityRow.Visibility = Visibility.Collapsed;
         LimitError.Text = message;
         LimitError.Visibility = Visibility.Visible;
@@ -879,7 +886,8 @@ public partial class EditorWindow : ToolWindow
     private async void PrepareOnIdle(object? sender, EventArgs e)
     {
         _prepareTimer.Stop();
-        if (_discord is not { } job || _drag != 0 || !CopyButton.IsEnabled) return;
+        if (!IsActive || WindowState == WindowState.Minimized ||
+            _discord is not { } job || _drag != 0 || !CopyButton.IsEnabled) return;
         try
         {
             if (StatusText.Text.Length == 0) StatusText.Text = Preparing;
@@ -899,14 +907,22 @@ public partial class EditorWindow : ToolWindow
     {
         if (_selection == null || !CopyButton.IsEnabled || _duration <= 0 || _out <= _in)
             return;
-        var mb = _limitMb;
+        EditorNav.IsEnabled = LimitLink.IsEnabled = false;
         var token = _selection.Token;
         _prepareTimer.Stop();
         SetEditing(false);
-        StatusText.Text = "Preparing your Discord clip…";
+        var elapsed = Stopwatch.StartNew();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         try
         {
             var job = CurrentPreparation();
+            StatusText.Text = job.Status(elapsed.Elapsed);
+            timer.Tick += (_, _) =>
+            {
+                if (!token.IsCancellationRequested && _discord == job)
+                    StatusText.Text = job.Status(elapsed.Elapsed);
+            };
+            timer.Start();
             var output = await job.Publish();
             token.ThrowIfCancellationRequested();
             if (job != _discord || !job.Reusable)
@@ -916,19 +932,7 @@ public partial class EditorWindow : ToolWindow
             ClipExport.CopyFileToClipboard(output);
             ClipHealth.Shared(job, _ffmpeg, output, size);
             StatusText.Text = $"Copied {Bitrate.FormatMegabytes(size)}. Press Ctrl+V in Discord to paste.";
-            try
-            {
-                var settings = SettingsStore.Load();
-                if (settings.DiscordMegabytes != mb)
-                {
-                    settings.DiscordMegabytes = mb;
-                    SettingsStore.Save(settings);
-                }
-            }
-            catch (Exception ex)
-            {
-                StatusText.Text += " Could not remember the size: " + ex.Message;
-            }
+
         }
         catch (Exception ex)
         {
@@ -940,6 +944,8 @@ public partial class EditorWindow : ToolWindow
         }
         finally
         {
+            timer.Stop();
+            EditorNav.IsEnabled = LimitLink.IsEnabled = true;
             if (!token.IsCancellationRequested)
                 SetEditing(true);
         }

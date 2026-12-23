@@ -76,7 +76,7 @@ public static class ClipExport
         return dest;
     }
 
-    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0, double sourceDurationSeconds = 0, CancellationToken cancel = default)
+    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0, double sourceDurationSeconds = 0, CancellationToken cancel = default, Action<int, int>? progress = null)
     {
         cancel.ThrowIfCancellationRequested();
         const string tooLarge = "This clip won't fit the Discord limit. Shorten the selection or raise the size limit.";
@@ -118,7 +118,10 @@ public static class ClipExport
 
             for (var attempt = 0; canEncode && attempt < 4 && bits > 0; attempt++)
             {
-                FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec), cancel);
+                var pass = attempt + 1;
+                progress?.Invoke(pass, 0);
+                FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec),
+                    cancel, progress == null ? null : us => progress(pass, (int)Math.Clamp(us / (seconds * 10_000), 0, 99)));
                 var length = ExportLength(temp);
                 if (length <= targetBytes)
                     return PublishExport(temp, dest);

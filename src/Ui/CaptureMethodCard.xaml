@@ -64,7 +64,7 @@
             <TextBlock Text="Capture method" FontSize="16" FontWeight="SemiBold"/>
             <StackPanel x:Name="Methods" Margin="0,2,0,0">
                 <RadioButton x:Name="WindowOption" Content="Window Capture" Margin="0,8,0,0" Checked="OnMethodChanged"/>
-                <RadioButton x:Name="GameOption" Content="Game Capture" Margin="0,8,0,0" Checked="OnMethodChanged"/>
+                <RadioButton x:Name="GameOption" Content="OBS Game Capture" Margin="0,8,0,0" Checked="OnMethodChanged"/>
             </StackPanel>
             <Border x:Name="PortablePanel" Margin="0,10,0,0" Padding="0,10,0,0"
                     BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">

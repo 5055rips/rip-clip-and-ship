@@ -104,7 +104,7 @@ public sealed class CaptureSession : IDisposable
                 _frames = new FrameFeed(_window, settings.FrameRate)
                 {
                     Health = new FrameHealth(settings.FrameRate, settings.BufferSeconds, _window.Width,
-                        _window.Height, encoder, settings.Codec == "AV1")
+                        _window.Height, encoder, settings.Codec == "AV1") { Transfers = _window.Transfers }
                 };
                 LastError = null;
                 StartEncoder(ffmpeg, settings, encoder, microphone, source, _window, _frames);

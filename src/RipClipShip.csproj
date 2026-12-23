@@ -11,7 +11,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>RipClipShip</RootNamespace>
     <AssemblyName>RipClipShip</AssemblyName>
-    <Version>0.1.37</Version>
+    <Version>0.1.38</Version>
     <Product>Rip Clip &amp; Ship</Product>
     <Description>Replay buffer, trim, and a Discord-sized copy.</Description>
     <ApplicationTitle>Rip Clip &amp; Ship</ApplicationTitle>
@@ -31,6 +31,6 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
   </ItemGroup>
   <ItemGroup Condition="Exists('..\third_party\ffmpeg\ffmpeg.exe')">
-    <Content Include="..\third_party\ffmpeg\*.*" Link="ffmpeg\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\third_party\ffmpeg\*.*" Link="ffmpeg\%(Filename)%(Extension)" ExcludeFromSingleFile="true" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

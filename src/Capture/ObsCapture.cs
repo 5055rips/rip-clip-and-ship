@@ -60,7 +60,7 @@ internal sealed class ObsCapture : IDisposable
                 return false;
             if (!ObsPortable.IsInstalled)
             {
-                LastError = "Install portable OBS before using Game Capture.";
+                LastError = "Download portable OBS to use OBS Game Capture.";
                 return false;
             }
             if (encoder == EncoderKind.None)
@@ -102,7 +102,7 @@ internal sealed class ObsCapture : IDisposable
         lock (_gate)
         {
             if (_socket == null || !IsRunningUnlocked())
-                throw new InvalidOperationException("Game Capture is not recording.");
+                throw new InvalidOperationException("OBS Game Capture is not recording.");
             socket = _socket;
         }
 
@@ -262,7 +262,7 @@ internal sealed class ObsCapture : IDisposable
             }
         }
 
-        throw new InvalidOperationException(last?.Message ?? "OBS did not finish starting Game Capture.");
+        throw new InvalidOperationException(last?.Message ?? "OBS Game Capture did not finish starting.");
     }
 
     private static ObsSocket Connect(int port, string password, Process process, CancellationToken cancel)
@@ -273,7 +273,7 @@ internal sealed class ObsCapture : IDisposable
         {
             cancel.ThrowIfCancellationRequested();
             if (process.HasExited)
-                throw new InvalidOperationException("OBS closed before Game Capture started.");
+                throw new InvalidOperationException("OBS closed before capture started.");
             var socket = new ObsSocket();
             try
             {

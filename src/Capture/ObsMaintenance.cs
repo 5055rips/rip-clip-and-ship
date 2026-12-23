@@ -7,9 +7,9 @@ internal readonly record struct PortableStatus(PortableState State, string? Prev
     internal string Message => State switch
     {
         PortableState.Current => $"Portable OBS {ObsPortable.Version} is installed.",
-        PortableState.Outdated => $"OBS {Previous} installed. Update to {ObsPortable.Version} for Game Capture.",
+        PortableState.Outdated => $"OBS {Previous} installed. Update to {ObsPortable.Version} for OBS Game Capture.",
         PortableState.Damaged => "Portable OBS is incomplete or damaged.",
-        _ => "Game Capture requires portable OBS."
+        _ => "Download portable OBS to use OBS Game Capture."
     };
 
     internal string Action => State switch

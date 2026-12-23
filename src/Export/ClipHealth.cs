@@ -13,16 +13,17 @@ internal sealed record SavedHealth(Version Version, CaptureStats? Capture, int E
     internal static SavedHealth Obs() => new(new Version(StackInfo.Version), null, 0, 0, 0);
 
     public override string ToString() => $"Recorded with v{Version}" + Environment.NewLine +
-        (Capture == null ? "Game Capture (OBS) | live counters unavailable" :
+        (Capture == null ? "OBS Game Capture | live counters unavailable" :
             Capture + Environment.NewLine +
             $"Encoded frames: {EncodedFrames} | save wait: {SaveWaitMs} ms | missing tail: {MissingTailMs} ms");
 }
 
 internal sealed record ShareHealth(bool Original, double Start, double End, long Bytes, long Cap,
-    long PreparationMs, MediaHealth? Output)
+    long PreparationMs, MediaHealth? Output, int? Attempts = null)
 {
     public override string ToString() => Original ? "Shared original unchanged" :
         Invariant($"Selection {Start:0.00}-{End:0.00}s | {Bytes / 1048576d:0.00}/{Cap / 1048576d:0.#} MB | preparation {PreparationMs} ms") +
+        (Attempts is int count ? $" | compression attempts: {count}" : "") +
         Environment.NewLine + (Output?.ToString() ?? "Export stream details unavailable");
 }
 
@@ -32,6 +33,7 @@ internal static class ClipHealth
     {
         var request = job.Request;
         var ms = job.PreparationMs;
+        var attempts = job.Attempts;
         _ = Task.Run(() =>
         {
             try
@@ -40,7 +42,7 @@ internal static class ClipHealth
                 request.Verify();
                 var media = request.Direct ? null : MediaHealth.Probe(ffmpeg, output);
                 source.StoreHealth(".share", new ShareHealth(request.Direct, request.Start, request.End,
-                    bytes, request.Cap, ms, media));
+                    bytes, request.Cap, ms, media, attempts));
             }
             catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
         });

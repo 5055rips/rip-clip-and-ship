@@ -138,8 +138,8 @@ public sealed class FrameFeed : IDisposable
                 // Timestamp before queueing. Draining a backlog must not speed up the replay.
                 var start = Volatile.Read(ref _start);
                 var pts = Math.Max(lastPts + 1, (now - start) * 1_000_000 / Stopwatch.Frequency);
-                backlog.Post(ref picture, fresh, pts);
-                Health?.Record(pts, fresh && fromCapture, (int)Stopwatch.GetElapsedTime(now).TotalMilliseconds);
+                var depth = backlog.Post(ref picture, fresh, pts);
+                Health?.Record(pts, fresh && fromCapture, (int)Stopwatch.GetElapsedTime(now).TotalMilliseconds, depth);
                 fresh = false;
                 lastPts = pts;
 

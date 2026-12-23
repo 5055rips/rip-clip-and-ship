@@ -237,31 +237,27 @@ public sealed class LoopbackFeed : IDisposable
                 continue;
             }
 
-            while (frames > 0 && !_cancel.IsCancellationRequested)
+            capture.GetBuffer(out var data, out frames, out var flags, out _, out _);
+            int bytes;
+            try
             {
-                capture.GetBuffer(out var data, out frames, out var flags, out _, out _);
-                int bytes;
-                try
+                bytes = checked(frames * 4);
+                if (bytes > pcm.Length)
+                    pcm = new byte[bytes];
+                if ((flags & 2) != 0 || data == IntPtr.Zero || (_hearsOurApp && OmittingOwnSound))
+                    Array.Clear(pcm, 0, bytes);
+                else
                 {
-                    bytes = checked(frames * 4);
-                    if (bytes > pcm.Length)
-                        pcm = new byte[bytes];
-                    if ((flags & 2) != 0 || data == IntPtr.Zero || (_hearsOurApp && OmittingOwnSound))
-                        Array.Clear(pcm, 0, bytes);
-                    else
-                    {
-                        Marshal.Copy(data, pcm, 0, bytes);
-                        ApplyGain(pcm, bytes);
-                    }
+                    Marshal.Copy(data, pcm, 0, bytes);
+                    ApplyGain(pcm, bytes);
                 }
-                finally
-                {
-                    capture.ReleaseBuffer(frames);
-                }
-                if (bytes > 0)
-                    queue.Add(pcm, bytes);
-                capture.GetNextPacketSize(out frames);
             }
+            finally
+            {
+                capture.ReleaseBuffer(frames);
+            }
+            if (bytes > 0)
+                queue.Add(pcm, bytes);
         }
     }
 

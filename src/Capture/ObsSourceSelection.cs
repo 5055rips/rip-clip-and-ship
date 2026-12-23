@@ -15,6 +15,6 @@ internal static class ObsSourceSelection
         enableWindow();
         if (!wait(Window))
             throw new InvalidOperationException("OBS could not capture the game or its window.");
-        return "Game Capture did not start. Recording with Window Capture, which may show a yellow border.";
+        return "OBS Game Capture did not start. Recording with Window Capture, which may show a yellow border.";
     }
 }

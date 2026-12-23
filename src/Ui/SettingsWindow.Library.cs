@@ -14,8 +14,11 @@ public partial class SettingsWindow
     private readonly List<string> _games = [];
     private readonly HashSet<string> _selected = [];
     private LibraryClip[] _library = [], _filtered = [];
+    private ILookup<DateTime, LibraryClip>? _days;
+    private int _shown;
     private string _ffmpeg = "";
     private Func<uint>? _pid;
+    internal Action<string>? RemovedClip { get; set; }
     private Action<LibraryClip>? _edit;
     private CancellationTokenSource _cards = new();
     private readonly SemaphoreSlim _scrub = new(1);
@@ -72,7 +75,7 @@ public partial class SettingsWindow
         Days.Text = rules.Days.ToString();
         SizeRule.IsChecked = rules.LimitSize;
         AgeRule.IsChecked = rules.LimitAge;
-        SaveFolderBox.LostKeyboardFocus += (_, _) => { if (Pages.SelectedIndex == 6 && _folder != SaveFolderBox.Text.Trim()) LoadLibrary(); };
+        SaveFolderBox.LostKeyboardFocus += (_, _) => { if (StoragePage.IsSelected && _folder != SaveFolderBox.Text.Trim()) LoadLibrary(); };
         Closed += (_, _) => { _closed = true; _cards.Cancel(); };
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -93,16 +96,16 @@ public partial class SettingsWindow
         rules = Draft();
         if (!rules.Valid)
         {
-            Pages.SelectedIndex = 6;
+            StoragePage.IsSelected = true;
             Validation.Text = "Enter 1–100000 GB and 1–36500 days.";
             return false;
         }
         var folder = SaveFolderBox.Text.Trim();
         if (folder.Length == 0 || !Path.IsPathFullyQualified(folder))
         {
-            Pages.SelectedIndex = 6;
+            StoragePage.IsSelected = true;
             SaveFolderBox.Focus();
-            Validation.Text = "Choose a full save folder path in Storage.";
+            Validation.Text = "Choose a full save folder path in Storage & Sharing.";
             return false;
         }
         if (!rules.Enabled) return true;
@@ -119,7 +122,7 @@ public partial class SettingsWindow
     private void Navigate(object sender, RoutedEventArgs e)
     {
         Kinds.SelectedIndex = 0;
-        Pages.SelectedIndex = int.Parse((string)((Button)sender).Tag);
+        Pages.SelectedItem = FindName((string)((Button)sender).Tag);
     }
 
     private void PageChanged(object sender, SelectionChangedEventArgs e)
@@ -129,8 +132,8 @@ public partial class SettingsWindow
         Validation.Text = "";
         _cards.Cancel();
         Tiles.Children.Clear();
-        if (Pages.SelectedIndex is 0 or 6) LoadLibrary();
-        else if (Pages.SelectedIndex == 2) UpdateEstimate();
+        if (ClipsPage.IsSelected || StoragePage.IsSelected) LoadLibrary();
+        else if (RecordingPage.IsSelected) UpdateEstimate();
     }
 
     private void SetLimit(object sender, RoutedEventArgs e) => Limit.Text = (string)((Button)sender).Tag;
@@ -143,6 +146,8 @@ public partial class SettingsWindow
         var folder = SaveFolderBox.Text.Trim();
         _selected.Clear();
         _library = _filtered = [];
+        _days = null;
+        _shown = 0;
         SelectionSummary();
         More.Visibility = Visibility.Collapsed;
         Tiles.Children.Clear();
@@ -167,12 +172,14 @@ public partial class SettingsWindow
             _binding = false;
             UpdateStorage();
             Review.IsEnabled = true;
-            if (Pages.SelectedIndex == 0) Filter();
+            if (ClipsPage.IsSelected) Filter();
         }
         catch (Exception ex)
         {
             if (id != _scan) return;
             _library = _filtered = [];
+        _days = null;
+        _shown = 0;
             Usage.Text = LibraryMessage.Text = ex.Message;
         }
     }
@@ -247,12 +254,12 @@ public partial class SettingsWindow
     {
         Games.SelectedIndex = 0;
         Kinds.SelectedIndex = 5;
-        Pages.SelectedIndex = 0;
+        ClipsPage.IsSelected = true;
     }
 
     private void FilterChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_ready && !_binding && Pages.SelectedIndex == 0) Filter();
+        if (_ready && !_binding && ClipsPage.IsSelected) Filter();
     }
 
     private void Filter()
@@ -278,6 +285,8 @@ public partial class SettingsWindow
             2 => list.OrderByDescending(c => c.Bytes),
             _ => list.OrderByDescending(c => c.Modified)
         }).ToArray();
+        _shown = 0;
+        _days = SortOrder.SelectedIndex == 2 ? null : _filtered.ToLookup(c => c.Modified.ToLocalTime().Date);
         LibrarySummary.Text = $"{_filtered.Length} {(_filtered.Length == 1 ? "clip" : "clips")}    •    {Size(_filtered.Sum(c => c.Bytes))}    •    {_filtered.Count(c => c.Label.Protected)} protected";
         LibraryMessage.Text = Kinds.SelectedIndex == 5 && _filtered.Length == 0 ? "No clips are eligible for cleanup." :
             Kinds.SelectedIndex == 5 ? "Preview of clips eligible under your selected rules. No files have been moved." :
@@ -292,7 +301,9 @@ public partial class SettingsWindow
         SelectAll.IsEnabled = _filtered.Length != 0;
         ProtectPicked.IsEnabled = DeletePicked.IsEnabled = _selected.Count != 0 &&
             _filtered.Any(c => !c.Label.Protected && _selected.Contains(c.Key));
-        Picked.Text = _selected.Count == 0 ? "" : $"{_selected.Count} selected";
+        foreach (var header in Tiles.Children.OfType<ClipDayHeader>()) header.Refresh();
+        var bytes = _filtered.Where(c => _selected.Contains(c.Key)).Sum(c => c.Bytes);
+        Picked.Text = _selected.Count == 0 ? "" : $"{_selected.Count} selected  ·  {Size(bytes)}";
         SelectAll.Content = _selected.Count == 0 ? "Select all" : "Clear selection";
     }
 
@@ -300,8 +311,13 @@ public partial class SettingsWindow
     {
         if (_selected.Count > 0) _selected.Clear();
         else _selected.UnionWith(_filtered.Select(c => c.Key));
+        SyncSelection();
+    }
+
+    private void SyncSelection()
+    {
         foreach (var tile in Tiles.Children.OfType<Border>())
-            if (tile.Tag is CheckBox box) box.IsChecked = _selected.Count > 0;
+            if (tile.Tag is CheckBox { Tag: string key } box) box.IsChecked = _selected.Contains(key);
         SelectionSummary();
     }
 
@@ -332,7 +348,11 @@ public partial class SettingsWindow
         _cards.Cancel();
         try { await ClipStorage.RecycleAsync(batch, automatic: false); }
         catch (Exception ex) { if (!_closed) AppDialog.ShowMessage(this, ex.Message, "Unable to delete clips"); }
-        finally { if (!_closed) { IsEnabled = true; LoadLibrary(); } }
+        finally
+        {
+            foreach (var clip in batch.Where(c => !File.Exists(c.Path))) RemovedClip?.Invoke(clip.Path);
+            if (!_closed) { IsEnabled = true; LoadLibrary(); }
+        }
     }
 
     private void MoreClips(object sender, RoutedEventArgs e) => AppendCards();
@@ -350,14 +370,25 @@ public partial class SettingsWindow
         if (!e.WidthChanged) return;
         var width = CardWidth();
         foreach (var tile in Tiles.Children.OfType<Border>()) tile.Width = width;
+        foreach (var header in Tiles.Children.OfType<ClipDayHeader>()) header.Width = Tiles.ActualWidth;
     }
 
     private void AppendCards()
     {
-        foreach (var clip in _filtered.Skip(Tiles.Children.Count).Take(24))
+        foreach (var clip in _filtered.Skip(_shown).Take(24))
         {
+            var day = clip.Modified.ToLocalTime().Date;
+            if (_days != null && (_shown == 0 || _filtered[_shown - 1].Modified.ToLocalTime().Date != day))
+            {
+                var group = _days[day];
+                var header = ClipDayHeader.Create(day, group.Select(c => c.Key).ToArray(),
+                    group.Sum(c => c.Bytes), _selected, SyncSelection);
+                header.Width = Tiles.ActualWidth;
+                Tiles.Children.Add(header);
+            }
+            _shown++;
             var panel = new StackPanel();
-            var check = new CheckBox { IsChecked = _selected.Contains(clip.Key), Content = new TextBlock { Text = clip.Label.Game, TextTrimming = TextTrimming.CharacterEllipsis },
+            var check = new CheckBox { Tag = clip.Key, IsChecked = _selected.Contains(clip.Key), Content = new TextBlock { Text = clip.Label.Game, TextTrimming = TextTrimming.CharacterEllipsis },
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, ToolTip = clip.Label.Game, VerticalAlignment = VerticalAlignment.Center };
             check.Click += (_, _) =>
             {
@@ -382,7 +413,7 @@ public partial class SettingsWindow
             {
                 if (LibraryClip.Read(clip.Path).Key != clip.Key) { LoadLibrary(); return; }
                 _edit?.Invoke(clip);
-                LoadLibrary();
+                if (!_closed) LoadLibrary();
             };
             panel.Children.Add(preview);
             var row = new DockPanel { Margin = new Thickness(9, 6, 6, 0) };
@@ -401,7 +432,7 @@ public partial class SettingsWindow
             Tiles.Children.Add(tile);
             LoadThumbnail(clip, preview, image, duration, _cards.Token);
         }
-        More.Visibility = Tiles.Children.Count < _filtered.Length ? Visibility.Visible : Visibility.Collapsed;
+        More.Visibility = _shown < _filtered.Length ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void LoadThumbnail(LibraryClip clip, Grid preview, Image image, TextBlock duration, CancellationToken token)

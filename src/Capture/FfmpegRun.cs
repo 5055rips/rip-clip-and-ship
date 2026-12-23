@@ -88,17 +88,28 @@ public static class FfmpegRun
         return process;
     }
 
-    public static void Run(string ffmpeg, IReadOnlyList<string> args, CancellationToken cancel = default)
+    public static void Run(string ffmpeg, IReadOnlyList<string> args, CancellationToken cancel = default,
+        Action<long>? outputTime = null)
     {
         cancel.ThrowIfCancellationRequested();
-        using var process = Start(ffmpeg, args, redirectStdout: false);
+        if (outputTime != null) args = ["-progress", "pipe:1", "-nostats", .. args];
+        using var process = Start(ffmpeg, args, redirectStdout: outputTime != null);
         using var registration = cancel.Register(() =>
         {
             try { if (!process.HasExited) process.Kill(); }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         });
-        var stderr = process.StandardError.ReadToEnd();
+        var errors = process.StandardError.ReadToEndAsync();
+        if (outputTime != null)
+        {
+            const string prefix = "out_time_us=";
+            while (process.StandardOutput.ReadLine() is { } line)
+                if (line.StartsWith(prefix, StringComparison.Ordinal) &&
+                    long.TryParse(line.AsSpan(prefix.Length), out var us) && us >= 0)
+                    outputTime(us);
+        }
         process.WaitForExit();
+        var stderr = errors.GetAwaiter().GetResult();
         cancel.ThrowIfCancellationRequested();
         if (process.ExitCode != 0)
             throw new FfmpegException(Tail(stderr));

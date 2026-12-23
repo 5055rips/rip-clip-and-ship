@@ -307,11 +307,11 @@ public partial class SettingsWindow : ToolWindow
             Validation.Text = "Try a shortcut with a modifier key, such as Ctrl + F9.";
     }
 
-    private bool CheckNumber(TextBox box, int page, int min, int max, string label)
+    private bool CheckNumber(TextBox box, TabItem page, int min, int max, string label)
     {
         if (int.TryParse(box.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) &&
             n >= min && n <= max) return true;
-        Pages.SelectedIndex = page;
+        page.IsSelected = true;
         box.Focus();
         box.SelectAll();
         box.BringIntoView();
@@ -324,11 +324,11 @@ public partial class SettingsWindow : ToolWindow
     private bool SaveChanges()
     {
         if (CaptureMethod.IsInstalling || !Dirty) return false;
-        if (!CheckNumber(BufferBox, 2, 30, 300, "Replay length in seconds") ||
-            (DeathBox.IsChecked == true && !CheckNumber(PostRollBox, 4, 0, 15, "Seconds after death")) ||
-            !CheckNumber(DiscordBox, 5, 1, 1024, "Discord limit in MB") ||
-            (SizeRule.IsChecked == true && !CheckNumber(Limit, 6, 1, 100000, "Storage limit in GB")) ||
-            (AgeRule.IsChecked == true && !CheckNumber(Days, 6, 1, 36500, "Clip age in days")) ||
+        if (!CheckNumber(BufferBox, RecordingPage, 30, 300, "Replay length in seconds") ||
+            (DeathBox.IsChecked == true && !CheckNumber(PostRollBox, GamesPage, 0, 15, "Seconds after death")) ||
+            !CheckNumber(DiscordBox, StoragePage, 1, 1024, "Discord limit in MB") ||
+            (SizeRule.IsChecked == true && !CheckNumber(Limit, StoragePage, 1, 100000, "Storage limit in GB")) ||
+            (AgeRule.IsChecked == true && !CheckNumber(Days, StoragePage, 1, 36500, "Clip age in days")) ||
             !TryGetRules(out var rules)) return false;
         var next = new AppSettings
         {
@@ -365,7 +365,7 @@ public partial class SettingsWindow : ToolWindow
         SettingsStore.Normalize(next);
         if (next.AutoClipOnDeath && next.ClientLogs.Count == 0)
         {
-            Pages.SelectedIndex = 4;
+            GamesPage.IsSelected = true;
             LogBox.Focus();
             LogBox.BringIntoView();
             Validation.Text = "Add a Client.txt game log under Games & Autoclips or turn off death clips.";

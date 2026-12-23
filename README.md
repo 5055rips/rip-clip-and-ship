@@ -31,13 +31,13 @@
 
 1. **Trim the replay.** Drag the ends of the timeline and play back the part you want to share.
 2. **Pick the audio.** If you enabled separate microphone and Discord tracks before recording, you can keep your own reaction and leave the call out. Everyone else in the call shares one track.
-3. **Fit the upload limit.** Choose the size your Discord account allows. The editor updates its quality estimate as you trim. If the picture looks too soft, try a shorter cut at the same limit. Click **Copy for Discord** to compress the clip if needed, then paste it into chat with <kbd>Ctrl</kbd> + <kbd>V</kbd>.
+3. **Fit the upload limit.** Click the file size in the editor to change your Discord upload limit. The editor updates its quality estimate as you trim. If the picture looks too soft, try a shorter cut at the same limit. Click **Copy for Discord** to compress the clip if needed, then paste it into chat with <kbd>Ctrl</kbd> + <kbd>V</kbd>.
 
 Your clips stay on your PC until you share them. Editing leaves the original intact. By default, the copy made for sharing is temporary.
 
 ## Find the right replay
 
-In **Manage clips**, filter by game or **Death Autoclip**, then move your pointer across a thumbnail to preview the action. Click the thumbnail to edit the replay. Use **Protect** on clips you want to keep, or select several clips and click **Delete** to confirm which files to move to the Recycle Bin.
+In **Manage clips**, filter by game or **Death Autoclip**, then move your pointer across a thumbnail to preview the action. Click the thumbnail to edit the replay. When sorted by date, check a date to select all matching clips from that day. Use **Protect** to keep them or **Delete** to review what goes to the Recycle Bin.
 
 <p align="center">
   <a href="docs/clip-management.png"><img src="docs/clip-management.png" alt="Manage clips with two of six replays selected and the Protect and Delete buttons enabled" width="860"></a>
@@ -46,7 +46,7 @@ In **Manage clips**, filter by game or **Death Autoclip**, then move your pointe
 <details>
 <summary><strong>Keep favorites and clear out older recordings</strong></summary>
 
-In **Storage**, you can set a space limit, an age limit, or both. Automatic cleanup is off by default. New rules take effect after 24 hours. Use **Review cleanup** to see which recordings qualify.
+In **Storage & Sharing**, you can set a space limit, an age limit, or both. Automatic cleanup is off by default. New rules take effect after 24 hours. Use **Review cleanup** to see which recordings qualify.
 
 When you exceed the space limit, the oldest eligible recordings move to the Windows Recycle Bin first. The age rule can also recycle recordings while you're under the space limit. Cleanup skips protected clips and the latest recording. It only manages recordings the app can verify, so older files and Discord exports can appear in the library without counting toward the limit.
 
@@ -72,8 +72,8 @@ You'll need **Windows 10 22H2 or Windows 11** and an NVIDIA, AMD, or Intel GPU w
 - **Missing death clips?** Check **Games & Autoclips → Death Autoclip**. Under **Game log**, add the active game's `Client.txt` if it's missing. Only new log entries with a recognized English death message trigger a replay.
 - **Missing voices?** Enable the tracks you want under **Audio** before recording. Both microphone and Discord recording are off by default. Open Discord before capture starts.
 - **Missing game footage?** Check the game's executable under **Games & Autoclips**. Try borderless windowed mode if fullscreen capture fails. A minimized game may stop rendering new frames.
-- **Yellow border?** On Windows 11, open **Advanced → Open screenshot border settings**, allow desktop apps to turn off the border and restart Rip Clip & Ship. On Windows 10, go to **Recording → Game Capture** and follow the prompt to install portable OBS Studio. Save your settings afterward.
-- **Game Capture didn't start?** The app can fall back to Window Capture, which may show a yellow border. Use **Advanced → Copy diagnostics** to check the active capture method.
+- **Yellow border?** On Windows 11, open **Recording → Open screenshot border settings**, allow desktop apps to turn off the border and restart Rip Clip & Ship. On Windows 10, go to **Recording → OBS Game Capture** and follow the prompt to install portable OBS Studio. Save your settings afterward.
+- **OBS Game Capture didn't start?** The app can fall back to Window Capture, which may show a yellow border. Use **General → Copy diagnostics** to check the active capture method.
 
 </details>
 
@@ -117,4 +117,4 @@ dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained tru
 
 - The app uses the [MIT License](LICENSE). See [SECURITY.md](SECURITY.md) and use the repository's [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new) to report security issues.
 - FFmpeg is a separate binary licensed under LGPL-2.1-or-later. See [THIRD_PARTY.md](THIRD_PARTY.md).
-- Game Capture optionally downloads OBS Studio, licensed under GPL-2.0-or-later. See [THIRD_PARTY.md](THIRD_PARTY.md).
+- OBS Game Capture optionally downloads OBS Studio, licensed under GPL-2.0-or-later. See [THIRD_PARTY.md](THIRD_PARTY.md).

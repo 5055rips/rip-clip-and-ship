@@ -299,7 +299,9 @@ public sealed class AppHost : IDisposable
         finally { _cleaning = false; }
     }
 
-    private void OpenSettings()
+    private void OpenSettings() => OpenSettingsPage(null);
+
+    private void OpenSettingsPage(EditorDestination? destination)
     {
         if (_open != null)
         {
@@ -307,25 +309,34 @@ public sealed class AppHost : IDisposable
             return;
         }
 
-        if ((DateTime.UtcNow - _closedAt).TotalMilliseconds < 400)
+        if (destination == null && (DateTime.UtcNow - _closedAt).TotalMilliseconds < 400)
             return;
 
         var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(UpdateSourceUi.Settings), av1Available: _av1);
+        LibraryClip? requested = null;
         window.ConfigureLibrary(_ffmpeg ?? "", CaptureProcessId, clip =>
         {
-            var viewer = CreateEditor();
-            viewer.Owner = window;
-            viewer.EditSingle(clip);
-            viewer.ShowDialog();
+            window.Close();
+            // Closing may be cancelled by the unsaved-settings prompt.
+            if (!window.IsVisible) requested = clip;
         });
+        window.RemovedClip = path => _editor?.RemoveMissingClip(path);
+        if (destination is { } target && _editor is { IsVisible: true } editor)
+        {
+            window.Owner = editor;
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.FromEditor(target);
+        }
         window.LiveReport = () => !CaptureRunning() ? "Idle" : _obsMode
-            ? "Game Capture (OBS) | live counters unavailable"
+            ? "OBS Game Capture | live counters unavailable"
             : _capture?.LiveHealth()?.ToString() ?? "Window Capture starting";
         window.SetUpdate(_shownUpdate);
         window.SnoozeUpdate += SnoozeUpdate;
         RefreshCaptureStatus(window);
         window.ApplySettings = next => Apply(next, fromSettings: true);
         ShowModal(window);
+        if (!_closing && requested != null && File.Exists(requested.Path))
+            OpenClips(selected: requested);
     }
 
     private uint _namedPid;
@@ -546,7 +557,7 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    private void OpenClips(bool automatic = false)
+    private void OpenClips(bool automatic = false, LibraryClip? selected = null)
     {
         var window = _editor;
         if (window == null)
@@ -570,7 +581,8 @@ public sealed class AppHost : IDisposable
 
         if (_save.Active)
             window.ShowProcessing(_savingPath == null ? _save.RemainingSeconds(Environment.TickCount64) : 0);
-        window.ShowLibrary();
+        if (selected == null) window.ShowLibrary();
+        else window.EditFromLibrary(selected);
         window.Topmost = true;
         window.Show();
         window.Activate();
@@ -637,6 +649,7 @@ public sealed class AppHost : IDisposable
             _settings.DiscordMegabytes,
             _settings.SaveFolder,
             _settings.Codec);
+        window.Navigate = destination => OpenSettingsPage(destination);
         window.SetSharing(_settings);
         window.Closed += (_, _) =>
         {
@@ -955,7 +968,7 @@ public sealed class AppHost : IDisposable
         var ffmpeg = _ffmpeg;
         if (obs == null || ffmpeg == null)
         {
-            Balloon("Install portable OBS before using Game Capture.");
+            Balloon("Download portable OBS to use OBS Game Capture.");
             return (null, 0);
         }
 

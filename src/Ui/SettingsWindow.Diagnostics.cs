@@ -10,7 +10,7 @@ public partial class SettingsWindow
     private string DiagnosticsHeader() => string.Join(Environment.NewLine,
         $"Rip Clip & Ship {StackInfo.Version} | Windows build {Environment.OSVersion.Version.Build}",
         ObsPortable.Status.Message,
-        $"Saved preference: {(Settings.UseObs ? "Game Capture" : "Window Capture")}");
+        $"Saved preference: {(Settings.UseObs ? "OBS Game Capture" : "Window Capture")}");
 
     private static string DisplayAdapters()
     {
@@ -33,11 +33,38 @@ public partial class SettingsWindow
         return "Display adapters unavailable";
     }
 
-    private async void OnCopyCapture(object sender, RoutedEventArgs e)
+    private string _lastReport = "";
+    private int _copyAttempt;
+
+    private void ShowReport(object sender, RoutedEventArgs e)
     {
-        var button = (Button)sender;
-        button.IsEnabled = false;
-        button.Content = "Preparing report…";
+        var dialog = new AppDialog(this, "Recording diagnostics", _lastReport);
+        dialog.Dismiss.Content = "Close";
+        EnableReportCopy(dialog, _lastReport);
+        dialog.ShowDialog();
+    }
+
+    private static void EnableReportCopy(AppDialog dialog, string report)
+    {
+        dialog.Dismiss.ClearValue(StyleProperty);
+        dialog.CopyAction.Visibility = Visibility.Visible;
+        dialog.CopyAction.Width = double.NaN;
+        dialog.CopyAction.MinWidth = 124;
+        dialog.CopyAction.Click += (_, _) =>
+            dialog.CopyAction.Content = CopyReport(report) ? "✓ Copied to clipboard" : "Clipboard busy. Try again";
+    }
+
+    private async void OnCopyCapture(object sender, RoutedEventArgs e) =>
+        await CopyDiagnosticsAsync(CopyReport);
+
+    private async Task CopyDiagnosticsAsync(Func<string, bool> writeClipboard)
+    {
+        var attempt = ++_copyAttempt;
+        CopyDiagnostics.IsEnabled = false;
+        ViewReport.Visibility = Visibility.Collapsed;
+        CopyStatus.Foreground = System.Windows.Media.Brushes.Silver;
+        CopyStatus.Text = "Preparing report…";
+        var copied = false;
         try
         {
             var folder = Settings.SaveFolder;
@@ -51,18 +78,26 @@ public partial class SettingsWindow
                 return $"{header}\n{DisplayAdapters()}\n\nCurrent session\n{status}\n\nLatest recording\n{details}";
             });
             if (_closed || !IsVisible) return;
-            AppDialog.ShowMessage(this, CopyReport(report) ? "Copied to the clipboard.\n\n" + report :
-                "Clipboard busy. Please try again.", "Recording diagnostics");
+            _lastReport = report;
+            ViewReport.Visibility = Visibility.Visible;
+            copied = writeClipboard(report);
+            CopyStatus.Foreground = copied ? System.Windows.Media.Brushes.LightGreen : System.Windows.Media.Brushes.SandyBrown;
+            CopyStatus.Text = copied ? "✓ Copied to clipboard. Press Ctrl\u2060+\u2060V to paste."
+                                     : "Clipboard busy. Click Copy diagnostics to retry.";
         }
         catch (Exception)
         {
-            if (!_closed) AppDialog.ShowMessage(this, "Check the save folder and try again.", "Diagnostics unavailable");
+            if (_closed) return;
+            CopyStatus.Foreground = System.Windows.Media.Brushes.SandyBrown;
+            CopyStatus.Text = "Couldn’t prepare the report. Check the save folder and try again.";
         }
         finally
         {
-            button.Content = "Copy diagnostics";
-            button.IsEnabled = true;
+            CopyDiagnostics.IsEnabled = true;
         }
+        if (!copied) return;
+        await Task.Delay(TimeSpan.FromSeconds(8));
+        if (!_closed && attempt == _copyAttempt) CopyStatus.Text = "";
     }
 
     private static bool CopyReport(string report)
@@ -89,10 +124,7 @@ public partial class SettingsWindow
                     $"{header}\n{DisplayAdapters()}\n\nSelected clip\n{ClipHealth.Describe(clip, _ffmpeg, true, token)}", token);
                 if (token.IsCancellationRequested) return;
                 dialog.Message.Text = report;
-                dialog.Dismiss.ClearValue(StyleProperty);
-                dialog.CopyAction.Visibility = Visibility.Visible;
-                dialog.CopyAction.Click += (_, _) =>
-                    dialog.CopyAction.Content = CopyReport(report) ? "Copied" : "Try again";
+                EnableReportCopy(dialog, report);
             }
             catch (OperationCanceledException) { }
             catch (Exception)

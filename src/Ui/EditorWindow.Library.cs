@@ -98,13 +98,16 @@ public partial class EditorWindow
         foreach (var group in _visible.GroupBy(f => SortClips.SelectedIndex == 2 ? DateTime.MinValue : Item(f).Info.Modified.ToLocalTime().Date))
         {
             var day = group.Key;
-            var heading = day == DateTime.MinValue ? "By file size" : day == DateTime.Today ? "Today" :
-                day == DateTime.Today.AddDays(-1) ? "Yesterday" : day.ToString("MMM d, yyyy");
-            var header = new TextBlock { Text = heading, FontSize = 16, FontWeight = FontWeights.SemiBold,
-                Padding = new Thickness(0, 12, 0, 10) };
-            header.Inlines.Add(new System.Windows.Documents.Run("   " + CountOf(group.Count()))
-                { FontSize = 13, FontWeight = FontWeights.Normal, Foreground = Muted });
-            ClipStrip.Children.Add(header);
+            if (day == DateTime.MinValue)
+                ClipStrip.Children.Add(new TextBlock { Text = "By file size", FontSize = 16,
+                    FontWeight = FontWeights.SemiBold, Padding = new Thickness(0, 12, 0, 10) });
+            else
+                ClipStrip.Children.Add(ClipDayHeader.Create(day, group.ToArray(),
+                    group.Sum(f => Item(f).Info.Bytes), _picked, () =>
+                    {
+                        _selecting = true;
+                        UpdateSelection();
+                    }));
             foreach (var frame in group) ClipStrip.Children.Add(frame);
         }
         LibrarySize.Text = $"{CountOf(_visible.Count)}  ·  {SizeOf(_visible.Sum(f => Item(f).Info.Bytes))}";
@@ -135,6 +138,7 @@ public partial class EditorWindow
 
     private void UpdateSelection()
     {
+        foreach (var header in ClipStrip.Children.OfType<ClipDayHeader>()) header.Refresh();
         SelectMode.Content = _selecting ? "Cancel" : "Select clips";
         SelectMode.IsEnabled = _selecting || _visible.Count > 0;
         SelectionBar.Visibility = SelectAllClips.Visibility = _selecting ? Visibility.Visible : Visibility.Collapsed;
@@ -194,7 +198,9 @@ public partial class EditorWindow
     private void AskDelete(params Border[] frames)
     {
         if (frames.Length == 0 || _pending.Length != 0) return;
-        if (frames.Any(f => LibraryClip.Read(Item(f).Path).Label.Protected))
+        var requested = frames.Length;
+        frames = frames.Where(f => !LibraryClip.Read(Item(f).Path).Label.Protected).ToArray();
+        if (frames.Length == 0)
         {
             AppDialog.ShowMessage(this, "Unprotect selected clips in Manage clips before deleting them.", "Protected clips");
             return;
@@ -202,7 +208,8 @@ public partial class EditorWindow
         _pending = frames;
         ConfirmTitle.Text = $"Move {CountOf(frames.Length)} to the Recycle Bin?";
         ConfirmName.Text = (frames.Length == 1 ? When(Item(frames[0]).Path) + "   ·   " : "") +
-            SizeOf(frames.Sum(f => Item(f).Info.Bytes)) + " selected";
+            SizeOf(frames.Sum(f => Item(f).Info.Bytes)) + " selected" +
+            (requested > frames.Length ? $"  ·  {requested - frames.Length} protected and excluded" : "");
         ConfirmError.Visibility = Visibility.Collapsed;
         Picker.IsEnabled = false;
         Confirm.Visibility = Visibility.Visible;

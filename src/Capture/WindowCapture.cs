@@ -34,6 +34,9 @@ public sealed class WindowCapture : IDisposable
     private ID3D11Texture2D? _output;
     private ID3D11VideoProcessorOutputView? _outputView;
     private ID3D11Texture2D? _staging;
+    private ID3D11Texture2D? _second;
+    private ReadbackQueue? _readbacks;
+    internal ReadbackMetrics Transfers { get; } = new();
     private ID3D11DeviceContext3? _completionContext;
     private AutoResetEvent? _copyComplete;
     private IDirect3DDevice? _winrtDevice;
@@ -77,7 +80,8 @@ public sealed class WindowCapture : IDisposable
     {
         if (hwnd == IntPtr.Zero)
             throw new InvalidOperationException("The game window is not open.");
-        return StartWindow(hwnd, maxHeight, fps);
+        return StartWindow(hwnd, maxHeight, fps,
+            Environment.GetEnvironmentVariable("RIPCLIPSHIP_ASYNC_READBACK") == "1");
     }
 
     // Explicit display diagnostic only. No HWND or route from game capture.
@@ -115,7 +119,7 @@ public sealed class WindowCapture : IDisposable
         }
     }
 
-    private static WindowCapture StartWindow(IntPtr hwnd, int maxHeight, int fps)
+    internal static WindowCapture StartWindow(IntPtr hwnd, int maxHeight, int fps, bool pipeline)
     {
         var item = CreateItem(hwnd);
         var size = item.Size;
@@ -127,7 +131,7 @@ public sealed class WindowCapture : IDisposable
         var capture = new WindowCapture(width, height, fps);
         try
         {
-            capture.Open(item, size.Width, size.Height, hwnd);
+            capture.Open(item, size.Width, size.Height, hwnd, pipeline);
             return capture;
         }
         catch
@@ -254,6 +258,7 @@ public sealed class WindowCapture : IDisposable
         _outputView?.Dispose();
         _output?.Dispose();
         _staging?.Dispose();
+        _second?.Dispose();
         _completionContext?.Dispose();
         _copyComplete?.Dispose();
         _screen?.Dispose();
@@ -281,7 +286,7 @@ public sealed class WindowCapture : IDisposable
         catch { /* The window or graphics device can already be gone. */ }
     }
 
-    private void Open(GraphicsCaptureItem item, int inputWidth, int inputHeight, IntPtr hwnd)
+    private void Open(GraphicsCaptureItem item, int inputWidth, int inputHeight, IntPtr hwnd, bool pipeline)
     {
         _hwnd = hwnd;
         _item = item;
@@ -289,6 +294,22 @@ public sealed class WindowCapture : IDisposable
         _inputHeight = inputHeight;
         CreateDevice(IntPtr.Zero, DriverType.Hardware);
         BuildProcessor(inputWidth, inputHeight, ColorSpaceType.RgbFullG22NoneP709);
+        if (pipeline && _completionContext != null)
+        {
+            try
+            {
+                _second = CreateNv12(_outputWidth, _outputHeight, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read);
+                _readbacks = new ReadbackQueue();
+                Transfers.Mode = "dual";
+            }
+            catch (Exception ex)
+            {
+                _second?.Dispose();
+                _second = null;
+                Debug.WriteLine(ex.Message);
+            }
+        }
+        if (pipeline && _readbacks == null) Transfers.Mode = "single (fallback)";
         _winrtDevice = WrapDevice(_device!);
 
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
@@ -564,12 +585,14 @@ public sealed class WindowCapture : IDisposable
         }
     }
 
-    // One outstanding request, driven by the feed clock rather than a second
-    // rate limiter. Keep GPU waits off the clock and the WGC callback thread.
+    // The feed clock selects each sample. Only this pump submits and maps GPU
+    // copies, keeping waits off both the clock and the WGC callback thread.
     private void PumpWindow()
     {
-        while (true)
+        while (!_stop)
         {
+            if (_readbacks is { Pending: > 0 } queue && RetireOrOverlap(queue))
+                continue;
             Direct3D11CaptureFrame frame;
             lock (_gate)
             {
@@ -607,6 +630,54 @@ public sealed class WindowCapture : IDisposable
         }
     }
 
+    // A driver can deliver a completion event long after a surface is readable.
+    // Ask D3D directly. On a busy texture, let the next clock request interrupt
+    // one short sleep. Then Map normally rather than spinning or losing a sample.
+    private bool RetireOrOverlap(ReadbackQueue queue)
+    {
+        var target = queue.Head == 0 ? _staging! : _second!;
+        var start = Stopwatch.GetTimestamp();
+        try
+        {
+            if (!queue.Fallback && !queue.Full)
+            {
+                var result = _context!.Map(target, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.DoNotWait, out MappedSubresource mapped);
+                if (result.Success)
+                {
+                    ConsumeMapped(target, mapped, queue.KeepBlank);
+                    queue.Retire(false);
+                    return true;
+                }
+                if (result.Code == Vortice.DXGI.ResultCode.WasStillDrawing.Code)
+                {
+                    lock (_gate)
+                    {
+                        if (!_stop && _requested == null) Monitor.Wait(_gate, 1);
+                        if (!_stop && _requested != null) return false;
+                    }
+                }
+                else queue.Drain();
+            }
+            ReadPixels(target, queue.KeepBlank);
+        }
+        catch (Exception ex)
+        {
+            _fault = ex.Message;
+            queue.Drain();
+        }
+        var stalled = Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 2000d / _fps;
+        if (stalled) Transfers.Timeout();
+        queue.Retire(stalled);
+        if (queue.Fallback && queue.Pending == 0)
+        {
+            _readbacks = null;
+            _second?.Dispose();
+            _second = null;
+            Transfers.Mode = "single (fallback)";
+        }
+        return true;
+    }
+
     private void Draw(ID3D11Texture2D texture, bool keepBlank)
     {
         var view = ViewFor(texture);
@@ -616,7 +687,17 @@ public sealed class WindowCapture : IDisposable
             InputSurface = view,
         };
         _videoContext!.VideoProcessorBlt(_processor, _outputView, _outputFrame++, 1, _streams);
-        _context!.CopyResource(_staging, _output);
+        var queue = _readbacks;
+        var slot = queue?.Next ?? 0;
+        var target = slot == 0 ? _staging! : _second!;
+        _context!.CopyResource(target, _output);
+        if (queue != null)
+        {
+            _context.Flush();
+            queue.Submitted(keepBlank);
+            if (queue.Full) Transfers.Overlap();
+            return;
+        }
         // Let the capture thread sleep while the GPU finishes the copy. Map
         // remains authoritative even on timeout or on an older D3D runtime.
         if (_completionContext != null && _copyComplete != null)
@@ -624,20 +705,31 @@ public sealed class WindowCapture : IDisposable
             _completionContext.Flush1(ContextType.All, _copyComplete.SafeWaitHandle.DangerousGetHandle());
             if (!_copyComplete.WaitOne(8))
             {
+                Transfers.Timeout();
                 _completionContext.Dispose();
                 _completionContext = null;
             }
         }
-        _context.Map(_staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out MappedSubresource mapped);
-        if (mapped.DataPointer == IntPtr.Zero)
-            throw new InvalidOperationException("The GPU did not return a capture surface.");
+        ReadPixels(target, keepBlank);
+    }
+
+    private void ReadPixels(ID3D11Texture2D target, bool keepBlank)
+    {
+        _context!.Map(target, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out MappedSubresource mapped).CheckError();
+        ConsumeMapped(target, mapped, keepBlank);
+    }
+
+    private void ConsumeMapped(ID3D11Texture2D target, MappedSubresource mapped, bool keepBlank)
+    {
         try
         {
+            if (mapped.DataPointer == IntPtr.Zero || mapped.RowPitch < _outputWidth)
+                throw new InvalidOperationException("The GPU did not return a complete capture surface.");
             Pack(mapped.DataPointer, (int)mapped.RowPitch, _scratch, _outputWidth, _outputHeight);
         }
         finally
         {
-            _context.Unmap(_staging, 0);
+            _context!.Unmap(target, 0);
         }
 
         // While the game is covered, a blank must not replace the last real picture.
@@ -683,16 +775,21 @@ public sealed class WindowCapture : IDisposable
             Marshal.Copy(IntPtr.Add(source, row * pitch), dest, row * width, width);
     }
 
-    private static ID3D11Texture2D OpenTexture(IDirect3DSurface surface)
+    private static readonly Guid SurfaceAccess = new("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1");
+    private static readonly Guid TextureInterface = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+    private IntPtr _interfaceMethod;
+    private GetInterfaceFn? _getInterface;
+
+    private ID3D11Texture2D OpenTexture(IDirect3DSurface surface)
     {
         var native = ((WinRT.IWinRTObject)surface).NativeObject.ThisPtr;
-        var accessId = new Guid("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1");
+        var accessId = SurfaceAccess;
         var hr = Marshal.QueryInterface(native, ref accessId, out var accessPtr);
         if (hr < 0)
             Marshal.ThrowExceptionForHR(hr);
         try
         {
-            var textureId = new Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+            var textureId = TextureInterface;
             hr = ReadTexture(accessPtr, ref textureId, out var texturePtr);
             if (hr < 0)
                 Marshal.ThrowExceptionForHR(hr);
@@ -707,11 +804,17 @@ public sealed class WindowCapture : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int GetInterfaceFn(IntPtr self, ref Guid iid, out IntPtr result);
 
-    private static int ReadTexture(IntPtr access, ref Guid textureId, out IntPtr texture)
+    private int ReadTexture(IntPtr access, ref Guid textureId, out IntPtr texture)
     {
         var vtable = Marshal.ReadIntPtr(access);
         var method = Marshal.ReadIntPtr(vtable, 3 * IntPtr.Size);
-        return Marshal.GetDelegateForFunctionPointer<GetInterfaceFn>(method)(access, ref textureId, out texture);
+        // Only the capture pump calls this. Refresh if a replacement surface uses a different implementation.
+        if (_getInterface == null || method != _interfaceMethod)
+        {
+            _getInterface = Marshal.GetDelegateForFunctionPointer<GetInterfaceFn>(method);
+            _interfaceMethod = method;
+        }
+        return _getInterface(access, ref textureId, out texture);
     }
 
     private static IDirect3DDevice WrapDevice(ID3D11Device device)

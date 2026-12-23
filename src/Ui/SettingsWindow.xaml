@@ -43,6 +43,7 @@
     <DockPanel>
         <Border DockPanel.Dock="Bottom" Padding="18,10" Background="#1B1B1B">
             <DockPanel>
+                <Button x:Name="BackToEdit" DockPanel.Dock="Left" Content="&#x2190; Back to edit" Click="ReturnToEdit" Margin="0,0,12,0" Visibility="Collapsed" />
                 <Button x:Name="SaveButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Save settings" Click="OnSave" MinWidth="138" />
                 <TextBlock x:Name="SavedNotice" Text="&#x2713; Settings saved" Foreground="#90DBA1"
                            DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,16,0"
@@ -52,7 +53,7 @@
                 <TextBlock x:Name="Validation" AutomationProperties.LiveSetting="Polite" Foreground="#FFBD80" VerticalAlignment="Center" TextWrapping="Wrap" />
             </DockPanel>
         </Border>
-        <TabControl x:Name="Pages" TabStripPlacement="Left" Background="Transparent" BorderThickness="0" SelectedIndex="1" SelectionChanged="PageChanged">
+        <TabControl x:Name="Pages" TabStripPlacement="Left" Background="Transparent" BorderThickness="0" SelectedIndex="0" SelectionChanged="PageChanged">
             <TabControl.Resources>
                 <Style TargetType="TabItem">
                     <Setter Property="Template">
@@ -91,12 +92,68 @@
                     </DockPanel>
                 </ControlTemplate>
             </TabControl.Template>
-            <TabItem Header="Manage clips">
+            <TabItem Header="General">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="26,20,24,16">
+                        <TextBlock Text="General" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
+                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Startup &amp; shortcut" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <CheckBox x:Name="StartMinimizedBox" Style="{StaticResource Switch}" Content="Open minimized to the system tray" />
+                                <TextBlock Style="{StaticResource MutedText}" Margin="48,0,0,0" Text="Click the tray icon to open Settings." />
+                                <Button Margin="0,12,0,0" HorizontalAlignment="Left" x:Name="ShortcutButton" Content="Create desktop shortcut" Click="OnShortcut" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Save clip hotkey" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <TextBox x:Name="HotkeyBox" Width="250" HorizontalAlignment="Left" BorderBrush="#D7A15F" Height="36" IsReadOnly="True" Cursor="Hand" GotKeyboardFocus="OnHotkeyFocus" LostKeyboardFocus="OnHotkeyBlur" PreviewMouseLeftButtonDown="OnHotkeyClick" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="App updates" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <TextBlock Style="{StaticResource MutedText}" Text="Checks for updates every 6 hours." />
+                                <Button HorizontalAlignment="Left" x:Name="UpdateButton" Content="Check for updates" Margin="0,0,8,0" Click="OnCheckUpdates" />
+                                <TextBlock x:Name="UpdateStatus" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite" />
+                                <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="#30271C" BorderBrush="#93662E" BorderThickness="1" CornerRadius="6" Padding="14,11" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock x:Name="UpdateVersion" DockPanel.Dock="Right" Foreground="#FFB94B" />
+                                            <TextBlock Text="Update available" FontWeight="SemiBold" FontSize="15" Foreground="#FFBD59" />
+                                        </DockPanel>
+                                        <TextBlock x:Name="UpdateSummary" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                            <Button x:Name="ViewUpdateButton" Content="View update" Style="{StaticResource PrimaryButton}" Click="OnCheckUpdates" />
+                                            <Button x:Name="LaterButton" Content="Later" Margin="8,0,0,0" Click="OnSnoozeUpdate" ToolTip="Remind me in 24 hours" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Recording health" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,8" />
+                                <TextBlock Style="{StaticResource MutedText}" Text="Copy a report about your hardware, current session and latest recording. To check an older video for stutters, select it in Manage clips and choose Analyze clip." />
+                                <DockPanel Margin="0,8,0,0">
+                                    <Button x:Name="CopyDiagnostics" Content="Copy diagnostics" Click="OnCopyCapture"
+                                            ToolTip="Copies text only. No videos, filenames or file paths." />
+                                    <Button x:Name="ViewReport" Content="View report" Click="ShowReport" Margin="8,0,0,0" Visibility="Collapsed" />
+                                    <TextBlock x:Name="CopyStatus" Margin="12,0,0,0" VerticalAlignment="Center"
+                                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="EncoderText" Style="{StaticResource MutedText}" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="ClipsPage" Header="Manage clips">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="26,20,24,16">
                         <TextBlock Text="Manage clips" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="Storage settings" Tag="6" Click="Navigate" />
+                            <Button DockPanel.Dock="Right" Content="Storage &amp; Sharing" Tag="StoragePage" Click="Navigate" />
                             <TextBlock TextWrapping="Wrap" x:Name="LibrarySummary" VerticalAlignment="Center" />
                         </DockPanel>
                         <Grid Margin="0,16,0,14">
@@ -137,42 +194,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="General">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="26,20,24,16">
-                        <TextBlock Text="General" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
-                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="App updates" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                                <TextBlock Style="{StaticResource MutedText}" Text="Checks for updates every 6 hours." />
-                                <Button HorizontalAlignment="Left" x:Name="UpdateButton" Content="Check for updates" Margin="0,0,8,0" Click="OnCheckUpdates" />
-                                <TextBlock x:Name="UpdateStatus" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite" />
-                                <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="#30271C" BorderBrush="#93662E" BorderThickness="1" CornerRadius="6" Padding="14,11" Margin="0,12,0,0">
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <TextBlock x:Name="UpdateVersion" DockPanel.Dock="Right" Foreground="#FFB94B" />
-                                            <TextBlock Text="Update available" FontWeight="SemiBold" FontSize="15" Foreground="#FFBD59" />
-                                        </DockPanel>
-                                        <TextBlock x:Name="UpdateSummary" TextWrapping="Wrap" Margin="0,5,0,0" />
-                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                            <Button x:Name="ViewUpdateButton" Content="View update" Style="{StaticResource PrimaryButton}" Click="OnCheckUpdates" />
-                                            <Button x:Name="LaterButton" Content="Later" Margin="8,0,0,0" Click="OnSnoozeUpdate" ToolTip="Remind me in 24 hours" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </Border>
-                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="Desktop shortcut" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                                <Button HorizontalAlignment="Left" x:Name="ShortcutButton" Content="Create desktop shortcut" Click="OnShortcut" />
-                            </StackPanel>
-                        </Border>
-                        <TextBlock x:Name="EncoderText" Style="{StaticResource MutedText}" />
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem Header="Recording">
+            <TabItem x:Name="RecordingPage" Header="Recording">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="26,20,24,16">
                         <TextBlock Text="Recording" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
@@ -218,6 +240,11 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+                                <StackPanel x:Name="CaptureBorderHelp" Margin="0,4,0,16">
+                                    <TextBlock FontWeight="SemiBold" FontSize="17" Text="Yellow border around the game" />
+                                    <TextBlock Style="{StaticResource MutedText}" Text="In Windows, turn on “Let desktop apps turn off the screenshot border”, then restart Rip Clip &amp; Ship. This setting applies to all desktop apps." />
+                                    <Button Content="Open screenshot border settings" HorizontalAlignment="Left" Click="OnCaptureBorderSettings" />
+                                </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -269,7 +296,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="Games &amp; Autoclips">
+            <TabItem x:Name="GamesPage" Header="Games &amp; Autoclips">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="26,20,24,16">
                         <TextBlock Text="Games &amp; Autoclips" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
@@ -309,38 +336,15 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="Hotkeys &amp; Sharing">
+            <TabItem x:Name="StoragePage" Header="Storage &amp; Sharing">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="26,20,24,16">
-                        <TextBlock Text="Hotkeys &amp; Sharing" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
-                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="Save a clip" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                                <TextBox x:Name="HotkeyBox" Width="250" HorizontalAlignment="Left" BorderBrush="#D7A15F" Height="36" IsReadOnly="True" Cursor="Hand" GotKeyboardFocus="OnHotkeyFocus" LostKeyboardFocus="OnHotkeyBlur" PreviewMouseLeftButtonDown="OnHotkeyClick" />
-                            </StackPanel>
-                        </Border>
-                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="Maximum file size for Discord" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBox x:Name="DiscordBox" Width="104" />
-                                    <TextBlock Text="MB" Margin="10,8,0,0" />
-                                </StackPanel>
-                                <TextBlock Style="{StaticResource MutedText}" Text="Copy for Discord compresses oversized clips without changing the original." />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem Header="Storage">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="26,20,24,16">
-                        <TextBlock Text="Storage" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
+                        <TextBlock Text="Storage &amp; Sharing" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
                         <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
                             <StackPanel>
                                 <TextBlock Text="Clip storage" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="Manage clips" Tag="0" Click="Navigate" />
+                                    <Button DockPanel.Dock="Right" Content="Manage clips" Tag="ClipsPage" Click="Navigate" />
                                     <TextBlock TextWrapping="Wrap" x:Name="Usage" FontSize="16" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <TextBlock x:Name="DriveSummary" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
@@ -388,10 +392,20 @@
                                     <TextBox x:Name="SaveFolderBox" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Margin="0" Height="36" />
                                     <Button Grid.Column="1" Content="Browse" Height="36" MinWidth="84" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnBrowseFolder" />
                                 </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Maximum file size for Discord" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBox x:Name="DiscordBox" Width="104" />
+                                    <TextBlock Text="MB" Margin="10,8,0,0" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource MutedText}" Text="Changing this limit updates the current edit and sets the default for future clips." />
                                 <CheckBox x:Name="KeepExports" Style="{StaticResource Switch}" Margin="0,10,0,8"
                                           Content="Save a copy of edited clips" />
                                 <TextBlock Style="{StaticResource MutedText}" Margin="48,0,0,0"
-                                           Text="Save a separate video when you trim or compress a clip for Discord. The original stays unchanged." />
+                                           Text="Keep a separate file for Discord edits alongside the original recording." />
                             </StackPanel>
                         </Border>
                         <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
@@ -420,33 +434,6 @@
                                 <TextBlock x:Name="RuleHint" Style="{StaticResource MutedText}" />
                                 <TextBlock x:Name="Warning" TextWrapping="Wrap" Foreground="#E9B574" />
                                 <Button x:Name="Review" Click="ReviewCleanup" HorizontalAlignment="Left" Margin="0,10,0,0" />
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem Header="Advanced">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="26,20,24,16">
-                        <TextBlock Text="Advanced" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
-                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="Startup" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                                <CheckBox x:Name="StartMinimizedBox" Style="{StaticResource Switch}" Content="Open minimized to the system tray" />
-                                <TextBlock Style="{StaticResource MutedText}" Margin="48,0,0,0" Text="Click the tray icon to open Settings." />
-                            </StackPanel>
-                        </Border>
-                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="Troubleshooting" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                                <StackPanel x:Name="CaptureBorderHelp" Margin="0,4,0,8">
-                                    <TextBlock Text="Yellow border around the game" />
-                                    <TextBlock Style="{StaticResource MutedText}" Text="In Windows, turn on “Let desktop apps turn off the screenshot border”, then restart Rip Clip &amp; Ship. This setting applies to all desktop apps." />
-                                    <Button Content="Open screenshot border settings" HorizontalAlignment="Left" Click="OnCaptureBorderSettings" />
-                                </StackPanel>
-                                <TextBlock Text="Recording health" FontWeight="SemiBold" Margin="0,12,0,0" />
-                                <TextBlock Style="{StaticResource MutedText}" Text="Copy a report about your hardware, current session and latest recording. To check an older video for stutters, select it in Manage clips and choose Analyze clip." />
-                                <Button HorizontalAlignment="Left" Margin="0,8,0,0" Content="Copy diagnostics" Click="OnCopyCapture" ToolTip="Copies text only. No videos, filenames or file paths." />
                             </StackPanel>
                         </Border>
                     </StackPanel>

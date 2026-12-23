@@ -23,6 +23,13 @@ jobs:
         run: |
           $ver = "${{ github.event.release.tag_name }}".TrimStart('v','V')
           dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\ripclipship" -p:Version=$ver -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false
+          if ($LASTEXITCODE -ne 0) { throw "Publish failed." }
+          foreach ($tool in @("ffmpeg.exe", "ffprobe.exe")) {
+            $path = Join-Path $env:RUNNER_TEMP "ripclipship/ffmpeg/$tool"
+            if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $tool in release." }
+            & $path -version
+            if ($LASTEXITCODE -ne 0) { throw "$tool failed its release check." }
+          }
           $zip = Join-Path $env:RUNNER_TEMP "RipClipShip-win-x64.zip"
           Compress-Archive -Path "$env:RUNNER_TEMP\ripclipship\*" -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()

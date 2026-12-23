@@ -34,6 +34,69 @@ public class FrameBacklogTests
         Assert.Equal(new (byte, long)[] { (1, 0), (2, 16_668), (2, 33_333), (3, 51_000) }, frames);
     }
 
+    [Theory]
+    [InlineData(3440, 1440, 60)]
+    [InlineData(3840, 2160, 60)]
+    [InlineData(3840, 2160, 120)]
+    public void BurstsRespectMemoryAndTimeLimits(int width, int height, int fps)
+    {
+        var bytes = width * height * 3 / 2;
+        var normal = FrameBacklog.Capacity(bytes, fps);
+        Assert.Equal(normal, FrameBacklog.BurstCapacity(bytes, fps, 0));
+        Assert.Equal(normal, FrameBacklog.BurstCapacity(bytes, fps, 3L << 30));
+        var modest = FrameBacklog.BurstCapacity(bytes, fps, 8L << 30);
+        Assert.True((modest + 2L) * bytes <= 384L << 20);
+        var large = FrameBacklog.BurstCapacity(bytes, fps, 48L << 30);
+        Assert.InRange(large, 90, fps * 8 / 5);
+        Assert.True((large + 2L) * bytes <= 1200L << 20);
+    }
+
+    [Fact]
+    public async Task TemporaryBacklogPreservesContentAndReleasesExcessAfterRecovery()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var written = new AutoResetEvent(false);
+        var queue = new FrameBacklog(16, 60, stop.Token, () => 8L << 30);
+        byte[] picture = new byte[16];
+        for (int n = 0; n < 90; n++)
+        {
+            picture[0] = (byte)n;
+            Assert.Equal(n + 1, queue.Post(ref picture, true, n));
+        }
+        var results = new List<(byte, long)>();
+        var writer = Task.Run(() => queue.Drain((frame, pts) =>
+        {
+            results.Add((frame[0], pts));
+            if (pts >= 89) written.Set();
+        }));
+        Assert.True(written.WaitOne(3000));
+        for (int n = 90; n < 280; n++)
+        {
+            picture[0] = (byte)n;
+            queue.Post(ref picture, true, n);
+            Assert.True(written.WaitOne(3000));
+        }
+        queue.Finish();
+        await writer;
+        Assert.Equal(Enumerable.Range(0, 280).Select(n => ((byte)n, (long)n)), results);
+        Assert.InRange(queue.RetainedSpareCount, 0, 3);
+    }
+
+    [Fact]
+    public async Task LowMemorySaturationNeverEvictsAndCanStop()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var saturated = new ManualResetEventSlim();
+        var queue = new FrameBacklog(8, 2, stop.Token, () => { saturated.Set(); return 0; });
+        byte[] picture = new byte[8];
+        queue.Post(ref picture, true, 0);
+        var blocked = Task.Run(() => queue.Post(ref picture, true, 1));
+        Assert.True(saturated.Wait(2000));
+        Assert.False(blocked.IsCompleted);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
+    }
+
     [Fact]
     public void SaturatedQueueCanBeCancelled()
     {

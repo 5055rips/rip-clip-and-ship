@@ -8,8 +8,7 @@ public interface IClipBuffer
     ClipSnapshot Snapshot(double throughSeconds = double.PositiveInfinity);
 }
 
-// The writer only appends beyond these slices. Eviction drops references; it
-// never reuses a page while a save is still reading it.
+// A snapshot can outlive the replay buffer. Its pages are never recycled.
 public sealed class ClipSnapshot
 {
     private readonly List<ReadOnlyMemory<byte>> _parts = [];
@@ -39,6 +38,17 @@ internal sealed class ReplayBuffer(double seconds, long maxBytes)
 {
     private const int PageSize = 64 * 1024;
     private readonly Queue<Group> _groups = new();
+    // Local to this recording. Keep at most 12 MiB of expired pages for the next GOP.
+    private readonly Stack<byte[]> _spares = new();
+    private readonly int _spareLimit = (int)Math.Clamp(maxBytes / PageSize, 0L, 192L);
+    internal int SparePages => _spares.Count;
+
+    private void Evict()
+    {
+        var group = _groups.Dequeue();
+        _bytes -= group.Length;
+        group.Recycle(_spares, _spareLimit);
+    }
     private Group? _current;
     private long _bytes;
     private double _origin = -1;
@@ -72,17 +82,17 @@ internal sealed class ReplayBuffer(double seconds, long maxBytes)
         LatestSeconds = Math.Max(LatestSeconds, _frameTime);
         _current?.Frames.Add((_frameTime, _frameStart));
         while (_groups.Count > 1 && DurationSeconds > seconds)
-            _bytes -= _groups.Dequeue().Length;
+            Evict();
     }
 
     public void Write(ReadOnlySpan<byte> bytes)
     {
         if (_current == null)
             return;
-        _current.Write(bytes);
+        _current.Write(bytes, _spares);
         _bytes += bytes.Length;
         while (_bytes > maxBytes && _groups.Count > 0)
-            _bytes -= _groups.Dequeue().Length;
+            Evict();
         // A broken encoder with no more keyframes must not grow unbounded.
         if (_groups.Count == 0)
             _current = null;
@@ -124,13 +134,26 @@ internal sealed class ReplayBuffer(double seconds, long maxBytes)
         public int Length { get; private set; }
         public List<(double Time, int Offset)> Frames { get; } = [];
 
-        public void Write(ReadOnlySpan<byte> data)
+        private bool _shared;
+
+        public void Recycle(Stack<byte[]> spares, int limit)
+        {
+            // Even a partial save pins its entire group against reuse.
+            if (_shared) return;
+            foreach (var page in _pages)
+            {
+                if (spares.Count >= limit) break;
+                spares.Push(page);
+            }
+        }
+
+        public void Write(ReadOnlySpan<byte> data, Stack<byte[]> spares)
         {
             while (!data.IsEmpty)
             {
                 var offset = Length % PageSize;
                 if (offset == 0)
-                    _pages.Add(GC.AllocateUninitializedArray<byte>(PageSize));
+                    _pages.Add(spares.TryPop(out var page) ? page : GC.AllocateUninitializedArray<byte>(PageSize));
                 var count = Math.Min(data.Length, PageSize - offset);
                 data[..count].CopyTo(_pages[^1].AsSpan(offset));
                 Length += count;
@@ -140,6 +163,7 @@ internal sealed class ReplayBuffer(double seconds, long maxBytes)
 
         public void AddPrefix(ClipSnapshot result, int length)
         {
+            _shared = true;
             foreach (var page in _pages)
             {
                 if (length <= 0)

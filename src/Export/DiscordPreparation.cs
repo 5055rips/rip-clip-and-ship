@@ -33,7 +33,24 @@ internal sealed record DiscordRequest(string Source, FileStamp Stamp, double Dur
 internal sealed class DiscordPreparation(DiscordRequest request, string ffmpeg, EncoderKind encoder,
     string folder, bool temporary = false) : IDisposable
 {
+    internal bool Started => _work != null;
+    internal bool Preparing => _work is { IsCompleted: false };
     internal long PreparationMs { get; private set; }
+    private int _progress;
+    internal int Attempts => Volatile.Read(ref _progress) / 100;
+    internal void Report(int attempt, int percent) => Volatile.Write(ref _progress, attempt * 100 + percent);
+
+    internal string Status(TimeSpan elapsed)
+    {
+        var value = Volatile.Read(ref _progress);
+        var stage = value switch
+        {
+            < 100 => "Preparing your Discord clip…",
+            < 200 => $"Compressing for Discord… {value % 100}%",
+            _ => $"Adjusting to fit the upload limit… {value % 100}% (attempt {value / 100})"
+        };
+        return $"{stage}  ·  {(int)elapsed.TotalMinutes}:{elapsed.Seconds:00} elapsed";
+    }
     internal DiscordRequest Request => request;
     private readonly CancellationTokenSource _stop = new();
     private readonly string _stage = Path.Combine(folder, $".rip-{Guid.NewGuid():N}.part");
@@ -69,7 +86,7 @@ internal sealed class DiscordPreparation(DiscordRequest request, string ffmpeg, 
                 var clock = Stopwatch.StartNew();
                 var path = ClipExport.Fit(ffmpeg, encoder, request.Source, _stage, request.Cap,
                     request.End - request.Start, request.Tracks, request.Start, request.End,
-                    request.Codec, request.Piece, request.Duration, token);
+                    request.Codec, request.Piece, request.Duration, token, Report);
                 token.ThrowIfCancellationRequested();
                 request.Verify();
                 PreparationMs = clock.ElapsedMilliseconds;
