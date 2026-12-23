@@ -115,6 +115,6 @@ dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained tru
 
 ## License and security
 
-- The app uses the [MIT License](LICENSE). See [SECURITY.md](SECURITY.md) and use the repository's [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new) to report security issues.
-- FFmpeg is a separate binary licensed under LGPL-2.1-or-later. See [THIRD_PARTY.md](THIRD_PARTY.md).
-- OBS Game Capture optionally downloads OBS Studio, licensed under GPL-2.0-or-later. See [THIRD_PARTY.md](THIRD_PARTY.md).
+- The app uses the [MIT License](LICENSE). See [SECURITY.md](.github/SECURITY.md) and use the repository's [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new) to report security issues.
+- FFmpeg is a separate binary licensed under LGPL-2.1-or-later. See [THIRD_PARTY.md](docs/THIRD_PARTY.md).
+- OBS Game Capture optionally downloads OBS Studio, licensed under GPL-2.0-or-later. See [THIRD_PARTY.md](docs/THIRD_PARTY.md).

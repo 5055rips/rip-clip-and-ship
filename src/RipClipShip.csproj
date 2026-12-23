@@ -20,7 +20,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="RipClipShip.Tests" />
-    <Content Include="..\THIRD_PARTY.md" Link="THIRD_PARTY.md" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\docs\THIRD_PARTY.md" Link="THIRD_PARTY.md" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\icon.png" />
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\flash.wav" />

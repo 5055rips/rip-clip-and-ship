@@ -1,7 +1,7 @@
 namespace RipClipShip;
 
 // Pinned LGPL shared build. NVENC, AMF, and Quick Sync are in this build.
-// libx264 is not. See THIRD_PARTY.md.
+// libx264 is not. See docs/THIRD_PARTY.md.
 public static class FfmpegPin
 {
     public const string Version = "n8.1.4-42-g989534991c";
