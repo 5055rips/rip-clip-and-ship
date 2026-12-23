@@ -17,7 +17,7 @@ public partial class SettingsWindow
     // must not count as edits or overwrite a pending settings change.
     private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new object?[]
     {
-        StartMinimizedBox.IsChecked, CaptureMethod.UseObs, _resolution, _frameRate, _quality, _codec,
+        StartupBox.IsChecked, StartMinimizedBox.IsChecked, CaptureMethod.UseObs, _resolution, _frameRate, _quality, _codec,
         BufferBox.Text, SaveFolderBox.Text, GameVolumeBox.Value, MicBox.IsChecked, MicMuteBox.IsChecked,
         MicDeviceBox.SelectedItem, MicVolumeBox.Value, DiscordTrackBox.IsChecked, DiscordMuteBox.IsChecked,
         DiscordVolumeBox.Value, DeathBox.IsChecked, PostRollBox.Text, LogBox.Text, _games,
@@ -31,7 +31,7 @@ public partial class SettingsWindow
     {
         foreach (var input in new[] { BufferBox, SaveFolderBox, PostRollBox, LogBox, DiscordBox, Limit, Days })
             input.TextChanged += (_, _) => RefreshSaveState();
-        foreach (var toggle in new[] { StartMinimizedBox, MicBox, MicMuteBox, DiscordTrackBox,
+        foreach (var toggle in new[] { StartupBox, StartMinimizedBox, MicBox, MicMuteBox, DiscordTrackBox,
                      DiscordMuteBox, DeathBox, KeepExports, SizeRule, AgeRule })
         {
             toggle.Checked += (_, _) => RefreshSaveState();

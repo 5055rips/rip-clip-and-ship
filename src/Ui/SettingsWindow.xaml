@@ -99,6 +99,7 @@
                         <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
                             <StackPanel>
                                 <TextBlock Text="Startup &amp; shortcut" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <CheckBox x:Name="StartupBox" Style="{StaticResource Switch}" Content="Start with Windows" Margin="0,0,0,12" />
                                 <CheckBox x:Name="StartMinimizedBox" Style="{StaticResource Switch}" Content="Open minimized to the system tray" />
                                 <TextBlock Style="{StaticResource MutedText}" Margin="48,0,0,0" Text="Click the tray icon to open Settings." />
                                 <Button Margin="0,12,0,0" HorizontalAlignment="Left" x:Name="ShortcutButton" Content="Create desktop shortcut" Click="OnShortcut" />

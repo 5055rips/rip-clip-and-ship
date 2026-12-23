@@ -43,5 +43,18 @@ public sealed class DesktopShortcutTests : IDisposable
         Assert.True(App.Exists);
     }
 
+    [Fact]
+    public void StartupIsOptInAndIndependentOfDesktopShortcut()
+    {
+        var startup = new DesktopShortcut(Path.Combine(folder, "Startup"), Environment.ProcessPath!, folder);
+        Assert.False(startup.Exists);
+        App.Create();
+        startup.SetStartup(true);
+        Assert.True(startup.Exists);
+        startup.SetStartup(false);
+        Assert.False(startup.Exists);
+        Assert.True(App.Exists);
+    }
+
     public void Dispose() => Directory.Delete(folder, true);
 }

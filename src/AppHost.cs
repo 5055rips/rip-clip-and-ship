@@ -394,7 +394,10 @@ public sealed class AppHost : IDisposable
     {
         if (_hotkey != null && !_hotkey.Register(next.Hotkey))
         {
-            if (fromSettings) throw new InvalidOperationException("Shortcut already in use. Choose another shortcut.");
+            if (fromSettings) throw new InvalidOperationException(
+                next.Hotkey.EndsWith("+F12", StringComparison.OrdinalIgnoreCase)
+                    ? "Windows reserves F12 for debugging. Try a different key, such as Ctrl + F9."
+                    : "Windows couldn’t register this shortcut. It may be reserved or already in use.");
             if (_hotkey.IsRegistered)
             {
                 next.Hotkey = _settings.Hotkey;

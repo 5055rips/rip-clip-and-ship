@@ -16,6 +16,7 @@ public partial class SettingsWindow : ToolWindow
         RecordingDot.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private bool _startup;
     private bool _removeShortcut;
 
     private void RefreshShortcut()
@@ -83,6 +84,12 @@ public partial class SettingsWindow : ToolWindow
             CaptureBorderHelp.Visibility = Visibility.Collapsed;
 
         MarkChoices();
+        try { StartupBox.IsChecked = _startup = DesktopShortcut.Startup.Exists; }
+        catch (Exception ex)
+        {
+            StartupBox.IsEnabled = false;
+            StartupBox.ToolTip = ex.Message;
+        }
         StartMinimizedBox.IsChecked = settings.StartMinimized;
         KeepExports.IsChecked = settings.SaveDiscordExports;
         InitializeStorage(settings);
@@ -377,7 +384,18 @@ public partial class SettingsWindow : ToolWindow
             return false;
         }
 
-        try { ApplySettings?.Invoke(next); }
+        var startup = StartupBox.IsChecked == true;
+        try
+        {
+            if (startup != _startup) DesktopShortcut.Startup.SetStartup(startup);
+            try { ApplySettings?.Invoke(next); }
+            catch
+            {
+                if (startup != _startup) DesktopShortcut.Startup.SetStartup(_startup);
+                throw;
+            }
+            _startup = startup;
+        }
         catch (Exception ex)
         {
             Validation.Text = ex.Message;

@@ -4,6 +4,21 @@ namespace RipClipShip;
 
 internal sealed class DesktopShortcut(string desktop, string executable, string settingsFolder)
 {
+    internal static DesktopShortcut Startup => new(
+        Environment.GetFolderPath(Environment.SpecialFolder.Startup, Environment.SpecialFolderOption.DoNotVerify),
+        Environment.ProcessPath ?? "", SettingsStore.DirectoryPath);
+
+    internal void SetStartup(bool enabled)
+    {
+        if (!Path.IsPathFullyQualified(desktop)) throw new IOException("Windows Startup folder is unavailable.");
+        if (enabled)
+        {
+            Directory.CreateDirectory(desktop);
+            Create();
+        }
+        else Remove();
+    }
+
     internal static DesktopShortcut Current => new(
         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
         Environment.ProcessPath ?? "", SettingsStore.DirectoryPath);
@@ -61,7 +76,7 @@ internal sealed class DesktopShortcut(string desktop, string executable, string 
 
     internal void Create()
     {
-        if (!Available) throw new IOException("The desktop or application could not be found.");
+        if (!Available) throw new IOException("The shortcut folder or application could not be found.");
         if (Exists) return;
         if (File.Exists(Link)) throw new IOException("A different shortcut named Rip Clip & Ship already exists.");
         var temp = Path.Combine(desktop, Guid.NewGuid() + ".lnk");
