@@ -163,6 +163,14 @@ public static class Bitrate
         _ => 0,
     };
 
+    internal static string Aspect(int width, int height)
+    {
+        if (height <= 0 || width <= 0) return "unknown";
+        int a = width, b = height;
+        while (b != 0) (a, b) = (b, a % b);
+        return $"{width / a}:{height / a}";
+    }
+
     public static string Picture(
         string quality,
         string codec,
@@ -171,7 +179,7 @@ public static class Bitrate
         int screenWidth,
         int screenHeight,
         int bufferSeconds,
-        bool av1Available)
+        bool av1Available, bool obs = false, int tracks = 1)
     {
         var label = resolution switch
         {
@@ -182,32 +190,19 @@ public static class Bitrate
         };
         var fps = frameRate >= 120 ? 120 : frameRate <= 30 ? 30 : 60;
         var seconds = Math.Clamp(bufferSeconds, 30, 300);
-        var asked = AskedHeight(resolution);
-        var recordedHeight = OutputHeight(resolution, screenHeight);
-        var selectedHeight = asked > 0 ? asked : recordedHeight;
-        var selectedTier = TierForHeight(selectedHeight);
-        var recordedTier = TierForHeight(recordedHeight);
-        var selected = Rate(quality, codec, selectedTier, frameRate);
-        var line = quality + " at " + label + ", " + codec + ", " + fps + " fps. About " + Minute(selected) + " for each minute you save.";
-        if (av1Available)
-        {
-            var other = codec == "AV1" ? "H.264" : "AV1";
-            line += " " + other + " would be about " + Minute(Rate(quality, other, selectedTier, frameRate)) + " a minute.";
-        }
-        else
-        {
-            line += " This GPU encodes H.264.";
-        }
-
-        long Memory(string tier) => BufferBytes((long)Rate(quality, codec, tier, frameRate) * 1_000_000, seconds);
-        var selectedBytes = Memory(selectedTier);
-        var recordedBytes = Memory(recordedTier);
-        line += " About " + FormatMegabytes(selectedBytes) + " of memory for " + seconds + " seconds. CPU load is " + LoadLabel(selectedHeight, frameRate) + ".";
-        if (selectedHeight > recordedHeight + 8 && recordedBytes < selectedBytes)
-            line += " This screen is " + recordedHeight + "p tall, so the recording stays about " + FormatMegabytes(recordedBytes) + ".";
-        else
-            line += " This " + screenWidth + "×" + screenHeight + " screen records at " + recordedHeight + "p.";
-        return line + " The encoder is on the GPU.";
+        FrameSize.TryFit(screenWidth, screenHeight, AskedHeight(resolution), out var width, out var height);
+        var tier = obs ? resolution : TierForHeight(height);
+        var rate = Rate(quality, codec, tier, frameRate);
+        var bits = rate * 1_000_000L;
+        var audio = Math.Clamp(tracks, 1, 3) * RecordAudioBits;
+        var minute = FormatMegabytes(BufferBytes(bits, 60, audio));
+        var replay = FormatMegabytes(BufferBytes(bits, seconds, audio));
+        var line = $"{quality} at {label}, {codec}, {fps} fps. Estimated output for {screenWidth}×{screenHeight}: {width}×{height} at {rate} Mbps ({Aspect(width, height)}).";
+        line += $"\nAbout {minute} per minute saved. A full {seconds} second replay holds about {replay} of compressed video and audio.";
+        line += " Total RAM use is higher during capture and editing.";
+        if (codec == "H.264" && width > 4096)
+            line += " Some H.264 encoders may need a lower resolution. Try 1080p if recording fails.";
+        return line;
     }
 
     public static string Usage(long selectedBytes, int selectedHeight, int frameRate, int screenHeight = 0, long screenBytes = 0)

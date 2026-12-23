@@ -11,11 +11,14 @@ public partial class SettingsWindow : ToolWindow
 {
     internal void SetCaptureStatus(string status, bool recording)
     {
+        if (RecordingPage.IsVisible && IsLoaded && (recording || _wasRecording)) UpdateEstimate();
+        _wasRecording = recording;
         if (CaptureStatusText.Text == status && recording == (RecordingDot.Visibility == Visibility.Visible)) return;
         CaptureStatusText.Text = status;
         RecordingDot.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private bool _wasRecording;
     private bool _startup;
     private bool _removeShortcut;
 
@@ -69,6 +72,24 @@ public partial class SettingsWindow : ToolWindow
         InitializeComponent();
         RefreshShortcut();
         CaptureMethod.UseObs = settings.UseObs;
+        PreviewDisplay.Changed += UpdateEstimate;
+        Loaded += (_, _) => UpdateEstimate();
+        var previous = default(PixelSize);
+        LocationChanged += (_, _) =>
+        {
+            if (!IsLoaded) return;
+            var current = FrameSize.ForWindow(this);
+            if (current == previous) return;
+            previous = current;
+            UpdateEstimate();
+        };
+        CaptureMethod.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,
+            new RoutedEventHandler((_, _) => UpdateEstimate()));
+        foreach (var toggle in new[] { MicBox, MicMuteBox, DiscordTrackBox, DiscordMuteBox })
+        {
+            toggle.Checked += (_, _) => UpdateEstimate();
+            toggle.Unchecked += (_, _) => UpdateEstimate();
+        }
         CaptureMethod.InstallingChanged += _ => RefreshSaveState();
         Closed += (_, _) => CaptureMethod.CancelInstall();
         EncoderText.Text = encoderLine;
@@ -225,11 +246,9 @@ public partial class SettingsWindow : ToolWindow
     {
         if (_pid != null && GameWindow.TryClient(Settings.WatchedProcesses, _pid(), out var game))
         {
-            var monitor = System.Windows.Forms.Screen.FromHandle(game.Window);
-            return FrameSize.Screen(Array.FindIndex(System.Windows.Forms.Screen.AllScreens,
-                screen => screen.DeviceName == monitor.DeviceName));
+            return PreviewDisplay.Estimate(this, game);
         }
-        return FrameSize.Screen(0);
+        return PreviewDisplay.Estimate(this);
     }
 
     private void UpdateEstimate()
@@ -241,7 +260,9 @@ public partial class SettingsWindow : ToolWindow
         PictureSummary.Text = Bitrate.Picture(
             _quality, _codec, _resolution, _frameRate,
             screen.Width, screen.Height, seconds,
-            CodecAv1.Visibility == Visibility.Visible);
+            CodecAv1.Visibility == Visibility.Visible, CaptureMethod.UseObs,
+            1 + (MicBox.IsChecked == true && MicMuteBox.IsChecked != true ? 1 : 0)
+              + (DiscordTrackBox.IsChecked == true && DiscordMuteBox.IsChecked != true ? 1 : 0));
     }
 
     private void OnBrowseFolder(object sender, RoutedEventArgs e)

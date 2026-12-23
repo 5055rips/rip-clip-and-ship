@@ -203,6 +203,7 @@
                         <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
                             <StackPanel>
                                 <TextBlock Text="Video" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <ui:DisplayPreview x:Name="PreviewDisplay" />
                                 <TextBlock Text="Resolution" Margin="0,0,0,4" />
                                 <WrapPanel Margin="0,0,0,4">
                                     <Button x:Name="Res720" Content="720p" Tag="720p" Click="OnResolution" />

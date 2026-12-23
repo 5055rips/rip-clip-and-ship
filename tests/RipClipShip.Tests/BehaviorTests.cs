@@ -48,7 +48,13 @@ public class BitrateTests
         var picture = Bitrate.Picture("Low", "AV1", "2160p", 60, 3440, 1440, 300, true);
         Assert.Contains("Low at 4K", picture);
         Assert.Contains("AV1", picture);
-        Assert.Contains("1440p tall", picture);
+        Assert.Contains("3440×1440 at 6 Mbps", picture);
+        var wide = Bitrate.Picture("High", "H.264", "Native", 120, 5120, 1440, 300, false);
+        Assert.Contains("5120×1440 at 41 Mbps", wide);
+        Assert.Contains("compressed video and audio", wide);
+        Assert.Contains("32:9", wide);
+        Assert.Equal("16:9", Bitrate.Aspect(1920, 1080));
+        Assert.Contains("3840×1080 at 20 Mbps", Bitrate.Picture("High", "H.264", "1080p", 60, 5120, 1440, 300, false));
         Assert.Equal(7, Bitrate.Av1Mbps(12));
         Assert.Equal(12, Bitrate.Av1Mbps(20));
         var guide = Bitrate.Choices("Medium", "AV1", "1080p", 60, av1Available: true);

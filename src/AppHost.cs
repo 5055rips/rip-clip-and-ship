@@ -268,7 +268,7 @@ public sealed class AppHost : IDisposable
 
     private void OpenSetup()
     {
-        var window = new SetupWindow(_settings, EncoderLine(), MicDevices(), suggestInstalled: false, av1Available: _av1);
+        var window = new SetupWindow(_settings, EncoderLine(), MicDevices(), suggestInstalled: false, av1Available: _av1, capturePid: CaptureProcessId);
         if (ShowModal(window))
             Apply(window.Settings);
     }
@@ -777,8 +777,12 @@ public sealed class AppHost : IDisposable
 
     private string? CaptureError() => _obsMode ? _obs?.LastError : _capture?.LastError;
 
+    private long _releaseReplayAt;
+
     private void StopCapture()
     {
+        if (!_obsMode && _capture?.Ring.DurationSeconds > 0)
+            _releaseReplayAt = Environment.TickCount64 + 15000;
         _capture?.Stop();
         _obs?.Stop();
         _obsMode = false;
@@ -1083,6 +1087,18 @@ public sealed class AppHost : IDisposable
             }
         }
 
+        // A quiet tray process may never allocate enough to trigger another full GC.
+        if (_releaseReplayAt != 0 && Environment.TickCount64 >= _releaseReplayAt)
+        {
+            if (CaptureRunning() || _obs?.IsStarting == true) _releaseReplayAt = 0;
+            else if (!_save.Active && _editor == null && _open == null && !_closing &&
+                     (_games?.RunningId(requireWindow: true) ?? 0) == 0)
+            {
+                _releaseReplayAt = 0;
+                if (GC.GetGCMemoryInfo().TotalCommittedBytes >= 256L << 20)
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true);
+            }
+        }
         RefreshCaptureStatus(_open as SettingsWindow);
         if (_focused && CaptureRunning())
             _toldStartError = false;

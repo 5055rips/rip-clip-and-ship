@@ -45,6 +45,7 @@
                     <TextBlock Style="{StaticResource MutedText}" Text="Recording continues for this long after you die."/>
                 </StackPanel>
                 <StackPanel x:Name="PagePicture">
+                    <ui:DisplayPreview x:Name="PreviewDisplay" />
                     <TextBlock Text="Resolution"/>
                     <WrapPanel Margin="0,0,0,8">
                         <Button x:Name="Res720" Content="720p" Tag="720p" Click="OnResolution"/>

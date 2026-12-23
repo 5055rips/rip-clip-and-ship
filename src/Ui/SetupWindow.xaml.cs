@@ -10,6 +10,7 @@ namespace RipClipShip.Ui;
 public partial class SetupWindow : ToolWindow
 {
     private readonly AppSettings _source;
+    private readonly Func<uint>? _capturePid;
     private readonly List<GameRow> _games = [];
     private readonly List<StackPanel> _pages;
     private int _step;
@@ -22,9 +23,10 @@ public partial class SetupWindow : ToolWindow
 
     public AppSettings Settings { get; private set; }
 
-    public SetupWindow(AppSettings settings, string encoderLine, IReadOnlyList<string>? microphones, bool suggestInstalled, bool av1Available = false)
+    public SetupWindow(AppSettings settings, string encoderLine, IReadOnlyList<string>? microphones, bool suggestInstalled, bool av1Available = false, Func<uint>? capturePid = null)
     {
         _source = settings;
+        _capturePid = capturePid;
         Settings = settings;
         _resolution = settings.Resolution;
         _quality = settings.Quality;
@@ -32,6 +34,24 @@ public partial class SetupWindow : ToolWindow
         _frameRate = settings.FrameRate;
         InitializeComponent();
         CaptureMethod.UseObs = settings.UseObs;
+        PreviewDisplay.Changed += UpdateEstimate;
+        Loaded += (_, _) => UpdateEstimate();
+        var previous = default(PixelSize);
+        LocationChanged += (_, _) =>
+        {
+            if (!IsLoaded) return;
+            var current = FrameSize.ForWindow(this);
+            if (current == previous) return;
+            previous = current;
+            UpdateEstimate();
+        };
+        CaptureMethod.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,
+            new RoutedEventHandler((_, _) => UpdateEstimate()));
+        foreach (var toggle in new[] { MicBox, MicMuteBox, DiscordTrackBox, DiscordMuteBox })
+        {
+            toggle.Checked += (_, _) => UpdateEstimate();
+            toggle.Unchecked += (_, _) => UpdateEstimate();
+        }
         CaptureMethod.InstallingChanged += busy => NextButton.IsEnabled = !busy;
         Closed += (_, _) => CaptureMethod.CancelInstall();
         if (!av1Available)
@@ -111,7 +131,7 @@ public partial class SetupWindow : ToolWindow
         {
             "The shortcut saves a clip and opens the editor.",
             "Recording keeps going while the game is open, even if you minimize it or use another window. The picture stays that game window. The program name is enough, on any drive.",
-            "Resolution, frame rate, quality, and codec are one picture. The line under them describes that combination.",
+            "Native keeps the game window’s resolution. Lower settings preserve its shape, including ultrawide.",
             "The microphone and Discord stay off unless you turn them on.",
             "Clips stay in this folder. Nothing is uploaded.",
         };
@@ -300,12 +320,16 @@ public partial class SetupWindow : ToolWindow
     {
         if (PictureSummary == null)
             return;
-        var screen = FrameSize.Screen(0);
+        var pid = _capturePid?.Invoke() ?? 0;
+        var screen = PreviewDisplay.Estimate(this,
+            pid != 0 && GameWindow.TryClient(_source.WatchedProcesses, pid, out var game) ? game : null);
         var seconds = BufferBox == null ? 300 : Parse(BufferBox.Text, 300);
         PictureSummary.Text = Bitrate.Picture(
             _quality, _codec, _resolution, _frameRate,
             screen.Width, screen.Height, seconds,
-            CodecAv1.Visibility == Visibility.Visible);
+            CodecAv1.Visibility == Visibility.Visible, CaptureMethod.UseObs,
+            1 + (MicBox.IsChecked == true && MicMuteBox.IsChecked != true ? 1 : 0)
+              + (DiscordTrackBox.IsChecked == true && DiscordMuteBox.IsChecked != true ? 1 : 0));
     }
 
     private void OnBrowseFolder(object sender, RoutedEventArgs e)

@@ -7,6 +7,14 @@ public readonly record struct PixelSize(int Width, int Height);
 
 public static class FrameSize
 {
+    internal static PixelSize ForWindow(System.Windows.Window window)
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        var display = System.Windows.Forms.Screen.FromHandle(handle);
+        return TryPhysical(display.DeviceName, out var size) ? size :
+            new PixelSize(display.Bounds.Width, display.Bounds.Height);
+    }
+
     public static PixelSize Screen(int monitorIndex)
     {
         var screens = System.Windows.Forms.Screen.AllScreens;
