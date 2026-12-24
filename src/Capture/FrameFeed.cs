@@ -6,7 +6,7 @@ namespace RipClipShip.Capture;
 
 // Writes one NV12 frame per tick from the latest game picture. The capture thread
 // never waits on this pipe, so a slow encoder cannot freeze the window grab.
-public sealed class FrameFeed : IDisposable
+public sealed partial class FrameFeed : IDisposable
 {
     private readonly NamedPipeServerStream _pipe;
     private readonly WindowCapture _capture;
@@ -32,14 +32,17 @@ public sealed class FrameFeed : IDisposable
         }
     }
 
-    public FrameFeed(WindowCapture capture, int fps)
+    public FrameFeed(WindowCapture capture, int fps) : this(capture, fps, null, 0) { }
+
+    internal FrameFeed(WindowCapture capture, int fps, DirectEncoder? encoder, int capacity)
     {
         _capture = capture;
         _fps = Math.Clamp(fps, 1, 240);
-        _mux = new NutMux(capture.Width, capture.Height, _fps);
+        Direct = encoder != null;
+        _mux = new NutMux(capture.Width, capture.Height, _fps, Direct);
         var delay = Math.Clamp(_fps * WindowCapture.JitterMilliseconds / 1000, 3, 30);
         // The first tick of the delay belongs to the asynchronous GPU readback.
-        _slots = new byte[delay - 1][];
+        _slots = new byte[Direct ? 0 : delay - 1][];
         for (var i = 0; i < _slots.Length; i++)
             _slots[i] = new byte[capture.FrameBytes];
         var name = "RipClipShip" + Guid.NewGuid().ToString("N");
@@ -48,8 +51,11 @@ public sealed class FrameFeed : IDisposable
         // clip then freezes. Hold about a fifth of a second so a short pause can pass.
         var bufferedFrames = Math.Max(8, _fps / 5);
         var pipeBytes = (int)Math.Clamp((long)capture.FrameBytes * bufferedFrames, 1 << 20, 128 << 20);
+        if (Direct) pipeBytes = 2 << 20;
         _pipe = new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, pipeBytes);
-        _task = Task.Run(Loop);
+        _task = encoder == null ? Task.Run(Loop) : Task.Factory.StartNew(
+            () => DirectLoop(encoder, capacity), CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     public void Dispose()
@@ -86,11 +92,10 @@ public sealed class FrameFeed : IDisposable
             // High-resolution, one-shot wait: sleep to the deadline instead of
             // burning the last 1-3 ms of every frame in a spin loop.
             using var timer = CreateWaitableTimerExW(IntPtr.Zero, IntPtr.Zero, 2, 0x00100002);
-            var picture = new byte[_capture.FrameBytes];
+            byte[]? picture = new byte[_capture.FrameBytes];
             WindowCapture.FillStudioBlack(picture, _capture.Width, _capture.Height);
             var changed = new bool[_slots.Length];
             _mux.WriteHeader(_pipe);
-            var fresh = true; // Include the initial black picture if capture has not started.
             bool fromCapture = false;
             var writer = new Thread(() =>
             {
@@ -108,8 +113,8 @@ public sealed class FrameFeed : IDisposable
             {
                 if (changed[slot])
                 {
-                    (picture, _slots[slot]) = (_slots[slot], picture);
-                    fresh = fromCapture = true;
+                    (picture, _slots[slot]) = (_slots[slot], picture ?? backlog.RentSlot());
+                    fromCapture = true;
                 }
                 changed[slot] = _capture.TryTakeFrame(ref _slots[slot], out var requested);
                 seen |= changed[slot] || requested;
@@ -138,9 +143,10 @@ public sealed class FrameFeed : IDisposable
                 // Timestamp before queueing. Draining a backlog must not speed up the replay.
                 var start = Volatile.Read(ref _start);
                 var pts = Math.Max(lastPts + 1, (now - start) * 1_000_000 / Stopwatch.Frequency);
-                var depth = backlog.Post(ref picture, fresh, pts);
-                Health?.Record(pts, fresh && fromCapture, (int)Stopwatch.GetElapsedTime(now).TotalMilliseconds, depth);
-                fresh = false;
+                var depth = backlog.Post(picture, pts);
+                picture = null;
+                Health?.Record(pts, fromCapture, (int)Stopwatch.GetElapsedTime(now).TotalMilliseconds, depth);
+                fromCapture = false;
                 lastPts = pts;
 
                 next += ticksPerFrame;

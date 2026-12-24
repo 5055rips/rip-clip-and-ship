@@ -21,10 +21,21 @@ public class ReplayReuseTests
     }
 
     [Fact]
+    public void KeyframePaddingStaysBelow16KiBPerGroup()
+    {
+        var ring = new ReplayBuffer(300, 16 << 20);
+        var data = new byte[65537];
+        for (int i = 0; i < 120; i++) Add(ring, i, data);
+        Assert.Equal(120L * data.Length, ring.Memory.Payload);
+        Assert.InRange(ring.Memory.Pages - ring.Memory.Payload, 0L, 120L * 16384 - 1);
+        Assert.Equal(ring.Memory.Payload, ring.Snapshot(120).Length);
+    }
+
+    [Fact]
     public void ExpiredPagesAreReusedWithoutExposingStaleBytes()
     {
         var ring = new ReplayBuffer(1, 1 << 20);
-        Add(ring, 0, new byte[70000]);
+        Add(ring, 0, new byte[ReplayBuffer.PageSize + 1]);
         Add(ring, 2, [1]);
         Assert.Equal(2, ring.SparePages);
         Add(ring, 2.5, [2, 3]);
@@ -51,12 +62,12 @@ public class ReplayReuseTests
     [Fact]
     public void ByteLimitEvictionBoundsThePoolAndPreservesSavedPages()
     {
-        var ring = new ReplayBuffer(300, 65536);
+        var ring = new ReplayBuffer(300, ReplayBuffer.PageSize);
         Add(ring, 0, [5]);
         var clip = ring.Snapshot(1);
-        Add(ring, 1, new byte[65536]);
+        Add(ring, 1, new byte[ReplayBuffer.PageSize]);
         Assert.Equal(0, ring.SparePages);
-        Add(ring, 2, new byte[131072]);
+        Add(ring, 2, new byte[2 * ReplayBuffer.PageSize]);
         Assert.Equal(1, ring.SparePages);
         Add(ring, 3, [9]);
         Assert.Equal(new byte[] { 9 }, Read(ring.Snapshot(4)));

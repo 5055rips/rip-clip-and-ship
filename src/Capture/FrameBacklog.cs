@@ -46,15 +46,26 @@ internal sealed class FrameBacklog
     [DllImport("kernel32.dll")]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
 
-    private static long AvailableMemory()
+    internal static long AvailableMemory()
     {
         var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
         return GlobalMemoryStatusEx(ref memory) ? (long)Math.Min(memory.FreePhysical, memory.FreeCommit) : 0;
     }
 
-    internal int Post(ref byte[] picture, bool fresh, long pts)
+    // Wait until the next fresh picture needs a slot. By then the writer
+    // usually returned its previous frame. Never wait for a busy writer.
+    internal byte[] RentSlot()
     {
-        byte[]? spare = null;
+        lock (_pending)
+        {
+            if (_returned.TryDequeue(out var spare)) return spare;
+        }
+        return GC.AllocateUninitializedArray<byte>(_frameBytes);
+    }
+
+    // Ownership moves to the writer. Null repeats its last picture.
+    internal int Post(byte[]? picture, long pts)
+    {
         int depth;
         lock (_pending)
         {
@@ -68,9 +79,8 @@ internal sealed class FrameBacklog
                 _stop.ThrowIfCancellationRequested();
             }
             if (_finished) throw new InvalidOperationException("Frame queue closed.");
-            _pending.Enqueue((fresh ? picture : null, pts));
+            _pending.Enqueue((picture, pts));
             depth = _pending.Count;
-            if (fresh) _returned.TryDequeue(out spare);
             if (depth > 2) _quiet = 0;
             else if (_quiet < _fps * 3 && ++_quiet == _fps * 3)
             {
@@ -81,7 +91,6 @@ internal sealed class FrameBacklog
             }
             if (depth == 1) Monitor.Pulse(_pending);
         }
-        if (fresh) picture = spare ?? GC.AllocateUninitializedArray<byte>(picture.Length);
         return depth;
     }
 

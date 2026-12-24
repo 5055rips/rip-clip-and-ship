@@ -7,11 +7,12 @@
     <OutputPath>bin\$(Configuration)\net8.0-windows\</OutputPath>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>RipClipShip</RootNamespace>
     <AssemblyName>RipClipShip</AssemblyName>
-    <Version>0.1.41</Version>
+    <Version>0.1.42</Version>
     <Product>Rip Clip &amp; Ship</Product>
     <Description>Replay buffer, trim, and a Discord-sized copy.</Description>
     <ApplicationTitle>Rip Clip &amp; Ship</ApplicationTitle>
@@ -26,6 +27,7 @@
     <Resource Include="Assets\flash.wav" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="FFmpeg.AutoGen" Version="8.0.0" />
     <PackageReference Include="NAudio.WinMM" Version="2.4.0" />
     <PackageReference Include="System.Management" Version="8.0.0" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />

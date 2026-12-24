@@ -12,6 +12,7 @@ public sealed class CaptureSession : IDisposable
     private LoopbackFeed? _micFeed;
     private WindowCapture? _window;
     private FrameFeed? _frames;
+    private bool _directDisabled;
     private GrabSourceSize _grab;
 
     public IClipBuffer Ring { get; private set; } = new TsRing(300, Bitrate.BufferBytes(12_000_000, 300));
@@ -88,7 +89,7 @@ public sealed class CaptureSession : IDisposable
         get
         {
             lock (_gate)
-                return _process is { HasExited: false };
+                return _process is { HasExited: false } && _frames?.DirectError == null;
         }
     }
 
@@ -96,7 +97,7 @@ public sealed class CaptureSession : IDisposable
     {
         lock (_gate)
         {
-            if (_process is { HasExited: false })
+            if (IsRunning)
                 return true;
             if (_process != null)
                 Stop();
@@ -115,11 +116,7 @@ public sealed class CaptureSession : IDisposable
             try
             {
                 _window = WindowCapture.Start(source.Window, settings.MaxHeight, settings.FrameRate);
-                _frames = new FrameFeed(_window, settings.FrameRate)
-                {
-                    Health = new FrameHealth(settings.FrameRate, settings.BufferSeconds, _window.Width,
-                        _window.Height, encoder, settings.Codec == "AV1") { Transfers = _window.Transfers }
-                };
+                _frames = CreateFeed(ffmpeg, settings, encoder, _window);
                 LastError = null;
                 StartEncoder(ffmpeg, settings, encoder, microphone, source, _window, _frames);
             }
@@ -139,6 +136,38 @@ public sealed class CaptureSession : IDisposable
             Task.Run(() => PumpStdout(process, ring, token));
             Task.Run(() => PumpStderr(process, token));
             return true;
+        }
+    }
+
+    private FrameFeed CreateFeed(string ffmpeg, AppSettings settings, EncoderKind encoder, WindowCapture window)
+    {
+        var plan = default(GpuPlan);
+        DirectEncoder? direct = null;
+        if (!_directDisabled && encoder == EncoderKind.Nvenc && settings.Codec == "H.264" &&
+            Environment.GetEnvironmentVariable("RIPCLIPSHIP_DIRECT_GPU") != "off")
+        {
+            try
+            {
+                int bits = checked(Bitrate.MbpsForHeight(settings, window.Height) * 1_000_000);
+                direct = window.TryDirect(ffmpeg, bits, out plan);
+            }
+            catch (Exception ex)
+            {
+                _directDisabled = true;
+                window.Transfers.Mode = "single (direct startup failed)";
+                Debug.WriteLine(ex);
+            }
+        }
+        try
+        {
+            var health = new FrameHealth(settings.FrameRate, settings.BufferSeconds, window.Width,
+                window.Height, encoder, settings.Codec == "AV1") { Transfers = window.Transfers };
+            return new FrameFeed(window, settings.FrameRate, direct, plan.QueueFrames) { Health = health };
+        }
+        catch
+        {
+            direct?.Dispose();
+            throw;
         }
     }
 
@@ -188,7 +217,8 @@ public sealed class CaptureSession : IDisposable
         var payload = Bitrate.BufferBytes(videoBits, settings.BufferSeconds + 1, titles.Count * Bitrate.RecordAudioBits);
         var bytes = payload + payload / (av1 ? 16 : 8);
         Ring = av1 ? new Mp4Ring(settings.BufferSeconds, bytes) : new TsRing(settings.BufferSeconds, bytes);
-        var args = CaptureArguments.Record(settings, encoder, window.Width, window.Height, frames.ClientPath, micPipe, gamePipe, discordPipe);
+        var args = CaptureArguments.Record(settings, encoder, window.Width, window.Height, frames.ClientPath, micPipe, gamePipe, discordPipe,
+            d3dUpload: Environment.GetEnvironmentVariable("RIPCLIPSHIP_D3D_UPLOAD") == "1", direct: frames.Direct);
         _process = FfmpegRun.Start(ffmpeg, args, redirectStdout: true);
     }
 
@@ -214,6 +244,11 @@ public sealed class CaptureSession : IDisposable
     {
         lock (_gate)
         {
+            if (_frames is { Direct: true } && (_frames.DirectError != null || _process is { HasExited: true }))
+            {
+                _directDisabled = true;
+                if (_frames.DirectError is { } reason) LastError = reason;
+            }
             _readCancel?.Cancel();
             _readCancel?.Dispose();
             _readCancel = null;
@@ -243,7 +278,11 @@ public sealed class CaptureSession : IDisposable
         _discordFeed?.Dispose();
         _micFeed?.Dispose();
         _frames?.Dispose();
-        _window?.Dispose();
+        // A direct worker can still be accessing the immediate context during shutdown.
+        if (_frames is { Direct: true } feed && _window is { } window)
+            _ = feed.Completion.ContinueWith(_ => window.Dispose(), TaskScheduler.Default);
+        else
+            _window?.Dispose();
         _gameFeed = null;
         _discordFeed = null;
         _micFeed = null;

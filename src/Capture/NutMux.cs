@@ -18,8 +18,11 @@ public sealed class NutMux
     private readonly MemoryStream _prefix = new();
     private bool _started;
 
-    public NutMux(int width, int height, int fps)
+    private readonly bool _h264;
+
+    public NutMux(int width, int height, int fps, bool h264 = false)
     {
+        _h264 = h264;
         _width = width;
         _height = height;
         _fps = Math.Clamp(fps, 1, 240);
@@ -41,6 +44,18 @@ public sealed class NutMux
 
     public void WriteFrame(Stream stream, byte[] nv12, long pts)
     {
+        FrameHeader(stream, nv12.Length, pts, true);
+        stream.Write(nv12, 0, nv12.Length);
+    }
+
+    internal void WritePacket(Stream stream, ReadOnlySpan<byte> packet, long pts, bool key)
+    {
+        FrameHeader(stream, packet.Length, pts, key);
+        stream.Write(packet);
+    }
+
+    private void FrameHeader(Stream stream, int size, long pts, bool key)
+    {
         if (pts < 0)
             pts = 0;
         // The live pipe cannot seek. FFmpeg retains each sync point until input
@@ -55,13 +70,11 @@ public sealed class NutMux
         }
         var headerAt = (int)_prefix.Position;
         _prefix.WriteByte(FrameCode);
+        if (_h264) PutV(_prefix, key ? 1UL : 0UL);
         PutV(_prefix, (ulong)pts + (1UL << PtsShift));
-        PutV(_prefix, (ulong)nv12.Length);
+        PutV(_prefix, (ulong)size);
         AppendCrc(_prefix.GetBuffer().AsSpan(headerAt, (int)_prefix.Position - headerAt));
         WritePrefix(stream);
-        // Use the array overload directly. An asynchronous pipe's span overload
-        // can rent and copy the entire multi-megabyte picture for a sync write.
-        stream.Write(nv12, 0, nv12.Length);
     }
 
     private void MainHeader(Stream body)
@@ -76,7 +89,7 @@ public sealed class NutMux
         // Code 0 and the unused codes stay invalid. Code 1 carries the time and size.
         PutV(body, 8192);
         PutV(body, 0);
-        PutV(body, 1 | 8 | 32 | 64);
+        PutV(body, (_h264 ? 4096UL : 1UL) | 8 | 32 | 64);
         PutV(body, 4);
         PutV(body, 0);
         PutV(body, 1);
@@ -99,7 +112,7 @@ public sealed class NutMux
         PutV(body, 0);
         PutV(body, 0);
         PutV(body, 4);
-        body.Write("NV12"u8);
+        body.Write(_h264 ? "H264"u8 : "NV12"u8);
         PutV(body, 0);
         PutV(body, PtsShift);
         PutV(body, 1_000_000);

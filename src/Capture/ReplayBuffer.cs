@@ -36,11 +36,13 @@ public sealed class ClipSnapshot
 // transport packets. A keyframe starts a new independently decodable group.
 internal sealed class ReplayBuffer(double seconds, long maxBytes)
 {
-    private const int PageSize = 64 * 1024;
+    // Each keyframe group owns its final page. Smaller pages bound the unused
+    // tail without changing keyframe boundaries or sharing writable storage.
+    internal const int PageSize = 16 * 1024;
     private readonly Queue<Group> _groups = new();
     // Local to this recording. Keep at most 12 MiB of expired pages for the next GOP.
     private readonly Stack<byte[]> _spares = new();
-    private readonly int _spareLimit = (int)Math.Clamp(maxBytes / PageSize, 0L, 192L);
+    private readonly int _spareLimit = (int)Math.Clamp(maxBytes / PageSize, 0L, (12L << 20) / PageSize);
     internal int SparePages => _spares.Count;
     internal ReplayMemory Memory
     {

@@ -14,14 +14,14 @@ public class MemoryReportTests
         replay.CompleteVideo();
         var first = replay.Memory;
         Assert.Equal(65537L, first.Payload);
-        Assert.Equal(131072L, first.Pages);
+        Assert.Equal(81920L, first.Pages);
         Assert.Equal(0L, first.Spare);
         Assert.Equal(first, replay.Memory);
         replay.BeginVideo(2, true);
         replay.Write([1]);
         replay.CompleteVideo();
         Assert.Equal(1L, replay.Memory.Payload);
-        Assert.Equal(131072L, replay.Memory.Spare);
+        Assert.Equal(81920L, replay.Memory.Spare);
     }
 
     [Fact]

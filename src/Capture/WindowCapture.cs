@@ -13,7 +13,7 @@ namespace RipClipShip.Capture;
 // One game picture, converted on the GPU from full-range sRGB to BT.709 studio NV12.
 // The picture is the game window, including while that window is minimized or covered.
 // Failure to capture the game must never switch the source to the desktop.
-public sealed class WindowCapture : IDisposable
+public sealed partial class WindowCapture : IDisposable
 {
     public const int JitterMilliseconds = 150;
 
@@ -72,8 +72,9 @@ public sealed class WindowCapture : IDisposable
         _outputWidth = outputWidth;
         _outputHeight = outputHeight;
         _fps = Math.Clamp(fps, 1, 240);
-        _latest = new byte[FrameBytes];
-        _scratch = new byte[FrameBytes];
+        // The direct encoder never needs CPU-sized NV12 surfaces.
+        _latest = [];
+        _scratch = [];
     }
 
     public static WindowCapture Start(IntPtr hwnd, int maxHeight, int fps = 60)
@@ -576,6 +577,7 @@ public sealed class WindowCapture : IDisposable
                 // back to WGC without a GPU conversion, map or CPU readback.
                 var old = _pending;
                 _pending = frame;
+                if (_directWaiting) Monitor.PulseAll(_gate);
                 old?.Dispose();
             }
         }
@@ -678,7 +680,7 @@ public sealed class WindowCapture : IDisposable
         return true;
     }
 
-    private void Draw(ID3D11Texture2D texture, bool keepBlank)
+    private void ConvertTexture(ID3D11Texture2D texture)
     {
         var view = ViewFor(texture);
         _streams[0] = new VideoProcessorStream
@@ -687,6 +689,11 @@ public sealed class WindowCapture : IDisposable
             InputSurface = view,
         };
         _videoContext!.VideoProcessorBlt(_processor, _outputView, _outputFrame++, 1, _streams);
+    }
+
+    private void Draw(ID3D11Texture2D texture, bool keepBlank)
+    {
+        ConvertTexture(texture);
         var queue = _readbacks;
         var slot = queue?.Next ?? 0;
         var target = slot == 0 ? _staging! : _second!;
@@ -725,6 +732,7 @@ public sealed class WindowCapture : IDisposable
         {
             if (mapped.DataPointer == IntPtr.Zero || mapped.RowPitch < _outputWidth)
                 throw new InvalidOperationException("The GPU did not return a complete capture surface.");
+            if (_scratch.Length == 0) _scratch = GC.AllocateUninitializedArray<byte>(FrameBytes);
             Pack(mapped.DataPointer, (int)mapped.RowPitch, _scratch, _outputWidth, _outputHeight);
         }
         finally

@@ -10,13 +10,16 @@ public static class CaptureArguments
         string framePipe,
         string? microphone,
         string? gamePipe = null,
-        string? discordPipe = null)
+        string? discordPipe = null,
+        bool d3dUpload = false, bool direct = false)
     {
+        if (direct && (settings.Codec != "H.264" || encoder != EncoderKind.Nvenc))
+            throw new ArgumentException("Direct encoding requires H.264 NVENC.");
         var fps = settings.FrameRate;
         var kbps = Bitrate.MbpsForHeight(settings, height) * 1000;
         // One raw frame is larger than a tiny probe. FFmpeg then misses the frame
         // rate and the encoder budgets bits as if the clip were a million fps.
-        var probe = Math.Max(1, width) * Math.Max(1, height) * 3 / 2 * 8 + 65536;
+        var probe = direct ? 262144 : Math.Max(1, width) * Math.Max(1, height) * 3 / 2 * 8 + 65536;
         var args = new List<string>
         {
             "-hide_banner",
@@ -32,6 +35,12 @@ public static class CaptureArguments
             "-thread_queue_size", "8",
             "-i", framePipe,
         };
+        // Experimental NVENC path. Keep the original input timestamps, queues
+        // and encoder settings. The default D3D adapter may differ on hybrid PCs.
+        var upload = !direct && d3dUpload && encoder == EncoderKind.Nvenc && settings.Codec == "H.264";
+        if (upload)
+            args.InsertRange(0, new[] { "-init_hw_device", "d3d11va=gpu", "-filter_hw_device", "gpu" });
+
         var chains = new List<string>();
         var titles = new List<string>();
         var input = 1;
@@ -72,7 +81,10 @@ public static class CaptureArguments
         }
 
         var av1 = settings.Codec == "AV1";
-        args.AddRange(VideoEncoder(encoder, kbps, discord: false, av1));
+        if (upload)
+            args.AddRange(new[] { "-vf", "hwupload" });
+        if (direct) args.AddRange(["-c:v", "copy"]);
+        else args.AddRange(VideoEncoder(encoder, kbps, discord: false, av1));
         args.AddRange(ColorMetadata(av1));
         args.Add("-c:a");
         args.Add("aac");
@@ -87,17 +99,20 @@ public static class CaptureArguments
             args.Add("-metadata:s:a:" + i);
             args.Add("title=" + titles[i]);
         }
-        // 1 second GOP, no B-frames, so a saved cut can stream-copy on a second boundary.
-        args.Add("-g");
-        args.Add(fps.ToString());
-        args.Add("-bf");
-        args.Add("0");
-        // Keep the clock time on each frame. A stall then holds the last picture
-        // instead of packing the frames together and playing fast.
-        args.Add("-force_key_frames");
-        args.Add("expr:gte(t,n_forced*1)");
-        args.Add("-fps_mode");
-        args.Add("passthrough");
+        if (!direct)
+        {
+            // 1 second GOP, no B-frames, so a saved cut can stream-copy on a second boundary.
+            args.Add("-g");
+            args.Add(fps.ToString());
+            args.Add("-bf");
+            args.Add("0");
+            // Keep the clock time on each frame. A stall then holds the last picture
+            // instead of packing the frames together and playing fast.
+            args.Add("-force_key_frames");
+            args.Add("expr:gte(t,n_forced*1)");
+            args.Add("-fps_mode");
+            args.Add("passthrough");
+        }
         if (settings.Codec == "AV1")
         {
             // MPEG-TS from this FFmpeg build does not carry AV1.

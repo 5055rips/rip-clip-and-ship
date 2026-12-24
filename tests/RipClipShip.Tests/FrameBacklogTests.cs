@@ -6,6 +6,25 @@ namespace RipClipShip.Tests;
 public class FrameBacklogTests
 {
     [Fact]
+    public async Task NextTickReusesRetiredFrameButNeverTheCurrentPicture()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var written = new AutoResetEvent(false);
+        var queue = new FrameBacklog(16, 60, stop.Token);
+        var writer = Task.Run(() => queue.Drain((_, _) => written.Set()));
+        var first = queue.RentSlot();
+        queue.Post(first, 0);
+        Assert.True(written.WaitOne(2000));
+        var second = queue.RentSlot();
+        Assert.NotSame(first, second);
+        queue.Post(second, 1);
+        Assert.True(written.WaitOne(2000));
+        Assert.Same(first, queue.RentSlot());
+        queue.Finish();
+        await writer;
+    }
+
+    [Fact]
     public async Task BlockedWriterKeepsNewFramesAndOriginalTimestamps()
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -20,13 +39,16 @@ public class FrameBacklogTests
             frames.Add((bytes[0], pts));
         }));
         byte[] picture = [1, 0, 0, 0];
-        queue.Post(ref picture, true, 0);
+        queue.Post(picture, 0);
         entered.Wait(stop.Token);
+        picture = queue.RentSlot();
         picture[0] = 2;
-        queue.Post(ref picture, true, 16_668);
-        queue.Post(ref picture, false, 33_333);
+        queue.Post(picture, 16_668);
+        queue.Post(null, 33_333);
+        picture = queue.RentSlot();
         picture[0] = 3;
-        queue.Post(ref picture, true, 51_000);
+        queue.Post(picture, 51_000);
+        picture = queue.RentSlot();
         picture[0] = 4;
         queue.Finish();
         resume.Set();
@@ -57,11 +79,12 @@ public class FrameBacklogTests
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var written = new AutoResetEvent(false);
         var queue = new FrameBacklog(16, 60, stop.Token, () => 8L << 30);
-        byte[] picture = new byte[16];
+        byte[] picture;
         for (int n = 0; n < 90; n++)
         {
+            picture = queue.RentSlot();
             picture[0] = (byte)n;
-            Assert.Equal(n + 1, queue.Post(ref picture, true, n));
+            Assert.Equal(n + 1, queue.Post(picture, n));
         }
         var results = new List<(byte, long)>();
         var writer = Task.Run(() => queue.Drain((frame, pts) =>
@@ -72,8 +95,9 @@ public class FrameBacklogTests
         Assert.True(written.WaitOne(3000));
         for (int n = 90; n < 280; n++)
         {
+            picture = queue.RentSlot();
             picture[0] = (byte)n;
-            queue.Post(ref picture, true, n);
+            queue.Post(picture, n);
             Assert.True(written.WaitOne(3000));
         }
         queue.Finish();
@@ -89,8 +113,8 @@ public class FrameBacklogTests
         using var saturated = new ManualResetEventSlim();
         var queue = new FrameBacklog(8, 2, stop.Token, () => { saturated.Set(); return 0; });
         byte[] picture = new byte[8];
-        queue.Post(ref picture, true, 0);
-        var blocked = Task.Run(() => queue.Post(ref picture, true, 1));
+        queue.Post(picture, 0);
+        var blocked = Task.Run(() => queue.Post(queue.RentSlot(), 1));
         Assert.True(saturated.Wait(2000));
         Assert.False(blocked.IsCompleted);
         stop.Cancel();
@@ -103,9 +127,9 @@ public class FrameBacklogTests
         using var stop = new CancellationTokenSource();
         var queue = new FrameBacklog(8, 2, stop.Token);
         var frame = new byte[8];
-        queue.Post(ref frame, true, 0);
+        queue.Post(frame, 0);
         stop.Cancel();
-        Assert.ThrowsAny<OperationCanceledException>(() => queue.Post(ref frame, true, 1));
+        Assert.ThrowsAny<OperationCanceledException>(() => queue.Post(queue.RentSlot(), 1));
     }
 
     [Theory]
