@@ -20,6 +20,20 @@ public sealed class CaptureSession : IDisposable
 
     internal FrameHealth? Health => _frames?.Health;
 
+    internal string MemoryDetails()
+    {
+        lock (_gate)
+        {
+            var replay = Ring switch
+            {
+                TsRing ts => ts.Memory,
+                Mp4Ring mp4 => mp4.Memory,
+                _ => default
+            };
+            return MemoryReport.Recorder(_process, replay, AudioTitles.Count);
+        }
+    }
+
     internal CaptureStats? LiveHealth()
     {
         var frames = _frames;

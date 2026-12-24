@@ -19,6 +19,8 @@ public sealed class Mp4Ring : IClipBuffer
         _replay = new ReplayBuffer(Math.Max(1, seconds), Math.Max(64 * 1024, maxBytes));
     }
 
+    internal ReplayMemory Memory { get { lock (_gate) return _replay.Memory; } }
+
     public double DurationSeconds
     {
         get

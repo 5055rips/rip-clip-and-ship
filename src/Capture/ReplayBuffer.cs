@@ -42,6 +42,15 @@ internal sealed class ReplayBuffer(double seconds, long maxBytes)
     private readonly Stack<byte[]> _spares = new();
     private readonly int _spareLimit = (int)Math.Clamp(maxBytes / PageSize, 0L, 192L);
     internal int SparePages => _spares.Count;
+    internal ReplayMemory Memory
+    {
+        get
+        {
+            long pages = 0;
+            foreach (var group in _groups) pages += (group.Length + PageSize - 1L) / PageSize;
+            return new(DurationSeconds, seconds, _bytes, pages * PageSize, (long)_spares.Count * PageSize);
+        }
+    }
 
     private void Evict()
     {

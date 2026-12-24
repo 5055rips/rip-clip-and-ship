@@ -21,6 +21,11 @@ internal sealed class ObsCapture : IDisposable
     public string? Notice { get; private set; }
     public IReadOnlyList<string> AudioTitles { get; private set; } = ["Game"];
 
+    internal string MemoryDetails()
+    {
+        lock (_gate) return MemoryReport.Obs(_process);
+    }
+
     public bool IsStarting { get { lock (_gate) return _starting; } }
 
     public bool IsRunning

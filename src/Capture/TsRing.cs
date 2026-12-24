@@ -22,6 +22,8 @@ public sealed class TsRing : IClipBuffer
         _replay = new ReplayBuffer(Math.Max(1, seconds), Math.Max(PacketSize * 32, maxBytes));
     }
 
+    internal ReplayMemory Memory { get { lock (_gate) return _replay.Memory; } }
+
     public double DurationSeconds
     {
         get

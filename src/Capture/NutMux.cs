@@ -16,8 +16,7 @@ public sealed class NutMux
     private readonly int _fps;
     private readonly MemoryStream _packet = new();
     private readonly MemoryStream _prefix = new();
-    private long _written;
-    private long _lastSync = -1;
+    private bool _started;
 
     public NutMux(int width, int height, int fps)
     {
@@ -44,12 +43,16 @@ public sealed class NutMux
     {
         if (pts < 0)
             pts = 0;
-        var syncAt = _written;
-        var back = _lastSync < 0 ? 0UL : (ulong)((syncAt - _lastSync) >> 4);
-        PutV(_packet, (ulong)pts);
-        PutV(_packet, back);
-        AppendPacket(SyncStart);
-        _lastSync = syncAt;
+        // The live pipe cannot seek. FFmpeg retains each sync point until input
+        // closes, so emit only the required initial one. Each frame still has
+        // its own absolute timestamp, size and header checksum.
+        if (!_started)
+        {
+            PutV(_packet, (ulong)pts);
+            PutV(_packet, 0);
+            AppendPacket(SyncStart);
+            _started = true;
+        }
         var headerAt = (int)_prefix.Position;
         _prefix.WriteByte(FrameCode);
         PutV(_prefix, (ulong)pts + (1UL << PtsShift));
@@ -59,12 +62,12 @@ public sealed class NutMux
         // Use the array overload directly. An asynchronous pipe's span overload
         // can rent and copy the entire multi-megabyte picture for a sync write.
         stream.Write(nv12, 0, nv12.Length);
-        _written += nv12.Length;
     }
 
     private void MainHeader(Stream body)
     {
-        PutV(body, 3);
+        PutV(body, 4); // NUT v4 with explicit pipe mode
+        PutV(body, 1); // minor version
         PutV(body, 1);
         PutV(body, 32767);
         PutV(body, 1);
@@ -87,7 +90,8 @@ public sealed class NutMux
         PutV(body, 0);
         PutV(body, 0);
         PutV(body, 253);
-        PutV(body, 0);
+        PutV(body, 0); // no elision headers
+        PutV(body, 2); // NUT_PIPE
     }
 
     private void StreamHeader(Stream body)
@@ -141,13 +145,11 @@ public sealed class NutMux
         _prefix.WriteByte((byte)crc);
     }
 
-    // One pipe write for all metadata. Only bytes emitted on the wire
-    // contribute to the next sync point's backward offset.
+    // One pipe write for all metadata.
     private void WritePrefix(Stream stream)
     {
         var length = (int)_prefix.Length;
         stream.Write(_prefix.GetBuffer(), 0, length);
-        _written += length;
         _prefix.SetLength(0);
     }
 

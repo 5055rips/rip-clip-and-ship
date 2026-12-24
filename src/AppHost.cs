@@ -327,9 +327,14 @@ public sealed class AppHost : IDisposable
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             window.FromEditor(target);
         }
-        window.LiveReport = () => !CaptureRunning() ? "Idle" : _obsMode
-            ? "OBS Game Capture | live counters unavailable"
-            : _capture?.LiveHealth()?.ToString() ?? "Window Capture starting";
+        window.LiveReport = () =>
+        {
+            var running = CaptureRunning();
+            var status = !running ? "Idle" : _obsMode ? "OBS Game Capture | live counters unavailable"
+                : _capture?.LiveHealth()?.ToString() ?? "Window Capture starting";
+            var helper = !running ? null : _obsMode ? _obs?.MemoryDetails() : _capture?.MemoryDetails();
+            return status + "\n\nMemory\n" + MemoryReport.App() + (helper == null ? "" : "\n" + helper);
+        };
         window.SetUpdate(_shownUpdate);
         window.SnoozeUpdate += SnoozeUpdate;
         RefreshCaptureStatus(window);
