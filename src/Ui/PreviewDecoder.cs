@@ -7,6 +7,8 @@ namespace RipClipShip.Ui;
 internal sealed class PreviewDecoder : IDisposable
 {
     private readonly Process _process;
+    private readonly object _processGate = new();
+    private bool _disposed;
     private readonly Task<string> _errors;
     private readonly CancellationTokenRegistration _cancel;
     private readonly CancellationToken _token;
@@ -17,7 +19,10 @@ internal sealed class PreviewDecoder : IDisposable
         _token = token;
         _process = FfmpegRun.Start(ffmpeg, args, redirectStdout: true);
         _errors = _process.StandardError.ReadToEndAsync();
-        _cancel = token.Register(Stop);
+        // Cancellation can originate on the WPF dispatcher. Process termination
+        // belongs to a worker, including native decoder teardown.
+        _cancel = token.UnsafeRegister(static state =>
+            ThreadPool.UnsafeQueueUserWorkItem(static decoder => decoder.Stop(), (PreviewDecoder)state!, false), this);
     }
 
     internal int Read(Span<byte> buffer)
@@ -36,9 +41,13 @@ internal sealed class PreviewDecoder : IDisposable
 
     private void Stop()
     {
-        try { _process.Kill(); }
-        catch (InvalidOperationException) { }
-        catch (System.ComponentModel.Win32Exception) when (_process.HasExited) { }
+        lock (_processGate)
+        {
+            if (_disposed) return;
+            try { _process.Kill(); }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception error) { Debug.WriteLine(error.Message); }
+        }
     }
 
     public void Dispose()
@@ -46,16 +55,22 @@ internal sealed class PreviewDecoder : IDisposable
         _cancel.Dispose();
         Stop();
         _process.WaitForExit();
-        _process.Dispose();
+        lock (_processGate)
+        {
+            _disposed = true;
+            _process.Dispose();
+        }
     }
 
     private static string Seconds(double seconds) => seconds.ToString("0.000###", CultureInfo.InvariantCulture);
 
-    internal static (int Width, int Height) Size(ClipMetadata info)
+    internal static (int Width, int Height) Size(ClipMetadata info, bool still = false)
     {
         if (info.Width < 2 || info.Height < 2)
             throw new FfmpegException("Could not read the video dimensions.");
-        var scale = Math.Min(1, Math.Min(1280d / info.Width, 720d / info.Height));
+        var maxWidth = still ? 640d : 1280d;
+        var maxHeight = still ? 360d : 720d;
+        var scale = Math.Min(1, Math.Min(maxWidth / info.Width, maxHeight / info.Height));
         int Even(int pixels) => Math.Max(2, (int)Math.Round(pixels * scale / 2) * 2);
         return (Even(info.Width), Even(info.Height));
     }
@@ -66,14 +81,14 @@ internal sealed class PreviewDecoder : IDisposable
 
     internal static List<string> Video(string file, ClipMetadata info, EncoderKind gpu, double start, bool still)
     {
-        var (width, height) = Size(info);
+        var (width, height) = Size(info, still);
         var args = new List<string> { "-nostdin", "-v", "error", "-ss", Seconds(start) };
-        if (gpu == EncoderKind.Nvenc)
+        if (!still && gpu == EncoderKind.Nvenc)
             args.AddRange(["-c:v", info.IsAv1 ? "av1_cuvid" : "h264_cuvid", "-resize", $"{width}x{height}"]);
-        else if (gpu != EncoderKind.None)
+        else if (!still && gpu != EncoderKind.None)
             args.AddRange(["-hwaccel", "d3d11va", "-c:v", info.IsAv1 ? "av1" : "h264"]);
         else
-            args.AddRange(["-threads:v", "4"]);
+            args.AddRange(["-threads:v", still ? "2" : "4"]);
 
         args.AddRange(["-i", file, "-map", "0:v:0", "-an", "-filter_threads", "2", "-vf",
             (still ? "" : $"fps={Fps}:start_time=0,") +

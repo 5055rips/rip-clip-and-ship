@@ -17,7 +17,7 @@ internal sealed class PreviewPlayback(string ffmpeg, string file, ClipMetadata i
 
     internal void Run(double start, double end, bool still, Action<byte[], double> present, CancellationToken token)
     {
-        var (width, height) = PreviewDecoder.Size(info);
+        var (width, height) = PreviewDecoder.Size(info, still);
         var bytes = width * height * 4;
         var frame = ArrayPool<byte>.Shared.Rent(bytes);
         using var decoding = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -78,7 +78,7 @@ internal sealed class PreviewPlayback(string ffmpeg, string file, ClipMetadata i
 
     private PreviewDecoder FirstFrame(double start, bool still, Span<byte> frame, CancellationToken token)
     {
-        var decoder = gpu;
+        var decoder = still ? EncoderKind.None : gpu;
         while (true)
         {
             var video = new PreviewDecoder(ffmpeg, PreviewDecoder.Video(file, info, decoder, start, still), token);

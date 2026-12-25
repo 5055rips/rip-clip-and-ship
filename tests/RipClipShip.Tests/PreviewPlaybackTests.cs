@@ -30,7 +30,15 @@ public class PreviewPlaybackTests(ITestOutputHelper output)
         Assert.Contains("rawvideo", args);
         Assert.Equal("pipe:1", args[^1]);
         Assert.DoesNotContain(args, s => s.Contains("nvenc"));
-        Assert.Contains("d3d11va", PreviewDecoder.Video("in", info, EncoderKind.Amf, 0, true));
+        Assert.Contains("d3d11va", PreviewDecoder.Video("in", info, EncoderKind.Amf, 0, false));
+        Assert.Equal((640, 268), PreviewDecoder.Size(info, still: true));
+        foreach (var gpu in new[] { EncoderKind.Nvenc, EncoderKind.Amf, EncoderKind.Qsv })
+        {
+            var still = PreviewDecoder.Video("in", info, gpu, 0, true);
+            Assert.DoesNotContain("-hwaccel", still);
+            Assert.DoesNotContain(still, x => x.Contains("cuvid", StringComparison.Ordinal));
+            Assert.Contains(still, x => x.StartsWith("scale=640:268", StringComparison.Ordinal));
+        }
     }
 
     [Fact]
