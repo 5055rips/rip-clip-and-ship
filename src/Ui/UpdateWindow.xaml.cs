@@ -6,8 +6,6 @@ public partial class UpdateWindow : ToolWindow
 {
     private readonly ReleaseInfo _release;
     private double _fraction;
-    private readonly string _summary;
-    private bool _expanded;
 
     public bool SnoozeRequested { get; private set; }
     public bool InstallRequested { get; private set; }
@@ -17,18 +15,8 @@ public partial class UpdateWindow : ToolWindow
         _release = release;
         InitializeComponent();
         Heading.Text = $"Rip Clip & Ship {release.Version} is available";
-        _summary = UpdateCheck.Summary(release.Notes, StackInfo.Version);
-        Notes.Text = _summary;
-        if (!string.IsNullOrWhiteSpace(release.Notes) && _summary != release.Notes.Trim())
-            MoreNotes.Visibility = Visibility.Visible;
+        Notes.Text = UpdateCheck.VisibleNotes(release.Notes);
         Status.Text = "The download is checked before anything is replaced.";
-    }
-
-    private void ToggleNotes(object sender, RoutedEventArgs e)
-    {
-        _expanded = !_expanded;
-        Notes.Text = _expanded ? _release.Notes : _summary;
-        MoreNotes.Content = _expanded ? "Show less" : "Full release notes";
     }
 
     private async void OnInstall(object sender, RoutedEventArgs e)

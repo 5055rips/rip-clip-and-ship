@@ -21,13 +21,10 @@
                 <Border x:Name="ProgressFill" Background="#D7A15F" CornerRadius="3" HorizontalAlignment="Left" Width="0"/>
             </Border>
         </StackPanel>
-        <StackPanel Grid.Row="2">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="245">
-                <TextBlock x:Name="Notes" TextWrapping="Wrap"/>
-            </ScrollViewer>
-            <Button x:Name="MoreNotes" Content="Full release notes" HorizontalAlignment="Left"
-                    Visibility="Collapsed" Click="ToggleNotes" Margin="0,10,0,0"/>
-        </StackPanel>
+        <ScrollViewer Grid.Row="2" MaxHeight="245" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Release notes">
+            <TextBlock x:Name="Notes" TextWrapping="Wrap" Margin="0,0,8,0"/>
+        </ScrollViewer>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="LaterButton" Content="Later" ToolTip="Remind me in 24 hours" VerticalAlignment="Center" Click="OnLater"/>
             <Button x:Name="InstallButton" Content="Download and install" Style="{StaticResource PrimaryButton}" Width="180" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnInstall"/>

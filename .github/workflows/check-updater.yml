@@ -1,0 +1,20 @@
+name: Check updater
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/Ui/UpdateWindow.*'
+      - 'src/Update/**'
+      - 'tests/RipClipShip.Tests/*Update*Tests.cs'
+permissions:
+  contents: read
+jobs:
+  updater:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build Windows app and run updater tests
+        run: dotnet test tests/RipClipShip.Tests -c Release --filter "FullyQualifiedName~Update|FullyQualifiedName~LaunchAndEditorTests" --logger "console;verbosity=normal"
