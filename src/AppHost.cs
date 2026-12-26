@@ -29,8 +29,8 @@ public sealed class AppHost : IDisposable
     private UpdateReminder? _shownUpdate;
     private bool _focused;
     private bool _exitAfterSave;
-    private static System.Drawing.Bitmap? _iconBitmap;
-    private static System.Drawing.Icon? _icon;
+    private Forms.ToolStripItem? _updateItem;
+    private System.Drawing.Icon? _normalIcon, _badgeIcon;
     private string? _ffmpeg;
     private EncoderKind _encoder = EncoderKind.None;
     private bool _av1;
@@ -135,16 +135,10 @@ public sealed class AppHost : IDisposable
             _updateTimer.Interval = UpdateCheck.Interval;
             _ = CheckForUpdate(UpdateSourceUi.Background);
         };
-        if (DateTimeOffset.TryParse(_settings.LastUpdateCheckUtc, out var last))
-        {
-            var remaining = UpdateCheck.Interval - (DateTimeOffset.UtcNow - last);
-            if (remaining > TimeSpan.Zero && remaining < UpdateCheck.Interval)
-                _updateTimer.Interval = remaining;
-        }
         _updateTimer.Start();
         UpdateTip();
         if (!_settings.StartMinimized) OfferDesktopShortcut();
-        _ = CheckForUpdate(UpdateSourceUi.Background);
+        _ = CheckForUpdate(UpdateSourceUi.Launch);
         _ready = true;
         if (configured && !_settings.StartMinimized)
             OpenSettings();
@@ -175,6 +169,8 @@ public sealed class AppHost : IDisposable
         {
             _tray.Visible = false;
             _tray.Dispose();
+            _normalIcon?.Dispose();
+            _badgeIcon?.Dispose();
         }
 
         _mutex?.Dispose();
@@ -220,7 +216,7 @@ public sealed class AppHost : IDisposable
         menu.Items.Add("Clips", null, (_, _) => OpenClips());
         menu.Items.Add("Setup", null, (_, _) => OpenSetup());
         menu.Items.Add("Settings", null, (_, _) => OpenSettings());
-        menu.Items.Add(TrayUpdateFeedback.Command, null, (_, _) => _ = CheckForUpdate(UpdateSourceUi.Tray));
+        _updateItem = menu.Items.Add(TrayUpdateFeedback.Command, null, (_, _) => _ = CheckForUpdate(UpdateSourceUi.Tray));
         menu.Items.Add("About", null, (_, _) => new AboutWindow(EncoderLine()).Show());
         menu.Items.Add("Open save folder", null, (_, _) => OpenFolder(_settings.SaveFolder));
         menu.Items.Add("Open log", null, (_, _) => OpenFolder(SettingsStore.DirectoryPath));
@@ -237,7 +233,7 @@ public sealed class AppHost : IDisposable
 
         _tray = new Forms.NotifyIcon
         {
-            Icon = TrayIcon(),
+            Icon = _normalIcon = TrayIcon(false),
             Text = StackInfo.Product,
             Visible = true,
             ContextMenuStrip = menu,
@@ -361,7 +357,7 @@ public sealed class AppHost : IDisposable
         window?.SetCaptureStatus(state.Text, state.Active);
         if (_tray != null)
         {
-            var text = StackInfo.Product + " — " + state.Text + (_shownUpdate == null ? "" : " · Update available");
+            var text = StackInfo.Product + " — " + state.Text + (_shownUpdate == null ? "" : $" · Update available (v{_shownUpdate.Version})");
             _tray.Text = text.Length <= 127 ? text : text[..126] + "…";
         }
     }
@@ -422,6 +418,7 @@ public sealed class AppHost : IDisposable
         }
         _nextCleanup = default;
         _settings = next;
+        if (!next.AutoOpenEditor) _save.CancelAutoOpen();
         _editor?.SetSharing(next);
         _editor?.SetExportCodec(next.Codec);
         _games?.UpdateProcesses(_settings.WatchedProcesses);
@@ -446,6 +443,8 @@ public sealed class AppHost : IDisposable
             reminder = null;
         if (_shownUpdate == reminder || _tray == null) return;
         _shownUpdate = reminder;
+        _updateItem!.Text = TrayUpdateFeedback.MenuText(reminder);
+        _tray.Icon = reminder == null ? _normalIcon : (_badgeIcon ??= TrayIcon(true));
         if (_open is SettingsWindow settings)
             settings.SetUpdate(reminder);
     }
@@ -458,7 +457,7 @@ public sealed class AppHost : IDisposable
         RefreshReminder();
     }
 
-    private enum UpdateSourceUi { Background, Tray, Settings }
+    private enum UpdateSourceUi { Launch, Background, Tray, Settings }
 
     private void ReportTrayResult(string message, bool error)
     {
@@ -474,9 +473,9 @@ public sealed class AppHost : IDisposable
 
     private async Task CheckForUpdate(UpdateSourceUi source)
     {
-        var manual = source != UpdateSourceUi.Background;
+        var manual = source is UpdateSourceUi.Settings or UpdateSourceUi.Tray;
         var origin = source == UpdateSourceUi.Settings ? _open as SettingsWindow : null;
-        var viewRequested = source == UpdateSourceUi.Settings && _shownUpdate != null;
+        var viewRequested = manual && _shownUpdate != null;
 
         void Report(string message, bool error = false)
         {
@@ -486,11 +485,12 @@ public sealed class AppHost : IDisposable
                 origin.SetUpdateStatus(message, error: error);
         }
 
-        if (_updateOpen || (!manual && !UpdateCheck.Due(_settings.LastUpdateCheckUtc, DateTime.UtcNow)))
+        if (_updateOpen || (!manual && !UpdateCheck.Due(_settings.LastUpdateCheckUtc, DateTime.UtcNow,
+                launch: source == UpdateSourceUi.Launch)))
             return;
         // A tray click during a scheduled lookup subscribes to its final result.
         if (source == UpdateSourceUi.Tray)
-            _trayFeedback.Request();
+            _trayFeedback.Request(viewRequested);
         if (Interlocked.CompareExchange(ref _checking, 1, 0) != 0)
         {
             origin?.SetUpdateStatus("An update check is already in progress. Try again shortly.", error: true);
@@ -519,6 +519,7 @@ public sealed class AppHost : IDisposable
             _updateTimer.Start();
             _settings.Reminder = UpdateReminder.FromRelease(info, StackInfo.Version, _settings.Reminder);
             manual |= _trayFeedback.Pending;
+            viewRequested |= _trayFeedback.ReviewRequested;
             if (manual && _settings.Reminder is { } available)
             {
                 // An explicit check can reveal a previously snoozed release.
@@ -538,7 +539,8 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
-            ReportTrayResult(TrayUpdateFeedback.Available(info.Version), false);
+            if (viewRequested) _trayFeedback.Complete();
+            else ReportTrayResult(TrayUpdateFeedback.Available(info.Version), false);
             if (origin != null && !origin.IsVisible) return;
             origin?.SetUpdateStatus("");
             if (!viewRequested) return;
@@ -670,7 +672,7 @@ public sealed class AppHost : IDisposable
     private void RevealEditor()
     {
         // A queued Left event can arrive after the user returned to the game.
-        if (_closing || _exitAfterSave || _editor != null || !_save.NeedsEditor || _games?.IsInFront() == true)
+        if (_closing || _exitAfterSave || _editor != null || !_settings.AutoOpenEditor || !_save.NeedsEditor || _games?.IsInFront() == true)
             return;
         OpenClips(automatic: true);
     }
@@ -833,7 +835,7 @@ public sealed class AppHost : IDisposable
         if (_closing || _exitAfterSave)
             return;
         if (!_save.TryBegin(character != null, detected ?? Environment.TickCount64,
-                            _settings.DeathPostRollSeconds, _editor != null))
+                            _settings.DeathPostRollSeconds, _editor != null, _settings.AutoOpenEditor))
         {
             if (character == null || !_save.IsDeath)
                 Balloon("Still saving the last clip.");
@@ -1168,26 +1170,34 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    private static System.Drawing.Icon TrayIcon()
+    private static System.Drawing.Icon TrayIcon(bool badge)
     {
-        if (_icon != null)
-            return _icon;
         var info = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/RipClipShip;component/Assets/icon.png", UriKind.Absolute));
         using var source = new System.Drawing.Bitmap(info!.Stream);
         var size = Math.Max(GetSystemMetrics(49), 32);
-        _iconBitmap = new System.Drawing.Bitmap(size, size);
-        using (var graphics = System.Drawing.Graphics.FromImage(_iconBitmap))
+        using var bitmap = new System.Drawing.Bitmap(size, size);
+        using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
         {
             graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
             graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
             graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
             graphics.Clear(System.Drawing.Color.Transparent);
             graphics.DrawImage(source, new System.Drawing.Rectangle(0, 0, size, size));
+            if (badge)
+            {
+                using var amber = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 180, 68));
+                graphics.FillEllipse(System.Drawing.Brushes.Black, size * .50f, 0, size * .50f, size * .50f);
+                graphics.FillEllipse(amber, size * .56f, size * .06f, size * .38f, size * .38f);
+            }
         }
 
-        _icon = System.Drawing.Icon.FromHandle(_iconBitmap.GetHicon());
-        return _icon;
+        var handle = bitmap.GetHicon();
+        try { return (System.Drawing.Icon)System.Drawing.Icon.FromHandle(handle).Clone(); }
+        finally { DestroyIcon(handle); }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr handle);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);

@@ -61,6 +61,8 @@ public partial class EditorWindow : ToolWindow
     private CancellationTokenSource? _selection;
     private readonly SemaphoreSlim _previewSlot = new(1);
     private CancellationTokenSource? _preview;
+    private bool _reducedPreview;
+    private PreviewSession? _session;
     private PreviewPlayback? _playback;
     private ClipMetadata? _metadata;
     private bool _closed;
@@ -89,17 +91,14 @@ public partial class EditorWindow : ToolWindow
         };
         Deactivated += (_, _) =>
         {
-            _prepareTimer.Stop();
             if (_playing) SetPaused();
-            // Do not compete with the game for the hardware encoder. A user-requested
-            // export disables CopyButton until publication and must always finish.
-            if (_discord?.Preparing == true && CopyButton.IsEnabled) DiscardPreparation();
+            SuspendPreparation();
         };
         _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _scrub.Tick += (_, _) =>
         {
-            // Keep only the latest slider position while a frame is decoding.
-            if (_previewSlot.CurrentCount == 0) return;
+            // While dragging, finish one still before decoding the latest position.
+            if (_preview != null || _previewSlot.CurrentCount == 0) return;
             _scrub.Stop();
             ApplySeek();
         };
@@ -410,6 +409,8 @@ public partial class EditorWindow : ToolWindow
             _sourceBytes = _openedStamp.Bytes;
             _out = _duration = info.Duration;
             _metadata = info;
+            if (_encoder == EncoderKind.Nvenc)
+                _session = new PreviewSession(_ffmpeg, master, info);
             card.Duration.Text = Clock(_duration);
             SetTracks(info.Tracks);
             RestoreEdit();
@@ -471,6 +472,11 @@ public partial class EditorWindow : ToolWindow
         DiscardPreparation();
         SetPaused();
         _metadata = null;
+        if (_session is { } previous)
+        {
+            _session = null;
+            _ = ReleaseSession(previous);
+        }
         _selection?.Cancel();
         _selection?.Dispose();
         _selection = null;
@@ -478,6 +484,14 @@ public partial class EditorWindow : ToolWindow
         _drag = 0;
         Timeline.ReleaseMouseCapture();
         Poster.Source = null;
+    }
+
+    private async Task ReleaseSession(PreviewSession session)
+    {
+        // Never free a decoder while the worker is reading or waiting for the UI.
+        await _previewSlot.WaitAsync().ConfigureAwait(false);
+        try { await Task.Run(session.Dispose).ConfigureAwait(false); }
+        finally { _previewSlot.Release(); }
     }
 
     private void CancelPreview()
@@ -534,9 +548,11 @@ public partial class EditorWindow : ToolWindow
         if (_playing)
         {
             SetPaused();
+            SchedulePreparation();
             return;
         }
 
+        SuspendPreparation();
         _playing = true;
         PlayButton.Content = "Pause";
         ApplySeek();
@@ -558,14 +574,15 @@ public partial class EditorWindow : ToolWindow
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_selection.Token);
         _preview = request;
         var token = request.Token;
-        var playback = _playback = new PreviewPlayback(_ffmpeg, _master, info, _encoder, SelectedAudio());
+        var playback = _playback = new PreviewPlayback(_ffmpeg, _master, info, _encoder, SelectedAudio(), _reducedPreview, _session);
         try
         {
-            var (width, height) = PreviewDecoder.Size(info, still);
+            var (width, height) = PreviewDecoder.Size(info, still, _reducedPreview);
             void Present(byte[] pixels, double position) => Dispatcher.Invoke(() =>
             {
                 token.ThrowIfCancellationRequested();
-                if (Poster.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
+                if (Poster.Source is not WriteableBitmap bitmap ||
+                    bitmap.PixelWidth != width || bitmap.PixelHeight != height)
                 {
                     bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
                     Poster.Source = bitmap;
@@ -579,15 +596,17 @@ public partial class EditorWindow : ToolWindow
                 }
             }, DispatcherPriority.Render, token);
 
-            await _previewSlot.WaitAsync(token);
-            try
+            // Release on the worker even if the window dispatcher is closing.
+            await Task.Run(async () =>
             {
-                await Task.Run(() => playback.Run(start, end, still, Present, token), token);
-            }
-            finally
-            {
-                _previewSlot.Release();
-            }
+                await _previewSlot.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    playback.Run(start, end, still, Present, token);
+                }
+                finally { _previewSlot.Release(); }
+            }, token);
         }
         catch (Exception ex)
         {
@@ -644,6 +663,11 @@ public partial class EditorWindow : ToolWindow
 
     internal void SetSharing(AppSettings settings)
     {
+        if (_reducedPreview != settings.ReducedPreview)
+        {
+            _reducedPreview = settings.ReducedPreview;
+            if (_metadata != null && _selection != null) ApplySeek();
+        }
         if (_keepExports != settings.SaveDiscordExports || _saveFolder != settings.SaveFolder)
         {
             DiscardPreparation();
@@ -672,15 +696,16 @@ public partial class EditorWindow : ToolWindow
     {
         if (_duration <= 0 || !Timeline.CaptureMouse())
             return;
-        var x = e.GetPosition(Timeline).X;
+        BeginScrub(e.GetPosition(Timeline).X);
+    }
+
+    internal void BeginScrub(double x)
+    {
+        SuspendPreparation();
         _drag = Hit(x);
         if (_drag == 0)
             _drag = 3;
-        if (_drag == 3)
-        {
-            CancelPreview();
-            _prepareTimer.Stop();
-        }
+        if (_drag == 3) CancelPreview();
         else
         {
             SetPaused();
@@ -706,16 +731,15 @@ public partial class EditorWindow : ToolWindow
         Timeline.ReleaseMouseCapture();
     }
 
-    private void OnTimelineLostCapture(object sender, MouseEventArgs e)
+    private void OnTimelineLostCapture(object sender, MouseEventArgs e) => EndScrub();
+
+    internal void EndScrub()
     {
         if (_drag == 0)
             return;
         _drag = 0;
-        // Resolve the final position after the in-flight still, if any.
-        if (_previewSlot.CurrentCount != 0)
-            ApplySeek();
-        else
-            _scrub.Start();
+        if (_previewSlot.CurrentCount != 0) ApplySeek();
+        else _scrub.Start();
         SchedulePreparation();
     }
 
@@ -733,7 +757,7 @@ public partial class EditorWindow : ToolWindow
         return 0;
     }
 
-    private void MoveHandle(double x)
+    internal void MoveHandle(double x)
     {
         var width = Math.Max(1, Timeline.ActualWidth);
         var seconds = Math.Clamp(x / width * _duration, 0, _duration);
@@ -751,7 +775,7 @@ public partial class EditorWindow : ToolWindow
             3 => seconds,
             _ => _in,
         };
-        _scrub.Start();
+        if (!_scrub.IsEnabled) _scrub.Start();
         if (_drag != 3)
         {
             StatusText.Text = "";
@@ -862,6 +886,16 @@ public partial class EditorWindow : ToolWindow
     private FileStamp _openedStamp;
     private readonly DispatcherTimer _prepareTimer = new() { Interval = TimeSpan.FromMilliseconds(750) };
 
+    // Explicit Copy owns its job until publication. Keep completed work reusable.
+    private void SuspendPreparation()
+    {
+        _prepareTimer.Stop();
+        if (_discord?.Preparing == true && CopyButton.IsEnabled) DiscardPreparation();
+    }
+
+    internal static bool CanPrepare(bool playing, bool dragging, bool copying) =>
+        !playing && !dragging && !copying;
+
     private void DiscardPreparation()
     {
         _prepareTimer.Stop();
@@ -890,7 +924,7 @@ public partial class EditorWindow : ToolWindow
         var job = CurrentPreparation();
         // Browsing a long recording shouldn't start a full transcode.
         if (job.Request.Direct && StatusText.Text.Length == 0) StatusText.Text = "Ready to copy.";
-        if (job.Request.Direct || (job.Request.Whole && _duration > 60 &&
+        if (!CanPrepare(_playing, _drag != 0, !CopyButton.IsEnabled) || job.Request.Direct || (job.Request.Whole && _duration > 60 &&
             job.Request.Stamp.Bytes > job.Request.Cap)) return;
         _prepareTimer.Start();
     }
@@ -899,7 +933,7 @@ public partial class EditorWindow : ToolWindow
     {
         _prepareTimer.Stop();
         if (!IsActive || WindowState == WindowState.Minimized ||
-            _discord is not { } job || _drag != 0 || !CopyButton.IsEnabled) return;
+            _discord is not { } job || !CanPrepare(_playing, _drag != 0, !CopyButton.IsEnabled)) return;
         try
         {
             if (StatusText.Text.Length == 0) StatusText.Text = Preparing;

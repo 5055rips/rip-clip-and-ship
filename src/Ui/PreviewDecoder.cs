@@ -64,12 +64,12 @@ internal sealed class PreviewDecoder : IDisposable
 
     private static string Seconds(double seconds) => seconds.ToString("0.000###", CultureInfo.InvariantCulture);
 
-    internal static (int Width, int Height) Size(ClipMetadata info, bool still = false)
+    internal static (int Width, int Height) Size(ClipMetadata info, bool still = false, bool reduced = false)
     {
         if (info.Width < 2 || info.Height < 2)
             throw new FfmpegException("Could not read the video dimensions.");
-        var maxWidth = still ? 640d : 1280d;
-        var maxHeight = still ? 360d : 720d;
+        var maxWidth = still ? 640d : reduced ? 960d : 1280d;
+        var maxHeight = still ? 360d : reduced ? 540d : 720d;
         var scale = Math.Min(1, Math.Min(maxWidth / info.Width, maxHeight / info.Height));
         int Even(int pixels) => Math.Max(2, (int)Math.Round(pixels * scale / 2) * 2);
         return (Even(info.Width), Even(info.Height));
@@ -79,9 +79,9 @@ internal sealed class PreviewDecoder : IDisposable
     // preview cadence. Neither this cap nor the display size affects exports.
     internal const int Fps = 30;
 
-    internal static List<string> Video(string file, ClipMetadata info, EncoderKind gpu, double start, bool still)
+    internal static List<string> Video(string file, ClipMetadata info, EncoderKind gpu, double start, bool still, bool reduced = false)
     {
-        var (width, height) = Size(info, still);
+        var (width, height) = Size(info, still, reduced);
         var args = new List<string> { "-nostdin", "-v", "error", "-ss", Seconds(start) };
         if (!still && gpu == EncoderKind.Nvenc)
             args.AddRange(["-c:v", info.IsAv1 ? "av1_cuvid" : "h264_cuvid", "-resize", $"{width}x{height}"]);

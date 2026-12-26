@@ -8,6 +8,8 @@ public sealed class AppSettings
     internal static bool IsWindows10(Version version) =>
         version is { Major: 10, Minor: 0, Build: >= 10240 and < 22000 };
 
+    public bool ReducedPreview { get; set; }
+    public bool AutoOpenEditor { get; set; } = true;
     public bool StartMinimized { get; set; }
     public bool UseObs { get; set; } = IsWindows10(Environment.OSVersion.Version);
     public int BufferSeconds { get; set; } = 300;

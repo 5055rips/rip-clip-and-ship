@@ -12,7 +12,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>RipClipShip</RootNamespace>
     <AssemblyName>RipClipShip</AssemblyName>
-    <Version>0.1.43</Version>
+    <Version>0.2.0</Version>
     <Product>Rip Clip &amp; Ship</Product>
     <Description>Replay buffer, trim, and a Discord-sized copy.</Description>
     <ApplicationTitle>Rip Clip &amp; Ship</ApplicationTitle>

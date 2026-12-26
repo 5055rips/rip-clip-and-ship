@@ -5,16 +5,25 @@ internal sealed class TrayUpdateFeedback
 {
     public bool Pending { get; private set; }
 
-    public void Request() => Pending = true;
+    public bool ReviewRequested { get; private set; }
+
+    public void Request(bool review = false)
+    {
+        Pending = true;
+        ReviewRequested |= review;
+    }
 
     public bool Complete()
     {
         bool notify = Pending;
-        Pending = false;
+        Pending = ReviewRequested = false;
         return notify;
     }
 
     public const string Command = "Check for updates";
+
+    public static string MenuText(UpdateReminder? reminder) =>
+        reminder == null ? Command : $"Review update (v{reminder.Version})…";
 
     public static string Current(string version) => $"You're running the latest version (v{version}).";
 

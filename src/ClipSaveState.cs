@@ -12,7 +12,7 @@ internal sealed class ClipSaveState
     public bool NeedsEditor => _autoOpen || _deferred.Count != 0;
     public IReadOnlyList<(string Path, double Seconds)> Deferred => _deferred;
 
-    public bool TryBegin(bool death, long startedAt, int postRollSeconds, bool editorOpen)
+    public bool TryBegin(bool death, long startedAt, int postRollSeconds, bool editorOpen, bool autoOpen = true)
     {
         // Reserve the same slot for post-roll and remux. A second request must
         // neither take over the countdown nor clear it on its way out.
@@ -22,14 +22,16 @@ internal sealed class ClipSaveState
         Active = true;
         IsDeath = death;
         _deadline = startedAt + (death ? Math.Clamp(postRollSeconds, 0, 15) * 1000 : 0);
-        _autoOpen = !editorOpen;
+        _autoOpen = autoOpen && !editorOpen;
         return true;
     }
 
     public int RemainingMilliseconds(long now) => Active ? (int)Math.Max(0, _deadline - now) : 0;
     public int RemainingSeconds(long now) => (RemainingMilliseconds(now) + 999) / 1000;
 
-    public void EditorOpened()
+    public void EditorOpened() => CancelAutoOpen();
+
+    public void CancelAutoOpen()
     {
         // Closing a window the user already saw should not immediately reopen it.
         _autoOpen = false;

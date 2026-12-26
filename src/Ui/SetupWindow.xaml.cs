@@ -222,6 +222,8 @@ public partial class SetupWindow : ToolWindow
         return new AppSettings
         {
             SaveDiscordExports = _source.SaveDiscordExports,
+            ReducedPreview = _source.ReducedPreview,
+            AutoOpenEditor = _source.AutoOpenEditor,
             StartMinimized = _source.StartMinimized,
             // Existing cleanup consent only applies to the original folder.
             Cleanup = _source.SaveFolder == SaveFolderBox.Text.Trim() ? _source.Cleanup : new CleanupRules(),

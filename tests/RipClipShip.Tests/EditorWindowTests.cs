@@ -13,6 +13,15 @@ namespace RipClipShip.Tests;
 
 public class EditorWindowTests
 {
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, false, true, false)]
+    public void OnlyPrepareWhileIdle(bool playing, bool dragging, bool copying, bool expected) =>
+        Assert.Equal(expected, EditorWindow.CanPrepare(playing, dragging, copying));
+
     [NvencFact]
     public async Task ProgressReplacesTheEmptyStateAndSavingDoesNotInterruptQueuedPlay()
     {
@@ -98,6 +107,25 @@ public class EditorWindowTests
             tick.Stop();
             Assert.True(Canvas.GetLeft(editor.Playhead) > 15, editor.PreviewStatus.Text);
             Assert.IsType<WriteableBitmap>(editor.Poster.Source);
+            Click(editor.PlayButton);
+            editor.BeginScrub(120);
+            editor.PreviewStatus.Text = "Waiting for a frame";
+            var drag = new DispatcherFrame();
+            var motion = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
+            int moves = 0;
+            timer.Restart();
+            motion.Tick += (_, _) =>
+            {
+                editor.MoveHandle(120 + (++moves % 60) * 8);
+                drag.Continue = timer.ElapsedMilliseconds < 4000 &&
+                    (moves < 6 || editor.PreviewStatus.Text.Length > 0);
+            };
+            motion.Start();
+            Dispatcher.PushFrame(drag);
+            motion.Stop();
+            editor.EndScrub();
+            Assert.True(moves >= 6 && timer.ElapsedMilliseconds < 4000,
+                "The preview did not complete a frame during continuous dragging.");
             CheckSummary(editor);
             editor.ShowLibrary();
             Assert.Null(editor.Poster.Source);

@@ -23,6 +23,12 @@
 
 **Want to share a boss kill?** Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F9</kbd> or your custom hotkey to save a replay. By default, you can save up to the last five minutes of gameplay. The hotkey also works in other games you add to **Games & Autoclips**.
 
+**Prefer to edit later?** In **Settings → General**, turn off **Open the clip editor automatically**. Hotkey and death clips still save. Choose **Clips** in the tray menu when you're ready.
+
+**Updates** are checked on launch and every six hours. An orange dot on the tray icon means a release is available. Choose **Review update** to see the version and decide whether to install it. **Later** hides that release for 24 hours.
+
+**Editing on a busy GPU?** In Settings > General, enable **Use a lower-resolution preview** to cap the editor at 960 x 540. This does not change recordings or exports. On compatible NVIDIA systems the editor keeps a video decoder open across seeks. If unavailable, it uses the existing FFmpeg preview.
+
 ## From gameplay to Discord
 
 <p align="center">

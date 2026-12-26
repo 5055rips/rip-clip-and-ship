@@ -113,8 +113,17 @@
                         </Border>
                         <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
                             <StackPanel>
+                                <TextBlock Text="Clip editor" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <CheckBox x:Name="AutoOpenBox" Style="{StaticResource Switch}" Content="Open the clip editor automatically" />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="48,0,0,0" Text="After saving a clip, open the editor when you switch away from or close the game. When off, clips still save. Open Clips from the tray menu to edit them." />
+                                <CheckBox x:Name="ReducedPreviewBox" Style="{StaticResource Switch}" Margin="0,14,0,0" Content="Use a lower-resolution preview" />
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="48,0,0,0" Text="Limit the editor preview to 960 × 540 instead of 1280 × 720. Recording and export quality stay the same." />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
                                 <TextBlock Text="App updates" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                                <TextBlock Style="{StaticResource MutedText}" Text="Checks for updates every 6 hours." />
+                                <TextBlock Style="{StaticResource MutedText}" Text="Checks on launch and every 6 hours while running." />
                                 <Button HorizontalAlignment="Left" x:Name="UpdateButton" Content="Check for updates" Margin="0,0,8,0" Click="OnCheckUpdates" />
                                 <TextBlock x:Name="UpdateStatus" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite" />
                                 <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="#30271C" BorderBrush="#93662E" BorderThickness="1" CornerRadius="6" Padding="14,11" Margin="0,12,0,0">
@@ -125,7 +134,7 @@
                                         </DockPanel>
                                         <TextBlock x:Name="UpdateSummary" TextWrapping="Wrap" Margin="0,5,0,0" />
                                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                            <Button x:Name="ViewUpdateButton" Content="View update" Style="{StaticResource PrimaryButton}" Click="OnCheckUpdates" />
+                                            <Button x:Name="ViewUpdateButton" Content="Review update" Style="{StaticResource PrimaryButton}" Click="OnCheckUpdates" />
                                             <Button x:Name="LaterButton" Content="Later" Margin="8,0,0,0" Click="OnSnoozeUpdate" ToolTip="Remind me in 24 hours" />
                                         </StackPanel>
                                     </StackPanel>

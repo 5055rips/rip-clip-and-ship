@@ -14,6 +14,22 @@ namespace RipClipShip.Tests;
 
 public class PreviewPlaybackTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(1920,1080,960,540)]
+    [InlineData(3440,1440,960,402)]
+    [InlineData(320,180,320,180)]
+    public void SmallerPreviewUsesMatchingDecoderAndBitmap(int w, int h, int x, int y)
+    {
+        var info = new ClipMetadata(40, "av1", [], w, h);
+        Assert.Equal((x,y), PreviewDecoder.Size(info, reduced: true));
+        foreach (var gpu in new[] { EncoderKind.Nvenc, EncoderKind.Amf, EncoderKind.None })
+        {
+            var args = PreviewDecoder.Video("clip", info, gpu, 0, false, reduced: true);
+            Assert.Contains(args, arg => arg.Contains($"scale={x}:{y}:"));
+            if (gpu == EncoderKind.Nvenc) Assert.Contains($"{x}x{y}", args);
+        }
+    }
+
     [Fact]
     public void DirectVideoSeeksBeforeInputAndCapsBothDimensionsWithoutEncoding()
     {
@@ -109,6 +125,26 @@ public class PreviewPlaybackTests(ITestOutputHelper output)
                 Assert.True(last >= 4.35);
                 Assert.True(elapsed.ElapsedMilliseconds >= 490);
             }
+            // Repeated, reverse and cancelled seeks must all leave the same decoder usable.
+            using (var session = new PreviewSession(ffmpeg, master, info))
+            {
+                var pixels = new byte[320 * 180 * 4];
+                foreach (var time in new[] { 0d, 4, 1, 1.2, 4, 0 })
+                {
+                    Assert.True(session.Read(time, true, false, pixels, cancel.Token), session.Failure);
+                    Assert.Equal(time < 3, pixels[2] > pixels[0]);
+                }
+                Assert.Throws<OperationCanceledException>(() =>
+                    session.Read(1, true, false, pixels, new CancellationToken(true)));
+                Assert.True(session.Read(4, true, false, pixels, cancel.Token), session.Failure);
+                Assert.Equal(1, session.Opens);
+            }
+            using (var unavailable = new PreviewSession(Path.Combine(temp.FullName, "ffmpeg.exe"), master, info))
+            {
+                var fallbackPlay = new PreviewPlayback(ffmpeg, master, info, EncoderKind.Nvenc, [], session: unavailable);
+                fallbackPlay.Run(4, 4.15, false, (frame, _) => Assert.True(frame[0] > frame[2]), cancel.Token);
+                Assert.NotNull(unavailable.Failure);
+            }
             Assert.Single(temp.GetFiles());
         }
         finally { temp.Delete(true); }
@@ -121,6 +157,50 @@ public class PreviewPlaybackTests(ITestOutputHelper output)
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RIPCLIPSHIP_TEST_CLIP")))
                 Skip = "Set RIPCLIPSHIP_TEST_CLIP and RIPCLIPSHIP_TEST_FFMPEG to time a local recording with muted audio output.";
         }
+    }
+
+    [LocalClipFact]
+    public void PersistentDecoderMatchesProcessAtSeekTargets()
+    {
+        var file = Environment.GetEnvironmentVariable("RIPCLIPSHIP_TEST_CLIP")!;
+        var ff = NvencFactAttribute.Ffmpeg;
+        var info = AudioTracks.Inspect(ff, FfmpegLocator.ProbeBeside(ff), file);
+        using var session = new PreviewSession(ff, file, info);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        foreach (var reduced in new[] { false, true })
+        {
+            var (width,height) = PreviewDecoder.Size(info, reduced: reduced);
+            var pixels = new byte[width * height * 4];
+            foreach (var fraction in new[] { 0.0, 0.7, 0.3 })
+            {
+                var t = Math.Floor(info.Duration * fraction);
+                Assert.True(session.Read(t, true, reduced, pixels, cancel.Token), session.Failure);
+                var reference = new PreviewPlayback(ff, file, info, EncoderKind.Nvenc, [], reduced);
+                reference.Run(t, t + 0.02, false, (frame, _) =>
+                    Assert.True(pixels.AsSpan().SequenceEqual(frame.AsSpan(0, pixels.Length))), cancel.Token);
+            }
+        }
+        Assert.Equal(PreviewDecoder.Size(info) == PreviewDecoder.Size(info, reduced: true) ? 1 : 2, session.Opens);
+    }
+
+    [LocalClipFact]
+    public void ReducedPreviewDecodesAtTheRequestedSize()
+    {
+        var file = Environment.GetEnvironmentVariable("RIPCLIPSHIP_TEST_CLIP")!;
+        var ff = NvencFactAttribute.Ffmpeg;
+        var info = AudioTracks.Inspect(ff, FfmpegLocator.ProbeBeside(ff), file);
+        var (w,h) = PreviewDecoder.Size(info, reduced: true);
+        var bitmap = new WriteableBitmap(w,h,96,96,PixelFormats.Bgr32,null);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var count = 0;
+        new PreviewPlayback(ff,file,info,EncoderKind.Nvenc,[],reduced: true)
+            .Run(0,1,false,(frame, position) =>
+            {
+                bitmap.WritePixels(new Int32Rect(0,0,w,h),frame,w*4,0);
+                count++;
+            },cancel.Token);
+        output.WriteLine($"Reduced preview {w}x{h}, {count} frames");
+        Assert.InRange(count,24,30);
     }
 
     [LocalClipFact]

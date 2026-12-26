@@ -111,6 +111,8 @@ public partial class SettingsWindow : ToolWindow
             StartupBox.IsEnabled = false;
             StartupBox.ToolTip = ex.Message;
         }
+        ReducedPreviewBox.IsChecked = settings.ReducedPreview;
+        AutoOpenBox.IsChecked = settings.AutoOpenEditor;
         StartMinimizedBox.IsChecked = settings.StartMinimized;
         KeepExports.IsChecked = settings.SaveDiscordExports;
         InitializeStorage(settings);
@@ -361,6 +363,8 @@ public partial class SettingsWindow : ToolWindow
         var next = new AppSettings
         {
             SaveDiscordExports = KeepExports.IsChecked == true,
+            ReducedPreview = ReducedPreviewBox.IsChecked == true,
+            AutoOpenEditor = AutoOpenBox.IsChecked == true,
             StartMinimized = StartMinimizedBox.IsChecked == true,
             UseObs = CaptureMethod.UseObs,
             SaveFolder = SaveFolderBox.Text.Trim(),

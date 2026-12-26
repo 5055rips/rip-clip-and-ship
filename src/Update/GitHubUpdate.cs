@@ -66,9 +66,9 @@ public static class UpdateCheck
         return !string.Equals(ignored?.Trim(), latest.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool Due(string? lastUtc, DateTime now)
+    public static bool Due(string? lastUtc, DateTime now, bool launch = false)
     {
-        if (string.IsNullOrWhiteSpace(lastUtc))
+        if (launch || string.IsNullOrWhiteSpace(lastUtc))
             return true;
         if (!DateTime.TryParse(lastUtc, null, System.Globalization.DateTimeStyles.RoundtripKind, out var last))
             return true;

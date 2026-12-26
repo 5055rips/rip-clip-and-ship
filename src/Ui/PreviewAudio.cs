@@ -92,7 +92,13 @@ internal sealed class PreviewAudio : IWaveProvider, IDisposable
             try { _stopped.Task.GetAwaiter().GetResult(); }
             catch (Exception) { /* Playback errors are reported by Position. */ }
         }
-        _output.Dispose();
-        _decoder.Dispose();
+        try { _output.Dispose(); }
+        catch (SEHException ex)
+        {
+            // Some drivers fail in waveOutClose after playback has stopped.
+            // Do not mask the playback result or leave the PCM process running.
+            Debug.WriteLine($"WaveOut close failed: {ex.Message}");
+        }
+        finally { _decoder.Dispose(); }
     }
 }

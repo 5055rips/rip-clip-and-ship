@@ -1,6 +1,6 @@
 # Third-party software
 
-Rip Clip & Ship runs FFmpeg as a separate process for recording and export. The experimental direct GPU path also loads the shared FFmpeg libraries dynamically through FFmpeg.AutoGen. Rip Clip & Ship is MIT licensed. The FFmpeg build keeps its own license.
+Rip Clip & Ship runs FFmpeg as a separate process for recording and export. NVIDIA preview playback and the experimental direct GPU path also load the shared FFmpeg libraries dynamically through FFmpeg.AutoGen. Rip Clip & Ship is MIT licensed. The FFmpeg build keeps its own license.
 
 ## FFmpeg
 
@@ -35,7 +35,7 @@ Game Capture can download OBS Studio 33.0.3 as a separate portable package after
 
 ## .NET
 
-The app targets the .NET 8 Windows runtime, which the user installs separately. It is not bundled.
+The self-contained Windows release includes the .NET 8 Windows Desktop runtime.
 
 ## Vortice.Direct3D11
 
@@ -69,7 +69,7 @@ SOFTWARE.
 
 ## FFmpeg.AutoGen
 
-Version 8.0.0 provides the FFmpeg bindings for direct NVIDIA encoding. Source on [GitHub](https://github.com/Ruslan-B/FFmpeg.AutoGen).
+Version 8.0.0 provides the FFmpeg bindings for NVIDIA preview decoding and direct encoding. Source on [GitHub](https://github.com/Ruslan-B/FFmpeg.AutoGen).
 
 MIT License
 
