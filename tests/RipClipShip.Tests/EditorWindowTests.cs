@@ -156,6 +156,10 @@ public class EditorWindowTests
             Assert.Empty(editor.StatusText.Text);
             Assert.Empty(editor.PreviewStatus.Text);
             Assert.True(editor.CopyButton.IsEnabled);
+            // A changed source must be validated on click without publishing to the clipboard.
+            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(-2));
+            Click(editor.CopyButton);
+            Assert.StartsWith("Copy failed: The recording changed", editor.StatusText.Text);
             editor.ShowLibrary();
             Assert.Null(editor.Poster.Source);
             Assert.Equal("Play", editor.PlayButton.Content);
@@ -181,7 +185,8 @@ public class EditorWindowTests
     {
         if (SoftwareFfmpeg == null) Assert.Equal("Original", editor.QualityText.Text);
         Assert.Equal("320 × 180", editor.ResolutionText.Text);
-        Assert.Equal("Up to 30 fps", editor.FpsText.Text);
+        // MPEG-4 requires conversion at the selected budget. H.264 can pass through.
+        Assert.Equal(SoftwareFfmpeg == null ? "Up to 30 fps" : "Up to 24 fps", editor.FpsText.Text);
         Assert.Equal(5, editor.QualityMeter.Children.Count);
         Assert.Equal(Visibility.Collapsed, editor.AudioLabel.Visibility);
         Assert.Equal(Visibility.Visible, editor.CustomHint.Visibility);

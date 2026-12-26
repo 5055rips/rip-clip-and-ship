@@ -693,7 +693,6 @@ public partial class EditorWindow : ToolWindow
 
     internal void BeginScrub(double x)
     {
-
         _drag = Hit(x);
         if (_drag == 0)
             _drag = 3;
