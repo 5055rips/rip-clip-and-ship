@@ -84,15 +84,9 @@ public partial class EditorWindow : ToolWindow
             SelectLimit(discordMegabytes);
         else
             SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
-        _prepareTimer.Tick += PrepareOnIdle;
-        Activated += (_, _) =>
-        {
-            if (!_closed && _selection != null && _discord?.Started != true) SchedulePreparation();
-        };
         Deactivated += (_, _) =>
         {
             if (_playing) SetPaused();
-            SuspendPreparation();
         };
         _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _scrub.Tick += (_, _) =>
@@ -548,11 +542,9 @@ public partial class EditorWindow : ToolWindow
         if (_playing)
         {
             SetPaused();
-            SchedulePreparation();
             return;
         }
 
-        SuspendPreparation();
         _playing = true;
         PlayButton.Content = "Pause";
         ApplySeek();
@@ -570,7 +562,7 @@ public partial class EditorWindow : ToolWindow
             _needle = _in;
         var start = Math.Min(_needle, Math.Max(0, _duration - 0.05));
         var end = _out;
-        PreviewStatus.Text = still ? "Loading frame…" : "Starting playback…";
+        PreviewStatus.Text = "";
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_selection.Token);
         _preview = request;
         var token = request.Token;
@@ -701,7 +693,7 @@ public partial class EditorWindow : ToolWindow
 
     internal void BeginScrub(double x)
     {
-        SuspendPreparation();
+
         _drag = Hit(x);
         if (_drag == 0)
             _drag = 3;
@@ -740,7 +732,6 @@ public partial class EditorWindow : ToolWindow
         _drag = 0;
         if (_previewSlot.CurrentCount != 0) ApplySeek();
         else _scrub.Start();
-        SchedulePreparation();
     }
 
     private int Hit(double x)
@@ -824,7 +815,6 @@ public partial class EditorWindow : ToolWindow
         FpsText.Text = estimate.Fps > 0 ? $"Up to {estimate.Fps:0} fps" : "Original";
         BitrateText.Text = estimate.VideoBits > 0 ? $"{estimate.VideoBits / 1_000_000d:0.00} Mbps" : "Original";
         ShowQuality(estimate.Quality);
-        SchedulePreparation();
     }
 
     private void ShowLimitError(string message)
@@ -881,30 +871,19 @@ public partial class EditorWindow : ToolWindow
         Canvas.SetLeft(Playhead, Math.Clamp(_needle / _duration * width, 0, Math.Max(0, width - 2)));
     }
 
-    private const string Preparing = "Preparing in the background… You can keep editing.";
     private DiscordPreparation? _discord;
     private FileStamp _openedStamp;
-    private readonly DispatcherTimer _prepareTimer = new() { Interval = TimeSpan.FromMilliseconds(750) };
 
-    // Explicit Copy owns its job until publication. Keep completed work reusable.
-    private void SuspendPreparation()
-    {
-        _prepareTimer.Stop();
-        if (_discord?.Preparing == true && CopyButton.IsEnabled) DiscardPreparation();
-    }
-
-    internal static bool CanPrepare(bool playing, bool dragging, bool copying) =>
-        !playing && !dragging && !copying;
+    // Created exclusively by OnCopy. Keep a completed export for repeated copies.
+    internal bool HasCopyJob => _discord != null;
 
     private void DiscardPreparation()
     {
-        _prepareTimer.Stop();
-        if (StatusText.Text is "Ready to copy." or Preparing) StatusText.Text = "";
         _discord?.Dispose();
         _discord = null;
     }
 
-    private DiscordPreparation CurrentPreparation()
+    private DiscordPreparation GetCopyJob()
     {
         var tracks = _tracksKnown ? SelectedAudio() : null;
         var request = new DiscordRequest(_master, _openedStamp, _duration, _in, _out, _codec,
@@ -917,51 +896,18 @@ public partial class EditorWindow : ToolWindow
             _keepExports ? _saveFolder : DiscordCopies.Cache, temporary: !_keepExports);
     }
 
-    private void SchedulePreparation()
-    {
-        _prepareTimer.Stop();
-        if (_drag != 0 || _selection == null || _metadata == null || !CopyButton.IsEnabled) return;
-        var job = CurrentPreparation();
-        // Browsing a long recording shouldn't start a full transcode.
-        if (job.Request.Direct && StatusText.Text.Length == 0) StatusText.Text = "Ready to copy.";
-        if (!CanPrepare(_playing, _drag != 0, !CopyButton.IsEnabled) || job.Request.Direct || (job.Request.Whole && _duration > 60 &&
-            job.Request.Stamp.Bytes > job.Request.Cap)) return;
-        _prepareTimer.Start();
-    }
-
-    private async void PrepareOnIdle(object? sender, EventArgs e)
-    {
-        _prepareTimer.Stop();
-        if (!IsActive || WindowState == WindowState.Minimized ||
-            _discord is not { } job || !CanPrepare(_playing, _drag != 0, !CopyButton.IsEnabled)) return;
-        try
-        {
-            if (StatusText.Text.Length == 0) StatusText.Text = Preparing;
-            await job.Prepare();
-            if (_discord == job && CopyButton.IsEnabled && StatusText.Text == Preparing)
-                StatusText.Text = "Ready to copy.";
-        }
-        catch (Exception ex)
-        {
-            // A failed speculative attempt is retried on demand.
-            if (_discord == job && CopyButton.IsEnabled) DiscardPreparation();
-            Debug.WriteLine(ex.Message);
-        }
-    }
-
     private async void OnCopy(object sender, RoutedEventArgs e)
     {
-        if (_selection == null || !CopyButton.IsEnabled || _duration <= 0 || _out <= _in)
+        if (_drag != 0 || _selection == null || !CopyButton.IsEnabled || _duration <= 0 || _out <= _in)
             return;
         EditorNav.IsEnabled = LimitLink.IsEnabled = false;
         var token = _selection.Token;
-        _prepareTimer.Stop();
         SetEditing(false);
         var elapsed = Stopwatch.StartNew();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         try
         {
-            var job = CurrentPreparation();
+            var job = GetCopyJob();
             StatusText.Text = job.Status(elapsed.Elapsed);
             timer.Tick += (_, _) =>
             {

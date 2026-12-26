@@ -105,7 +105,7 @@ public partial class SettingsWindow : ToolWindow
             CaptureBorderHelp.Visibility = Visibility.Collapsed;
 
         MarkChoices();
-        try { StartupBox.IsChecked = _startup = DesktopShortcut.Startup.Exists; }
+        try { StartupBox.IsChecked = _startup = DesktopShortcut.Startup.StartupEnabled; }
         catch (Exception ex)
         {
             StartupBox.IsEnabled = false;

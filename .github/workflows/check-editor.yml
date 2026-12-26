@@ -1,0 +1,28 @@
+name: Check editor and Windows startup
+on:
+  push:
+    paths:
+      - 'src/DesktopShortcut.cs'
+      - 'src/Ui/EditorWindow*'
+      - 'src/Ui/SettingsWindow.xaml.cs'
+      - 'tests/RipClipShip.Tests/*ShortcutTests.cs'
+      - 'tests/RipClipShip.Tests/EditorWindowTests.cs'
+      - '.github/workflows/check-editor.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Fetch pinned FFmpeg
+        shell: pwsh
+        run: ./tools/fetch-ffmpeg.ps1
+      - name: Test software playback, trimming, shortcuts and updates
+        shell: pwsh
+        run: |
+          $env:RIPCLIPSHIP_EDITOR_FFMPEG = (Resolve-Path third_party/ffmpeg/ffmpeg.exe).Path
+          dotnet test tests/RipClipShip.Tests -c Release --filter "FullyQualifiedName~EditorWindowTests|FullyQualifiedName~DesktopShortcutTests|FullyQualifiedName~StartupSettingsTests|FullyQualifiedName~LaunchAndEditorTests|FullyQualifiedName~Update|FullyQualifiedName~DiscordEstimateTests" --logger "console;verbosity=normal"

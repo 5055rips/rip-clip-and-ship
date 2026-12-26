@@ -56,5 +56,50 @@ public sealed class DesktopShortcutTests : IDisposable
         Assert.True(App.Exists);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StartupRecognizesEarlierInstallAndRepairsOnlyMissingTargets(bool moved)
+    {
+        var links = Path.Combine(folder, "Startup");
+        string Install(string name)
+        {
+            var app = Path.Combine(Directory.CreateDirectory(Path.Combine(folder, name)).FullName, "RipClipShip.exe");
+            File.WriteAllText(app, name);
+            return app;
+        }
+        var original = Install("previous");
+        var old = new DesktopShortcut(links, original, folder);
+        var current = new DesktopShortcut(links, Install("current"), folder);
+        old.SetStartup(true);
+        if (moved) File.Delete(original);
+        Assert.True(current.StartupEnabled);
+        current.RepairMovedStartup();
+        current.SetStartup(true);
+        Assert.True(current.StartupEnabled);
+        Assert.Equal(moved, current.Exists);
+        Assert.Single(Directory.GetFiles(links, "*.lnk"));
+        current.SetStartup(false);
+        Assert.False(File.Exists(current.Link));
+        current.RepairMovedStartup();
+        Assert.False(current.StartupEnabled);
+        current.SetStartup(true);
+        Assert.True(current.Exists);
+    }
+
+    [Fact]
+    public void UnrelatedStartupTargetIsPreserved()
+    {
+        App.Create();
+        var path = Path.Combine(folder, "RipClipShip.exe");
+        File.WriteAllText(path, "test");
+        var current = new DesktopShortcut(folder, path, folder);
+        Assert.False(current.StartupEnabled);
+        current.RepairMovedStartup();
+        current.SetStartup(false);
+        Assert.Throws<IOException>(() => current.SetStartup(true));
+        Assert.True(App.Exists);
+    }
+
     public void Dispose() => Directory.Delete(folder, true);
 }

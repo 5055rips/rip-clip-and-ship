@@ -13,25 +13,28 @@ namespace RipClipShip.Tests;
 
 public class EditorWindowTests
 {
-    [Theory]
-    [InlineData(false, false, false, true)]
-    [InlineData(true, false, false, false)]
-    [InlineData(false, true, false, false)]
-    [InlineData(true, true, false, false)]
-    [InlineData(false, false, true, false)]
-    public void OnlyPrepareWhileIdle(bool playing, bool dragging, bool copying, bool expected) =>
-        Assert.Equal(expected, EditorWindow.CanPrepare(playing, dragging, copying));
+    // The editor also runs on Windows CI without a hardware encoder.
+    private static string? SoftwareFfmpeg => Environment.GetEnvironmentVariable("RIPCLIPSHIP_EDITOR_FFMPEG");
 
-    [NvencFact]
+    public sealed class EditorFactAttribute : FactAttribute
+    {
+        public EditorFactAttribute()
+        {
+            if (SoftwareFfmpeg == null && !File.Exists(NvencFactAttribute.Ffmpeg))
+                Skip = "Set RIPCLIPSHIP_EDITOR_FFMPEG or RIPCLIPSHIP_TEST_FFMPEG.";
+        }
+    }
+
+    [EditorFact]
     public async Task ProgressReplacesTheEmptyStateAndSavingDoesNotInterruptQueuedPlay()
     {
         var temp = Directory.CreateTempSubdirectory("rip-editor-");
-        var ffmpeg = NvencFactAttribute.Ffmpeg;
+        var ffmpeg = SoftwareFfmpeg ?? NvencFactAttribute.Ffmpeg;
         var file = Path.Combine(temp.FullName, "clip.mp4");
         try
         {
             FfmpegRun.Run(ffmpeg, ["-v", "error", "-nostdin", "-f", "lavfi", "-i",
-                "testsrc2=s=320x180:r=30:d=8", "-c:v", "h264_nvenc", file]);
+                "testsrc2=s=320x180:r=30:d=8", "-c:v", SoftwareFfmpeg == null ? "h264_nvenc" : "mpeg4", file]);
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var thread = new Thread(() =>
             {
@@ -44,7 +47,7 @@ public class EditorWindowTests
             }) { IsBackground = true };
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
-            await done.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await done.Task.WaitAsync(TimeSpan.FromSeconds(35));
         }
         finally { temp.Delete(true); }
     }
@@ -55,7 +58,7 @@ public class EditorWindowTests
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         app.Resources.Source = new Uri("/RipClipShip;component/Ui/Theme.xaml", UriKind.Relative);
-        var editor = new EditorWindow(ffmpeg, FfmpegLocator.ProbeBeside(ffmpeg), EncoderKind.Nvenc, 20, Path.GetDirectoryName(file)!);
+        var editor = new EditorWindow(ffmpeg, FfmpegLocator.ProbeBeside(ffmpeg), SoftwareFfmpeg == null ? EncoderKind.Nvenc : EncoderKind.None, 20, Path.GetDirectoryName(file)!);
         try
         {
             editor.ShowProcessing(8);
@@ -109,7 +112,15 @@ public class EditorWindowTests
             Assert.IsType<WriteableBitmap>(editor.Poster.Source);
             Click(editor.PlayButton);
             editor.BeginScrub(120);
-            editor.PreviewStatus.Text = "Waiting for a frame";
+            byte[] Snapshot()
+            {
+                var image = Assert.IsType<WriteableBitmap>(editor.Poster.Source);
+                var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
+                image.CopyPixels(pixels, image.PixelWidth * 4, 0);
+                return pixels;
+            }
+            var initial = Snapshot();
+            bool sawStatus = false;
             var drag = new DispatcherFrame();
             var motion = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
             int moves = 0;
@@ -117,8 +128,9 @@ public class EditorWindowTests
             motion.Tick += (_, _) =>
             {
                 editor.MoveHandle(120 + (++moves % 60) * 8);
+                sawStatus |= editor.PreviewStatus.Text.Length != 0 || editor.StatusText.Text.Length != 0;
                 drag.Continue = timer.ElapsedMilliseconds < 4000 &&
-                    (moves < 6 || editor.PreviewStatus.Text.Length > 0);
+                    (moves < 6 || Snapshot().SequenceEqual(initial));
             };
             motion.Start();
             Dispatcher.PushFrame(drag);
@@ -126,7 +138,24 @@ public class EditorWindowTests
             editor.EndScrub();
             Assert.True(moves >= 6 && timer.ElapsedMilliseconds < 4000,
                 "The preview did not complete a frame during continuous dragging.");
+            Assert.False(sawStatus);
             CheckSummary(editor);
+            editor.BeginScrub(0);
+            editor.MoveHandle(180);
+            editor.EndScrub();
+            editor.BeginScrub(800);
+            editor.MoveHandle(640);
+            editor.EndScrub();
+            var idle = new DispatcherFrame();
+            var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            settle.Tick += (_, _) => idle.Continue = false;
+            settle.Start();
+            Dispatcher.PushFrame(idle);
+            settle.Stop();
+            Assert.False(editor.HasCopyJob);
+            Assert.Empty(editor.StatusText.Text);
+            Assert.Empty(editor.PreviewStatus.Text);
+            Assert.True(editor.CopyButton.IsEnabled);
             editor.ShowLibrary();
             Assert.Null(editor.Poster.Source);
             Assert.Equal("Play", editor.PlayButton.Content);
@@ -150,7 +179,7 @@ public class EditorWindowTests
 
     private static void CheckSummary(EditorWindow editor)
     {
-        Assert.Equal("Original", editor.QualityText.Text);
+        if (SoftwareFfmpeg == null) Assert.Equal("Original", editor.QualityText.Text);
         Assert.Equal("320 × 180", editor.ResolutionText.Text);
         Assert.Equal("Up to 30 fps", editor.FpsText.Text);
         Assert.Equal(5, editor.QualityMeter.Children.Count);

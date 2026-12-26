@@ -110,6 +110,8 @@ public sealed class AppHost : IDisposable
         _hotkey.Pressed += () => _ = SaveClip(null);
         ClipCue.Warmup();
         BuildTray();
+        try { DesktopShortcut.Startup.RepairMovedStartup(); }
+        catch (Exception ex) { Log("Could not refresh the startup shortcut: " + ex.Message); }
         if (!_hotkey.Register(_settings.Hotkey))
             Balloon("Hotkey is already in use.");
 

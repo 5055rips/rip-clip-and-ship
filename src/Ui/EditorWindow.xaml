@@ -243,18 +243,8 @@
         </Border>
         <Button x:Name="CopyButton" Grid.Row="6" Style="{StaticResource PrimaryButton}" Content="Copy for Discord" Click="OnCopy"
                 ToolTip="Copy the exported video to the clipboard, then press Ctrl+V in Discord."/>
-        <TextBlock x:Name="StatusText" Grid.Row="7" Foreground="{StaticResource Text}" TextWrapping="Wrap">
-            <TextBlock.Style>
-                <Style TargetType="TextBlock">
-                    <Setter Property="Margin" Value="0,8,0,0"/>
-                    <Style.Triggers>
-                        <Trigger Property="Text" Value="">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                        </Trigger>
-                    </Style.Triggers>
-                </Style>
-            </TextBlock.Style>
-        </TextBlock>
+        <TextBlock x:Name="StatusText" Grid.Row="7" Margin="0,8,0,0" MinHeight="18"
+                   Foreground="{StaticResource Text}" TextWrapping="Wrap"/>
         </Grid>
         </Grid>
         <Grid x:Name="Confirm" Visibility="Collapsed" Background="#B3000000" MouseLeftButtonDown="OnDeleteBackdrop">
