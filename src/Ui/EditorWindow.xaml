@@ -105,7 +105,6 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,12">
             <StackPanel x:Name="EditorNav" DockPanel.Dock="Right" Orientation="Horizontal">
@@ -124,8 +123,24 @@
             </StackPanel>
             <Button Content="&#xE72B;" FontFamily="Segoe MDL2 Assets" Click="OnBack" ToolTip="Back to clip picker" AutomationProperties.Name="Back to clip picker"/>
             <TextBlock Text="Edit clip" FontSize="21" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="PreviewStatus" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <Grid Margin="12,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                           AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="PreviewStatus" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=StatusText}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
         </DockPanel>
         <Grid Grid.Row="1">
             <Border Background="#0C0C0C">
@@ -243,8 +258,6 @@
         </Border>
         <Button x:Name="CopyButton" Grid.Row="6" Style="{StaticResource PrimaryButton}" Content="Copy for Discord" Click="OnCopy"
                 ToolTip="Copy the exported video to the clipboard, then press Ctrl+V in Discord."/>
-        <TextBlock x:Name="StatusText" Grid.Row="7" Margin="0,8,0,0" MinHeight="18"
-                   Foreground="{StaticResource Text}" TextWrapping="Wrap"/>
         </Grid>
         </Grid>
         <Grid x:Name="Confirm" Visibility="Collapsed" Background="#B3000000" MouseLeftButtonDown="OnDeleteBackdrop">
