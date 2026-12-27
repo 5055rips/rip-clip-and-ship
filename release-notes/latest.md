@@ -1,7 +1,7 @@
-v0.2.3
+v0.3.0
 
-- Browse, edit and manage replays in one Clips window. Filter by game or clip type and select multiple clips to protect or delete.
-- Open large libraries faster. Detailed cards load as you scroll, and hover previews wait until you pause on a clip.
-- Right-click to rename a clip, open its folder or analyze recording health. Clips also detects files added or removed in the save folder.
-- Clips remembers your window size, sorting and filters.
-- Find App updates at the top of General. When an update is ready, look for a Windows notification or the update button in Clips and the editor.
+- Full-resolution H.264 and AV1 exports use faster presets on supported NVIDIA, AMD and Intel GPUs. If hardware decoding fails, the app retries with CPU decoding.
+- Settings now have one rolling backup. The app restores missing or damaged settings when a valid backup is available.
+- If AV1 is temporarily unavailable, the app uses H.264 for the session and keeps your AV1 preference.
+- Analyze clip now shows which encoder and decoding method the last Discord export used, including any fallback.
+- Automatic cleanup waits until recording stops. Folder refreshes can wait until the Clips window is active again.
