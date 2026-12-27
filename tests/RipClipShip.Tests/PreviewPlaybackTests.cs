@@ -14,6 +14,98 @@ namespace RipClipShip.Tests;
 
 public class PreviewPlaybackTests(ITestOutputHelper output)
 {
+    [EditorWindowTests.EditorFact]
+    public void ScrubbingReusesTheDecoderAndMatchesIndependentSeeks()
+    {
+        var ff = Environment.GetEnvironmentVariable("RIPCLIPSHIP_EDITOR_FFMPEG") ?? NvencFactAttribute.Ffmpeg;
+        if (!File.Exists(Path.Combine(Path.GetDirectoryName(ff)!, "avformat-62.dll"))) return;
+        var temp = Directory.CreateTempSubdirectory("rip-scrub-");
+        try
+        {
+            var file = Path.Combine(temp.FullName, "scrub.mp4");
+            FfmpegRun.Run(ff, ["-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                "testsrc2=s=320x180:r=30:d=4", "-c:v", "mpeg4", "-g", "30", file]);
+            var info = AudioTracks.Inspect(ff, FfmpegLocator.ProbeBeside(ff), file);
+            using var session = new PreviewSession(ff, file, info, preferHardware: false);
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var pixels = new byte[320 * 180 * 4];
+            foreach (int frame in new[] { 0, 1, 2, 95, 11, 119, 30, 30 })
+            {
+                var time = frame / 30d;
+                Assert.True(session.Read(time, true, false, pixels, cancel.Token, still: true), session.Failure);
+                var reference = new PreviewPlayback(ff, file, info, EncoderKind.None, []);
+                reference.Run(time, info.Duration, true, (expected, _) =>
+                {
+                    long delta = 0;
+                    for (int i = 0; i < pixels.Length; i++) delta += Math.Abs(pixels[i] - expected[i]);
+                    Assert.True(delta < pixels.Length * .5, $"Frame {frame} mean error {delta / (double)pixels.Length}");
+                }, cancel.Token);
+            }
+            Assert.Equal(1, session.Opens);
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false, 640, 360)]
+    [InlineData(true, 640, 360)]
+    public void DetailedStillsAreIndependentOfPlaybackQuality(bool reduced, int width, int height)
+    {
+        var info = new ClipMetadata(10, "h264", [], 1920, 1080, 60);
+        Assert.Equal((width, height), PreviewDecoder.Size(info, true, reduced));
+        Assert.Equal((1280, 720), PreviewDecoder.Size(info, true, reduced, detail: true));
+        Assert.Equal(reduced ? (960, 540) : (1280, 720), PreviewDecoder.Size(info, false, reduced));
+        var args = PreviewDecoder.Video("clip", info, EncoderKind.None, 1, true, reduced, detail: true);
+        Assert.Contains(args, arg => arg.StartsWith("scale=1280:720:", StringComparison.Ordinal));
+    }
+
+    [EditorWindowTests.EditorFact]
+    public void DragAndReleaseReuseTheFrameInBothModes()
+    {
+        var ff = Environment.GetEnvironmentVariable("RIPCLIPSHIP_EDITOR_FFMPEG") ?? NvencFactAttribute.Ffmpeg;
+        if (!File.Exists(Path.Combine(Path.GetDirectoryName(ff)!, "avformat-62.dll"))) return;
+        var temp = Directory.CreateTempSubdirectory("rip-detail-");
+        try
+        {
+            var file = Path.Combine(temp.FullName, "detail.mp4");
+            FfmpegRun.Run(ff, ["-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                "testsrc2=s=960x540:r=30:d=2", "-c:v", "mpeg4", "-g", "30", file]);
+            var info = AudioTracks.Inspect(ff, FfmpegLocator.ProbeBeside(ff), file);
+            using var session = new PreviewSession(ff, file, info, preferHardware: false);
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            foreach (bool reduced in new[] { false, true })
+            {
+                var (w,h) = PreviewDecoder.Size(info, true, reduced);
+                var small = new byte[w*h*4];
+                var large = new byte[960*540*4];
+                foreach (var time in new[] { 1.215, .401, 13 / 30d })
+                {
+                    Assert.True(session.Read(time, true, reduced, small, cancel.Token, still: true), session.Failure);
+                    Assert.True(session.Read(time, true, reduced, large, cancel.Token, still: true, detail: true), session.Failure);
+                    var reference = new PreviewPlayback(ff, file, info, EncoderKind.None, [], reduced, detail: true);
+                    reference.Run(time, info.Duration, true, (pixels, _) =>
+                    {
+                        long delta = 0;
+                        for (int i = 0; i < large.Length; i++) delta += Math.Abs(large[i] - pixels[i]);
+                        Assert.True(delta < large.Length * .5, $"Time {time} mean error {delta / (double)large.Length}");
+                    }, cancel.Token);
+                }
+            }
+            Assert.Equal(1, session.Opens);
+            Assert.Equal(3, session.CacheHits);
+            var drag = new byte[640 * 360 * 4];
+            for (int i = 0; i < 12; i++)
+                Assert.True(session.Read(i / 30d, true, false, drag, cancel.Token, still: true));
+            Assert.Equal(8 * drag.Length, session.CachedBytes);
+            var hits = session.CacheHits;
+            Assert.True(session.Read(0, true, false, drag, cancel.Token, still: true));
+            Assert.Equal(hits, session.CacheHits);
+            session.Dispose();
+            Assert.Equal(0, session.CachedBytes);
+        }
+        finally { temp.Delete(true); }
+    }
+
     [Theory]
     [InlineData(1920,1080,960,540)]
     [InlineData(3440,1440,960,402)]
@@ -48,6 +140,7 @@ public class PreviewPlaybackTests(ITestOutputHelper output)
         Assert.DoesNotContain(args, s => s.Contains("nvenc"));
         Assert.Contains("d3d11va", PreviewDecoder.Video("in", info, EncoderKind.Amf, 0, false));
         Assert.Equal((640, 268), PreviewDecoder.Size(info, still: true));
+        Assert.Equal((640, 268), PreviewDecoder.Size(info, still: true, reduced: true));
         foreach (var gpu in new[] { EncoderKind.Nvenc, EncoderKind.Amf, EncoderKind.Qsv })
         {
             var still = PreviewDecoder.Video("in", info, gpu, 0, true);

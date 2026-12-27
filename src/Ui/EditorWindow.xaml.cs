@@ -55,7 +55,13 @@ public partial class EditorWindow : ToolWindow
     private readonly DispatcherTimer _scrub;
     private double _needle;
     private int _drag;
+    private double _grabX, _grabTime;
+    private bool _applyingLimit;
+    private int? _limitOverride;
     private bool _playing;
+    private (double Time, int Width, int Height)? _displayedStill, _requestedStill;
+    internal int DecoderOpens => _session?.Opens ?? 0;
+    internal int StillRequests { get; private set; }
 
     private Border? _processing;
     private CancellationTokenSource? _selection;
@@ -80,18 +86,15 @@ public partial class EditorWindow : ToolWindow
         InitializeComponent();
         for (var i = 0; i < QualityMeter.Columns; i++)
             QualityMeter.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(1.5, 0, 1.5, 0) });
-        if (discordMegabytes is 20 or 50 or 100)
-            SelectLimit(discordMegabytes);
-        else
-            SizeBox.Text = discordMegabytes.ToString(CultureInfo.InvariantCulture);
+        ApplyLimit(discordMegabytes);
         Deactivated += (_, _) =>
         {
             if (_playing) SetPaused();
         };
-        _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _scrub.Tick += (_, _) =>
         {
-            // While dragging, finish one still before decoding the latest position.
+            // One decode in flight. Pointer events overwrite the target instead of queuing work.
             if (_preview != null || _previewSlot.CurrentCount == 0) return;
             _scrub.Stop();
             ApplySeek();
@@ -305,9 +308,9 @@ public partial class EditorWindow : ToolWindow
         {
             var preview = await card.Info.Preview(_ffmpeg, _ffprobe, token);
             token.ThrowIfCancellationRequested();
-            card.Duration.Text = Clock(preview.Duration);
             var picture = await Task.Run(() => Bitmap(preview.Jpeg), token);
             if (token.IsCancellationRequested) return;
+            card.Duration.Text = Clock(preview.Duration);
             card.Picture.Source = picture;
             if (_master == card.Path && Poster.Source == null)
                 Poster.Source = picture;
@@ -375,6 +378,7 @@ public partial class EditorWindow : ToolWindow
         _sourceBytes = 0;
         SetEditing(false);
         PlayButton.IsEnabled = true;
+        PositionText.Text = "";
         Poster.Source = card.Picture.Source;
         StatusText.Text = "";
         PreviewStatus.Text = "Reading clip details…";
@@ -403,8 +407,8 @@ public partial class EditorWindow : ToolWindow
             _sourceBytes = _openedStamp.Bytes;
             _out = _duration = info.Duration;
             _metadata = info;
-            if (_encoder == EncoderKind.Nvenc)
-                _session = new PreviewSession(_ffmpeg, master, info);
+            _scrub.Interval = TimeSpan.FromMilliseconds(_reducedPreview ? 80 : 33);
+            _session = new PreviewSession(_ffmpeg, master, info, _encoder == EncoderKind.Nvenc);
             card.Duration.Text = Clock(_duration);
             SetTracks(info.Tracks);
             RestoreEdit();
@@ -423,6 +427,7 @@ public partial class EditorWindow : ToolWindow
 
     private void SetEditing(bool enabled)
     {
+        TimeRow.IsEnabled = PreviousFrame.IsEnabled = NextFrame.IsEnabled = ResetTrim.IsEnabled = enabled;
         Timeline.IsEnabled = AudioPanel.IsEnabled = SizeControls.IsEnabled = CopyButton.IsEnabled = enabled;
         if (enabled)
             UpdateLabels();
@@ -477,6 +482,7 @@ public partial class EditorWindow : ToolWindow
         _master = "";
         _drag = 0;
         Timeline.ReleaseMouseCapture();
+        _displayedStill = null;
         Poster.Source = null;
     }
 
@@ -491,6 +497,7 @@ public partial class EditorWindow : ToolWindow
     private void CancelPreview()
     {
         _scrub.Stop();
+        _requestedStill = null;
         _preview?.Cancel();
         _preview = null;
         _playback = null;
@@ -503,6 +510,24 @@ public partial class EditorWindow : ToolWindow
         CancelPreview();
         if (_metadata != null)
             PreviewStatus.Text = "";
+    }
+
+    private void ShowStatusDetails(object sender, RoutedEventArgs e)
+    {
+        var text = StatusText.Text.Length > 0 ? StatusText.Text : PreviewStatus.Text;
+        if (text.Length == 0) return;
+        var dialog = new AppDialog(this, "Clip details", text);
+        dialog.CopyAction.Content = "Copy details";
+        dialog.CopyAction.Visibility = Visibility.Visible;
+        dialog.CopyAction.Click += (_, _) => dialog.DialogResult = true;
+        if (dialog.ShowDialog() == true)
+        {
+            try { System.Windows.Clipboard.SetText(text); }
+            catch (System.Runtime.InteropServices.COMException ex)
+            {
+                AppDialog.ShowMessage(this, ex.Message, "Clipboard unavailable");
+            }
+        }
     }
 
     private void PreviewFailed(string message)
@@ -527,17 +552,33 @@ public partial class EditorWindow : ToolWindow
             e.Handled = true;
             return;
         }
-        if (Editor.Visibility != Visibility.Visible || e.Key != Key.Space)
+        if (Editor.Visibility != Visibility.Visible || e.OriginalSource is TextBox) return;
+        if (e.Key == Key.Space)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) TogglePlay();
             return;
+        }
+        if (!Timeline.IsEnabled || _drag != 0 || Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return;
+        var step = Keyboard.Modifiers == ModifierKeys.Shift ? 1 : FrameSeconds;
+        switch (e.Key)
+        {
+            case Key.Left: SeekPaused(_needle - step); break;
+            case Key.Right: SeekPaused(_needle + step); break;
+            case Key.Home: SeekPaused(_in); break;
+            case Key.End: SeekPaused(_out); break;
+            case Key.I: SetBoundary(true, _needle); break;
+            case Key.O: SetBoundary(false, _needle); break;
+            default: return;
+        }
         e.Handled = true;
-        TogglePlay();
     }
 
     private void OnPlay(object sender, RoutedEventArgs e) => TogglePlay();
 
     private void TogglePlay()
     {
-        if (!PlayButton.IsEnabled || _selection == null || _drag != 0)
+        if (CancelCopy.Visibility == Visibility.Visible || !PlayButton.IsEnabled || _selection == null || _drag != 0)
             return;
         if (_playing)
         {
@@ -560,16 +601,30 @@ public partial class EditorWindow : ToolWindow
         var still = !_playing || _drag != 0;
         if (!still && (_needle < _in || _needle >= _out))
             _needle = _in;
-        var start = Math.Min(_needle, Math.Max(0, _duration - 0.05));
+        var start = Math.Min(_needle, Math.Max(0, _duration - FrameSeconds));
         var end = _out;
         PreviewStatus.Text = "";
+        var detail = still && _drag == 0;
+        (int width, int height) dimensions;
+        try { dimensions = PreviewDecoder.Size(info, still, _reducedPreview, detail); }
+        catch (FfmpegException ex) { PreviewFailed(ex.Message); return; }
+        var (width, height) = dimensions;
+        var key = (start, width, height);
+        // A smaller drag frame at this time must not suppress the detailed still.
+        if (still && _displayedStill == key && Poster.Source is WriteableBitmap) return;
+        if (still)
+        {
+            _requestedStill = key;
+            StillRequests++;
+            if (_session?.Failure != null)
+                _scrub.Interval = TimeSpan.FromMilliseconds(_reducedPreview ? 200 : 120);
+        }
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_selection.Token);
         _preview = request;
         var token = request.Token;
-        var playback = _playback = new PreviewPlayback(_ffmpeg, _master, info, _encoder, SelectedAudio(), _reducedPreview, _session);
+        var playback = _playback = new PreviewPlayback(_ffmpeg, _master, info, _encoder, SelectedAudio(), _reducedPreview, _session, detail);
         try
         {
-            var (width, height) = PreviewDecoder.Size(info, still, _reducedPreview);
             void Present(byte[] pixels, double position) => Dispatcher.Invoke(() =>
             {
                 token.ThrowIfCancellationRequested();
@@ -580,6 +635,7 @@ public partial class EditorWindow : ToolWindow
                     Poster.Source = bitmap;
                 }
                 bitmap.WritePixels(new Int32Rect(0, 0, width, height), pixels, width * 4, 0);
+                _displayedStill = still ? key : null;
                 PreviewStatus.Text = "";
                 if (!still)
                 {
@@ -616,20 +672,24 @@ public partial class EditorWindow : ToolWindow
         }
         if (!still && !token.IsCancellationRequested)
         {
-            _needle = _in;
-            ApplySeek();
+            SetPaused();
+            _needle = _out;
+            DrawPlayhead();
         }
     }
 
     private void OnPreset(object sender, RoutedEventArgs e)
     {
-        SizeBox.Clear();
-        SelectLimit(sender == Size20 ? 20 : sender == Size50 ? 50 : 100);
+        var mb = sender == Size20 ? 20 : sender == Size50 ? 50 : 100;
+        _limitOverride = mb;
+        ApplyLimit(mb);
     }
 
     private void OnSizeChanged(object sender, TextChangedEventArgs e)
     {
+        if (_applyingLimit) return;
         int.TryParse(SizeBox.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var mb);
+        _limitOverride = ValidOverride(mb);
         SelectLimit(mb);
     }
 
@@ -657,7 +717,9 @@ public partial class EditorWindow : ToolWindow
     {
         if (_reducedPreview != settings.ReducedPreview)
         {
+            _displayedStill = null;
             _reducedPreview = settings.ReducedPreview;
+            _scrub.Interval = TimeSpan.FromMilliseconds(_reducedPreview ? 80 : 33);
             if (_metadata != null && _selection != null) ApplySeek();
         }
         if (_keepExports != settings.SaveDiscordExports || _saveFolder != settings.SaveFolder)
@@ -669,7 +731,7 @@ public partial class EditorWindow : ToolWindow
         if (_defaultLimit != settings.DiscordMegabytes)
         {
             _defaultLimit = settings.DiscordMegabytes;
-            ApplyLimit(_defaultLimit);
+            if (_limitOverride == null) ApplyLimit(_defaultLimit);
         }
     }
 
@@ -686,6 +748,7 @@ public partial class EditorWindow : ToolWindow
 
     private void OnTimelineDown(object sender, MouseButtonEventArgs e)
     {
+        if (TimeRow.IsKeyboardFocusWithin) Keyboard.ClearFocus();
         if (_duration <= 0 || !Timeline.CaptureMouse())
             return;
         BeginScrub(e.GetPosition(Timeline).X);
@@ -696,11 +759,11 @@ public partial class EditorWindow : ToolWindow
         _drag = Hit(x);
         if (_drag == 0)
             _drag = 3;
-        if (_drag == 3) CancelPreview();
-        else
+        SetPaused();
+        if (_drag != 3)
         {
-            SetPaused();
-            DiscardPreparation();
+            _grabX = x;
+            _grabTime = _drag == 1 ? _in : _out;
         }
         MoveHandle(x);
     }
@@ -719,6 +782,7 @@ public partial class EditorWindow : ToolWindow
 
     private void OnTimelineUp(object sender, MouseButtonEventArgs e)
     {
+        if (_drag != 0) MoveHandle(e.GetPosition(Timeline).X);
         Timeline.ReleaseMouseCapture();
     }
 
@@ -728,9 +792,17 @@ public partial class EditorWindow : ToolWindow
     {
         if (_drag == 0)
             return;
+        var wasTrimming = _drag != 3;
         _drag = 0;
-        if (_previewSlot.CurrentCount != 0) ApplySeek();
-        else _scrub.Start();
+        if (wasTrimming) UpdateLabels();
+        // Keep a matching in-flight read. Otherwise cancel stale work and seek to the exact drop point.
+        _scrub.Stop();
+        if (_preview != null && _metadata is { Width: >= 2, Height: >= 2 } info && _requestedStill is { } request)
+        {
+            var size = PreviewDecoder.Size(info, still: true, detail: true);
+            if (request == (Math.Min(_needle, Math.Max(0, _duration - FrameSeconds)), size.Width, size.Height)) return;
+        }
+        ApplySeek();
     }
 
     private int Hit(double x)
@@ -738,26 +810,43 @@ public partial class EditorWindow : ToolWindow
         var width = Math.Max(1, Timeline.ActualWidth);
         if (_duration <= 0)
             return 0;
-        var inX = _in / _duration * width;
-        var outX = _out / _duration * width;
-        if (Math.Abs(x - inX) <= 12)
-            return 1;
-        if (Math.Abs(x - outX) <= 12)
-            return 2;
-        return 0;
+        var left = TimelineX(_in);
+        var right = TimelineX(_out);
+        if (x >= left - 14 && x <= left) return 1;
+        if (x >= right && x <= right + 14) return 2;
+        return HitTrim(x, left, right, width);
     }
+
+    internal static int HitTrim(double x, double start, double end, double width)
+    {
+        if (x < start - 12 || x > end + 12) return 0;
+        if (end - start <= 12)
+        {
+            // Split a shared target, leaving a usable half at either screen edge.
+            var margin = Math.Min(6, width / 2);
+            return x < Math.Clamp((start + end) / 2, margin, width - margin) ? 1 : 2;
+        }
+        var left = Math.Abs(x - start);
+        var right = Math.Abs(x - end);
+        return Math.Min(left, right) > 12 ? 0 : left <= right ? 1 : 2;
+    }
+
+    internal static double DragTime(double time, double delta, double width, double duration) =>
+        Math.Clamp(time + delta / width * duration, 0, duration);
 
     internal void MoveHandle(double x)
     {
-        var width = Math.Max(1, Timeline.ActualWidth);
-        var seconds = Math.Clamp(x / width * _duration, 0, _duration);
-        const double minSpan = 0.05;
+        var width = TrackWidth;
+        var seconds = _drag == 3 ? Math.Clamp((x - 14) / width * _duration, 0, _duration)
+            : DragTime(_grabTime, x - _grabX, width, _duration);
+        var previous = (_in, _out);
+        var minSpan = MinSpan;
         if (_drag == 1)
             _in = Math.Min(seconds, Math.Max(0, _out - minSpan));
         else if (_drag == 2)
             _out = Math.Max(seconds, Math.Min(_duration, _in + minSpan));
 
-        if (_out < _in + minSpan)
+        if (_drag == 1 && _out < _in + minSpan)
             _out = Math.Min(_duration, _in + minSpan);
         _needle = _drag switch
         {
@@ -766,12 +855,21 @@ public partial class EditorWindow : ToolWindow
             _ => _in,
         };
         if (!_scrub.IsEnabled) _scrub.Start();
-        if (_drag != 3)
+        if (previous != (_in, _out))
         {
+            DiscardPreparation();
             StatusText.Text = "";
-            UpdateLabels();
+            // Keep pointer feedback immediate. Resolve bitrate, quality and size on release.
+            UpdateTrimTimes();
         }
         DrawTimeline();
+    }
+
+    private void UpdateTrimTimes()
+    {
+        if (_drag != 2) InText.Text = Format(_in);
+        if (_drag != 1) OutText.Text = Format(_out);
+        LengthText.Text = $"{_out - _in:0.###}s selected";
     }
 
     private void UpdateLabels()
@@ -784,9 +882,7 @@ public partial class EditorWindow : ToolWindow
         }
         Summary.Visibility = Visibility.Visible;
         var length = _out - _in;
-        InText.Text = Format(_in);
-        OutText.Text = Format(_out);
-        LengthText.Text = (length < 1 ? "<1s" : Clock(length)) + " selected";
+        UpdateTrimTimes();
         var piece = SelectionBytes(length);
         var full = _in == 0 && _out == _duration;
         OriginalSize.Text = (full ? "" : "~") + Bitrate.FormatMegabytes(piece);
@@ -798,6 +894,7 @@ public partial class EditorWindow : ToolWindow
 
         var cap = _limitMb * 1024L * 1024;
         var hasAudio = !_tracksKnown || _audio.Any(box => box.IsChecked == true);
+        AudioLabel.Text = hasAudio ? "Audio" : "Silent clip";
         if (DiscordEstimate.Calculate(_metadata, piece, length, full, cap, _codec, hasAudio) is not { } estimate)
         {
             ShowLimitError("This selection won’t fit. Shorten the clip or raise the upload limit.");
@@ -852,22 +949,26 @@ public partial class EditorWindow : ToolWindow
     {
         var width = Timeline.ActualWidth;
         var height = Timeline.ActualHeight;
-        SelectionRange.Height = InHandle.Height = OutHandle.Height = Playhead.Height = _duration > 0 ? height : 0;
+        BeforeTrim.Height = AfterTrim.Height = SelectionRange.Height = InHandle.Height = OutHandle.Height = Playhead.Height = _duration > 0 ? height : 0;
         if (width < 2 || _duration <= 0)
             return;
-        var x0 = _in / _duration * width;
-        var x1 = _out / _duration * width;
+        var x0 = TimelineX(_in);
+        var x1 = TimelineX(_out);
+        BeforeTrim.Width = x0;
+        AfterTrim.Width = Math.Max(0, width - x1);
+        Canvas.SetLeft(AfterTrim, x1);
         SelectionRange.Width = Math.Max(1, x1 - x0);
         Canvas.SetLeft(SelectionRange, x0);
-        Canvas.SetLeft(InHandle, Math.Clamp(x0 - 6, 0, Math.Max(0, width - 12)));
-        Canvas.SetLeft(OutHandle, Math.Clamp(x1 - 6, 0, Math.Max(0, width - 12)));
+        Canvas.SetLeft(InHandle, x0 - 14);
+        Canvas.SetLeft(OutHandle, x1);
         DrawPlayhead();
     }
 
     private void DrawPlayhead()
     {
-        var width = Timeline.ActualWidth;
-        Canvas.SetLeft(Playhead, Math.Clamp(_needle / _duration * width, 0, Math.Max(0, width - 2)));
+        if (_duration <= 0) return;
+        Canvas.SetLeft(Playhead, TimelineX(_needle) - 1);
+        PositionText.Text = $"{Format(_needle)}  /  {Format(_duration)}";
     }
 
     private DiscordPreparation? _discord;
@@ -899,6 +1000,10 @@ public partial class EditorWindow : ToolWindow
     {
         if (_drag != 0 || _selection == null || !CopyButton.IsEnabled || _duration <= 0 || _out <= _in)
             return;
+        SetPaused();
+        CancelCopy.IsEnabled = true;
+        CancelCopy.Visibility = Visibility.Visible;
+        CopyButton.Visibility = Visibility.Hidden;
         EditorNav.IsEnabled = LimitLink.IsEnabled = false;
         var token = _selection.Token;
         SetEditing(false);
@@ -930,12 +1035,14 @@ public partial class EditorWindow : ToolWindow
             if (!token.IsCancellationRequested)
             {
                 DiscardPreparation();
-                StatusText.Text = "Copy failed: " + ex.Message;
+                StatusText.Text = CancelCopy.IsEnabled ? "Copy failed: " + ex.Message : "Export cancelled.";
             }
         }
         finally
         {
             timer.Stop();
+            CancelCopy.Visibility = Visibility.Collapsed;
+            CopyButton.Visibility = Visibility.Visible;
             EditorNav.IsEnabled = LimitLink.IsEnabled = true;
             if (!token.IsCancellationRequested)
                 SetEditing(true);

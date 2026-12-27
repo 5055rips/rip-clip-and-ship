@@ -25,6 +25,52 @@ public class EditorWindowTests
         }
     }
 
+    [Theory]
+    [InlineData(799, 797.333, 800, 2)]
+    [InlineData(792, 797.333, 800, 1)]
+    [InlineData(1, 0, 0.13, 1)]
+    [InlineData(8, 0, 0.13, 2)]
+    [InlineData(411, 400, 416, 2)]
+    [InlineData(405, 400, 416, 1)]
+    [InlineData(500, 0, 800, 0)]
+    public void HandlesRemainReachable(double x, double start, double end, int expected) =>
+        Assert.Equal(expected, EditorWindow.HitTrim(x, start, end, 800));
+
+    [Fact]
+    public void HandleMovesByPointerDeltaOnly()
+    {
+        Assert.Equal(123.45, EditorWindow.DragTime(123.45, 0, 800, 300));
+        Assert.Equal(126.45, EditorWindow.DragTime(123.45, 8, 800, 300), 6);
+        Assert.Equal(300, EditorWindow.DragTime(299, 20, 800, 300));
+    }
+
+    [Fact]
+    public void OnlyValidLimitsSurviveReopening()
+    {
+        Assert.Null(EditorWindow.ValidOverride(0));
+        Assert.Null(EditorWindow.ValidOverride(1025));
+        Assert.Equal(1, EditorWindow.ValidOverride(1));
+        Assert.Equal(1024, EditorWindow.ValidOverride(1024));
+    }
+
+    [Theory]
+    [InlineData("1:02.500", 62.5)]
+    [InlineData("5.125", 5.125)]
+    [InlineData("0:00.017", 0.017)]
+    public void ParsesTrimTime(string text, double expected)
+    {
+        Assert.True(EditorWindow.TryTimestamp(text, out var seconds));
+        Assert.Equal(expected, seconds);
+    }
+
+    [Theory]
+    [InlineData("1:60")]
+    [InlineData("-9")]
+    [InlineData("NaN")]
+    [InlineData("1:2:3")]
+    public void RejectsInvalidTrimTime(string text) =>
+        Assert.False(EditorWindow.TryTimestamp(text, out _));
+
     [EditorFact]
     public async Task ProgressReplacesTheEmptyStateAndSavingDoesNotInterruptQueuedPlay()
     {
@@ -73,6 +119,18 @@ public class EditorWindowTests
             editor.ClearProcessing();
             Assert.Equal(Visibility.Visible, editor.EmptyText.Visibility);
 
+            EditorDestination? destination = null;
+            editor.Navigate = page => destination = page;
+            Click(editor.PickerSettingsButton);
+            Assert.Equal(EditorDestination.General, destination);
+            Click(editor.PickerManageButton);
+            Assert.Equal(EditorDestination.Clips, destination);
+            Assert.Equal(Visibility.Visible, editor.Picker.Visibility);
+            editor.Picker.Measure(new Size(660, 440));
+            editor.Picker.Arrange(new Rect(0, 0, 660, 440));
+            Assert.True(editor.PickerNav.ActualWidth > 0);
+            Assert.True(editor.SortClips.TranslatePoint(new Point(), editor.Picker).Y >= editor.PickerNav.ActualHeight);
+
             editor.AddClip("old.mp4", 1);
             editor.ShowProcessing(0);
             editor.AddSavedClip(file, 8);
@@ -83,6 +141,9 @@ public class EditorWindowTests
             static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Click(editor.SelectMode);
             Click(editor.SelectAllClips);
+            Assert.Contains("2 selected", editor.SelectedSize.Text);
+            Click(editor.PickerSettingsButton);
+            Assert.Equal(EditorDestination.General, destination);
             Assert.Contains("2 selected", editor.SelectedSize.Text);
             Click(editor.DeleteSelected);
             Assert.Equal(Visibility.Visible, editor.Confirm.Visibility);
@@ -143,15 +204,41 @@ public class EditorWindowTests
             editor.BeginScrub(0);
             editor.MoveHandle(180);
             editor.EndScrub();
-            editor.BeginScrub(800);
+            editor.BeginScrub(Canvas.GetLeft(editor.OutHandle) + 7);
             editor.MoveHandle(640);
             editor.EndScrub();
+            Assert.NotEqual("0:08.000", editor.OutText.Text);
+            var before = (editor.InText.Text, editor.OutText.Text);
+            editor.BeginScrub(Canvas.GetLeft(editor.InHandle) + 4);
+            editor.EndScrub();
+            Assert.Equal(before, (editor.InText.Text, editor.OutText.Text));
+            editor.SizeBox.Text = "37";
+            editor.SetSharing(new AppSettings { DiscordMegabytes = 50 });
+            Assert.Equal("37", editor.SizeBox.Text);
             var idle = new DispatcherFrame();
             var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
             settle.Tick += (_, _) => idle.Continue = false;
             settle.Start();
             Dispatcher.PushFrame(idle);
             settle.Stop();
+            // The shared build should reuse a single decoder through the drag.
+            if (File.Exists(Path.Combine(Path.GetDirectoryName(ffmpeg)!, "avformat-62.dll")))
+                Assert.InRange(editor.DecoderOpens, 1, 2);
+            var stillCount = editor.StillRequests;
+            editor.BeginScrub(Canvas.GetLeft(editor.InHandle) + 7);
+            editor.EndScrub();
+            Assert.Equal(stillCount, editor.StillRequests);
+            Click(editor.ResetTrim);
+            Assert.Equal("0:00.000", editor.InText.Text);
+            Assert.Equal("0:08.000", editor.OutText.Text);
+            Assert.True(Canvas.GetLeft(editor.InHandle) >= 0);
+            Assert.True(Canvas.GetLeft(editor.OutHandle) + editor.OutHandle.Width <= editor.Timeline.ActualWidth);
+            Assert.Equal(System.Windows.Input.Cursors.Arrow, editor.Timeline.Cursor);
+            Click(editor.NextFrame);
+            Assert.StartsWith("0:00.033", editor.PositionText.Text);
+            Click(editor.PreviousFrame);
+            Assert.StartsWith("0:00.000", editor.PositionText.Text);
+            editor.SetSharing(new AppSettings { ReducedPreview = true, DiscordMegabytes = 50 });
             Assert.False(editor.HasCopyJob);
             Assert.Empty(editor.StatusText.Text);
             Assert.Empty(editor.PreviewStatus.Text);
@@ -208,7 +295,7 @@ public class EditorWindowTests
         {
             editor.Editor.Measure(size);
             editor.Editor.Arrange(new Rect(size));
-            Assert.True(editor.Poster.ActualHeight > 80);
+            Assert.True(editor.Poster.ActualHeight > 80, $"Preview height {editor.Poster.ActualHeight} at {size}");
             Assert.True(editor.CopyButton.TranslatePoint(new Point(0, editor.CopyButton.ActualHeight), editor.Editor).Y <= size.Height);
             Assert.True(editor.QualityText.TranslatePoint(new Point(editor.QualityText.ActualWidth, 0), editor.Editor).X <
                         editor.BitrateText.TranslatePoint(new Point(0, 0), editor.Editor).X);

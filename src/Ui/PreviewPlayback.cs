@@ -4,7 +4,7 @@ namespace RipClipShip.Ui;
 
 // One instance per seek. All blocking decoder and audio calls run off the UI
 // thread. The frame callback must consume the pixels before returning.
-internal sealed class PreviewPlayback(string ffmpeg, string file, ClipMetadata info, EncoderKind gpu, int[] selected, bool reduced = false, PreviewSession? session = null)
+internal sealed class PreviewPlayback(string ffmpeg, string file, ClipMetadata info, EncoderKind gpu, int[] selected, bool reduced = false, PreviewSession? session = null, bool detail = false)
 {
     private volatile int[] _selected = selected;
     private volatile PreviewAudio? _audio;
@@ -17,7 +17,7 @@ internal sealed class PreviewPlayback(string ffmpeg, string file, ClipMetadata i
 
     internal void Run(double start, double end, bool still, Action<byte[], double> present, CancellationToken token)
     {
-        var (width, height) = PreviewDecoder.Size(info, still, reduced);
+        var (width, height) = PreviewDecoder.Size(info, still, reduced, detail);
         var bytes = width * height * 4;
         var frame = ArrayPool<byte>.Shared.Rent(bytes);
         PreviewDecoder? video = null;
@@ -34,7 +34,7 @@ internal sealed class PreviewPlayback(string ffmpeg, string file, ClipMetadata i
             {
                 var pixels = frame.AsSpan(0, bytes);
                 if (video != null) return video.Read(pixels) == bytes;
-                if (!still && session?.Read(time, seek, reduced, pixels, decoding.Token) == true) return true;
+                if (session?.Read(time, seek, reduced, pixels, decoding.Token, still, detail) == true) return true;
                 // Resume at the requested timestamp if the native decoder stopped working.
                 decoding.Token.ThrowIfCancellationRequested();
                 video = FirstFrame(time, still, pixels, decoding.Token);
@@ -93,7 +93,7 @@ internal sealed class PreviewPlayback(string ffmpeg, string file, ClipMetadata i
         var decoder = still ? EncoderKind.None : gpu;
         while (true)
         {
-            var video = new PreviewDecoder(ffmpeg, PreviewDecoder.Video(file, info, decoder, start, still, reduced), token);
+            var video = new PreviewDecoder(ffmpeg, PreviewDecoder.Video(file, info, decoder, start, still, reduced, detail), token);
             try
             {
                 if (video.Read(frame) != frame.Length)

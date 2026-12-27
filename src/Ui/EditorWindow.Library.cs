@@ -74,7 +74,24 @@ public partial class EditorWindow
             var button = new Button { Content = $"{game ?? "All clips"}   {count}", Margin = new Thickness(0,0,8,0),
                 Foreground = game == _game ? Gold : Muted, BorderBrush = game == _game ? Gold : Brushes.Transparent,
                 BorderThickness = new Thickness(0,0,0,2), Background = Brushes.Transparent };
-            button.Click += (_, _) => { _game = game; _picked.Clear(); ClipScroller.ScrollToTop(); Rebuild(); };
+            button.Click += (_, _) =>
+            {
+                if (_game == game) return;
+                if (_picked.Count > 0)
+                {
+                    var dialog = new AppDialog(this, "Clear selection?",
+                        $"Switching games clears your selection of {CountOf(_picked.Count)}. No files will be deleted.");
+                    dialog.CopyAction.Content = "Clear & switch";
+                    dialog.CopyAction.Visibility = Visibility.Visible;
+                    dialog.CopyAction.Click += (_, _) => dialog.DialogResult = true;
+                    dialog.Dismiss.Content = "Cancel";
+                    if (dialog.ShowDialog() != true) return;
+                }
+                _game = game;
+                _picked.Clear();
+                ClipScroller.ScrollToTop();
+                Rebuild();
+            };
             GameTabs.Children.Add(button);
         }
         GameTabs.Visibility = games.Count > 1 ? Visibility.Visible : Visibility.Collapsed;

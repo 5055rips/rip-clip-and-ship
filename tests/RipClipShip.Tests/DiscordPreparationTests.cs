@@ -43,6 +43,38 @@ public class DiscordPreparationTests
     }
 
     [NvencFact]
+    public async Task PreciseTrimKeepsPictureAndToneWithinOneFrame()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var ff = NvencFactAttribute.Ffmpeg;
+            var source = Path.Combine(folder.FullName, "sync.mp4");
+            FfmpegRun.Run(ff, ["-v", "error", "-f", "lavfi", "-i",
+                "color=black:s=320x180:r=30:d=2[dark];color=white:s=320x180:r=30:d=2[light];[dark][light]concat=n=2:v=1:a=0",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2,adelay=2000:all=1",
+                "-r", "30", "-c:v", "h264_nvenc", "-bf", "0", "-g", "30", "-c:a", "aac", source]);
+            var stamp = FileStamp.Read(source);
+            var request = new DiscordRequest(source, stamp, 4, 1.1, 3.1, "H.264", 20_000_000, stamp.Bytes/2, "0", false);
+            using var prep = new DiscordPreparation(request, ff, EncoderKind.Nvenc, folder.FullName);
+            var cut = await prep.Publish();
+            var report = AudioTracks.RunProbe(ff, ["-hide_banner", "-i", cut, "-vf", "blackdetect=d=0.2",
+                "-af", "silencedetect=n=-40dB:d=0.2", "-f", "null", "-"], true);
+            double At(string name)
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(report, name + @":\s*([0-9.]+)");
+                Assert.True(match.Success, report);
+                return double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            var video = At("black_end");
+            var audio = At("silence_end");
+            Assert.InRange(Math.Abs(video - .9), 0, 1d/30);
+            Assert.InRange(Math.Abs(video - audio), 0, 1d/30);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [NvencFact]
     public async Task CleanCutCopiesOnlySelectedFramesAndReusesPublishedFile()
     {
         var folder = Directory.CreateTempSubdirectory();

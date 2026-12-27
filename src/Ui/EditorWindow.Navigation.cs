@@ -10,6 +10,8 @@ public partial class SettingsWindow
 {
     internal void FromEditor(EditorDestination destination)
     {
+        BackToEdit.Content = Owner is EditorWindow editor && editor.Picker.Visibility == Visibility.Visible
+            ? "\u2190 Back to clips" : "\u2190 Back to edit";
         BackToEdit.Visibility = Visibility.Visible;
         if (destination == EditorDestination.Clips) ClipsPage.IsSelected = true;
         if (destination != EditorDestination.Sharing) return;
@@ -37,20 +39,20 @@ public partial class EditorWindow
 
     private void GoToSettings(object sender, RoutedEventArgs e)
     {
-        SetPaused();
-        Navigate?.Invoke(sender == ManageButton ? EditorDestination.Clips :
+        if (Editor.Visibility == Visibility.Visible) SetPaused();
+        Navigate?.Invoke(sender == ManageButton || sender == PickerManageButton ? EditorDestination.Clips :
             sender == LimitLink ? EditorDestination.Sharing : EditorDestination.General);
     }
 
     private void RememberEdit()
     {
         if (_metadata != null && _master.Length > 0 && _duration > 0)
-            _drafts[_master] = new(_openedStamp, _in, _out, _needle, SelectedAudio(), _limitMb == _defaultLimit ? null : _limitMb);
+            _drafts[_master] = new(_openedStamp, _in, _out, _needle, SelectedAudio(), _limitOverride);
     }
 
     private void RestoreEdit()
     {
-        var limit = _defaultLimit;
+        _limitOverride = null;
         if (_drafts.Remove(_master, out var edit) && edit.Stamp == _openedStamp)
         {
             _in = edit.Start;
@@ -58,19 +60,22 @@ public partial class EditorWindow
             _needle = edit.Position;
             foreach (var box in _audio)
                 box.IsChecked = edit.Tracks.Contains((int)box.Tag);
-            limit = edit.Limit ?? _defaultLimit;
+            _limitOverride = edit.Limit;
         }
-        ApplyLimit(limit);
+        ApplyLimit(_limitOverride ?? _defaultLimit);
     }
+
+    internal static int? ValidOverride(int mb) => mb is >= 1 and <= 1024 ? mb : null;
 
     private void ApplyLimit(int mb)
     {
-        if (mb is 20 or 50 or 100 || mb == 0)
+        _applyingLimit = true;
+        try
         {
-            SizeBox.Clear();
+            SizeBox.Text = mb is 20 or 50 or 100 ? "" : mb.ToString(System.Globalization.CultureInfo.InvariantCulture);
             SelectLimit(mb);
         }
-        else SizeBox.Text = mb.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        finally { _applyingLimit = false; }
     }
 
     internal void RemoveMissingClip(string path)

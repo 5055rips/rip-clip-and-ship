@@ -4,7 +4,7 @@
               xmlns:ui="clr-namespace:RipClipShip.Ui"
               Title="Rip Clip &amp; Ship"
               Width="960"
-              Height="700"
+              Height="760"
               MinWidth="720"
               MinHeight="520"
               WindowStartupLocation="CenterScreen"
@@ -19,17 +19,31 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <DockPanel Margin="0,0,0,12">
-                <Button x:Name="SelectMode" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Select clips" Click="ToggleSelection" Padding="14,6" Margin="10,0,0,0"/>
-                <ComboBox x:Name="SortClips" DockPanel.Dock="Right" Width="148" SelectedIndex="0" SelectionChanged="SortChanged">
-                    <ComboBoxItem Content="Newest first"/>
-                    <ComboBoxItem Content="Oldest first"/>
-                    <ComboBoxItem Content="Largest first"/>
-                </ComboBox>
+                <StackPanel x:Name="PickerNav" DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="PickerManageButton" Click="GoToSettings" Margin="8,0" AutomationProperties.Name="Manage clips">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B2;" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="Manage clips"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="PickerSettingsButton" Click="GoToSettings" AutomationProperties.Name="Settings">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="Settings"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
                 <TextBlock Text="Choose a clip" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <TextBlock x:Name="LibrarySize" Foreground="{StaticResource Muted}" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="LibrarySize" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" Margin="14,0,0,0" VerticalAlignment="Center"/>
             </DockPanel>
             <Border Grid.Row="1" BorderBrush="#383839" BorderThickness="0,0,0,1" Padding="0,0,0,8">
                 <DockPanel>
+                    <Button x:Name="SelectMode" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Select clips" Click="ToggleSelection" Padding="14,6" Margin="10,0,0,0"/>
+                    <ComboBox x:Name="SortClips" AutomationProperties.Name="Sort clips" DockPanel.Dock="Right" Width="148" SelectedIndex="0" SelectionChanged="SortChanged">
+                        <ComboBoxItem Content="Newest first"/>
+                        <ComboBoxItem Content="Oldest first"/>
+                        <ComboBoxItem Content="Largest first"/>
+                    </ComboBox>
                     <Button x:Name="SelectAllClips" DockPanel.Dock="Right" Content="Select all" Visibility="Collapsed" Click="SelectVisible"/>
                     <WrapPanel x:Name="GameTabs"/>
                 </DockPanel>
@@ -48,7 +62,7 @@
                 </DockPanel>
             </Border>
         </Grid>
-        <Grid x:Name="Editor" Visibility="Collapsed">
+        <Grid x:Name="Editor" SizeChanged="OnEditorSize" Visibility="Collapsed">
         <Grid.Resources>
             <SolidColorBrush x:Key="Hint" Color="#B9B9B9"/>
             <Style x:Key="SummaryLabel" TargetType="TextBlock">
@@ -123,7 +137,10 @@
             </StackPanel>
             <Button Content="&#xE72B;" FontFamily="Segoe MDL2 Assets" Click="OnBack" ToolTip="Back to clip picker" AutomationProperties.Name="Back to clip picker"/>
             <TextBlock Text="Edit clip" FontSize="21" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
-            <Grid Margin="12,0,0,0" VerticalAlignment="Center">
+            <Button Click="ShowStatusDetails" Padding="0" Background="Transparent" BorderThickness="0"
+                    HorizontalContentAlignment="Stretch" AutomationProperties.Name="View and copy clip details"
+                    ToolTip="View and copy details">
+                <Grid Margin="12,0,0,0" VerticalAlignment="Center">
                 <TextBlock x:Name="StatusText" TextTrimming="CharacterEllipsis"
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                            AutomationProperties.LiveSetting="Polite"/>
@@ -141,29 +158,77 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Grid>
+            </Button>
         </DockPanel>
-        <Grid Grid.Row="1">
-            <Border Background="#0C0C0C">
-                <Image x:Name="Poster" Stretch="Uniform" IsHitTestVisible="False"/>
-            </Border>
-            <Button x:Name="PlayButton" Content="Play" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Click="OnPlay"/>
-        </Grid>
-        <Border x:Name="Timeline" Grid.Row="2" Height="38" Margin="0,14,0,6" Background="#282828" Cursor="Arrow"
-                MouseLeftButtonDown="OnTimelineDown" MouseMove="OnTimelineMove" MouseLeftButtonUp="OnTimelineUp"
-                SizeChanged="OnTimelineSize" LostMouseCapture="OnTimelineLostCapture">
-            <Canvas ClipToBounds="True" IsHitTestVisible="False">
-                <Rectangle x:Name="SelectionRange" Fill="#CCD7A15F"/>
-                <Rectangle x:Name="InHandle" Width="12" RadiusX="2" RadiusY="2" Fill="{StaticResource Text}"/>
-                <Rectangle x:Name="OutHandle" Width="12" RadiusX="2" RadiusY="2" Fill="{StaticResource Text}"/>
-                <Rectangle x:Name="Playhead" Width="2" Fill="White"/>
-            </Canvas>
+        <Border Grid.Row="1" Background="#0C0C0C" MouseLeftButtonDown="OnPosterClick" Cursor="Hand" ToolTip="Play or pause (Space)">
+            <Image x:Name="Poster" Stretch="Uniform" IsHitTestVisible="False"/>
         </Border>
-        <Grid Grid.Row="3" Margin="0,0,0,12">
-            <TextBlock x:Name="InText" HorizontalAlignment="Left" Foreground="{StaticResource Hint}" FontSize="13"/>
-            <TextBlock x:Name="LengthText" HorizontalAlignment="Center" FontWeight="SemiBold"/>
-            <TextBlock x:Name="OutText" HorizontalAlignment="Right" Foreground="{StaticResource Hint}" FontSize="13"/>
+        <StackPanel Grid.Row="2">
+            <DockPanel x:Name="Transport" Height="28" Margin="0,2,0,2">
+                <Button x:Name="ResetTrim" DockPanel.Dock="Right" Content="Reset trim" Background="Transparent" Padding="8,2" Click="OnResetTrim"/>
+                <Button x:Name="PreviousFrame" Width="34" Padding="0" Background="Transparent" Click="OnStep" ToolTip="Previous frame (Left arrow)" AutomationProperties.Name="Previous frame">
+                    <Path Fill="{StaticResource Text}" Data="M0,0 H2 V14 H0 Z M15,0 V14 L4,7 Z"/>
+                </Button>
+                <Button x:Name="PlayButton" Content="Play" Width="36" Padding="0" Click="OnPlay" Background="#33291E"
+                        ToolTip="{Binding Content, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{Binding Content, RelativeSource={RelativeSource Self}}">
+                    <Button.ContentTemplate>
+                        <DataTemplate>
+                            <Path x:Name="Symbol" Fill="{StaticResource Accent}" Data="M0,0 V14 L12,7 Z"/>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding}" Value="Pause">
+                                    <Setter TargetName="Symbol" Property="Data" Value="M0,0 H4 V14 H0 Z M8,0 H12 V14 H8 Z"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </Button.ContentTemplate>
+                </Button>
+                <Button x:Name="NextFrame" Width="34" Padding="0" Background="Transparent" Click="OnStep" ToolTip="Next frame (Right arrow)" AutomationProperties.Name="Next frame">
+                    <Path Fill="{StaticResource Text}" Data="M0,0 V14 L11,7 Z M13,0 H15 V14 H13 Z"/>
+                </Button>
+                <TextBlock x:Name="PositionText" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="13" Typography.NumeralAlignment="Tabular"/>
+            </DockPanel>
+            <Border x:Name="Timeline" Height="32" Margin="0,0,0,4" Background="#373737" Cursor="Arrow"
+                    MouseLeftButtonDown="OnTimelineDown" MouseMove="OnTimelineMove" MouseLeftButtonUp="OnTimelineUp"
+                    SizeChanged="OnTimelineSize" LostMouseCapture="OnTimelineLostCapture">
+                <Grid IsHitTestVisible="False" ClipToBounds="True">
+                    <Canvas>
+                        <Rectangle x:Name="BeforeTrim" Fill="#A5000000"/>
+                        <Rectangle x:Name="AfterTrim" Fill="#A5000000"/>
+                        <Border x:Name="SelectionRange" Background="#664D32" BorderThickness="0,2" BorderBrush="{StaticResource Accent}"/>
+                        <Border x:Name="InHandle" Width="14" Background="{StaticResource Accent}" CornerRadius="3">
+                            <Border BorderBrush="#65421F" BorderThickness="1,0" Width="4" Height="16" VerticalAlignment="Center"/>
+                        </Border>
+                        <Border x:Name="OutHandle" Width="14" Background="{StaticResource Accent}" CornerRadius="3">
+                            <Border BorderBrush="#65421F" BorderThickness="1,0" Width="4" Height="16" VerticalAlignment="Center"/>
+                        </Border>
+                        <Rectangle x:Name="Playhead" Width="2" Fill="White"/>
+                    </Canvas>
+                </Grid>
+            </Border>
+        </StackPanel>
+        <Grid x:Name="TimeRow" Grid.Row="3" Margin="0,0,0,4">
+            <Grid.Resources>
+                <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                    <Setter Property="Width" Value="102"/>
+                    <Setter Property="Height" Value="30"/>
+                    <Setter Property="Padding" Value="5,1"/>
+                    <Setter Property="TextAlignment" Value="Center"/>
+                    <Setter Property="VerticalContentAlignment" Value="Center"/>
+                    <EventSetter Event="PreviewKeyDown" Handler="OnTimeKey"/>
+                    <EventSetter Event="LostKeyboardFocus" Handler="OnTimeBlur"/>
+                </Style>
+            </Grid.Resources>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <TextBlock Text="Start" VerticalAlignment="Center" Foreground="{StaticResource Hint}" Margin="0,0,9,0"/>
+                <TextBox x:Name="InText" AutomationProperties.Name="Trim start" ToolTip="Enter seconds or m:ss.fff. Press I to mark the current position."/>
+            </StackPanel>
+            <TextBlock x:Name="LengthText" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <TextBlock Text="End" VerticalAlignment="Center" Foreground="{StaticResource Hint}" Margin="0,0,9,0"/>
+                <TextBox x:Name="OutText" AutomationProperties.Name="Trim end" ToolTip="Enter seconds or m:ss.fff. Press O to mark the current position."/>
+            </StackPanel>
         </Grid>
-        <Grid Grid.Row="4" Margin="0,0,0,14">
+        <Grid x:Name="OptionsRow" Grid.Row="4" Margin="0,0,0,5">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="104"/>
                 <ColumnDefinition Width="*"/>
@@ -204,7 +269,7 @@
             </StackPanel>
         </Grid>
         <Border x:Name="Summary" Grid.Row="5" Background="#212121" BorderBrush="#353535" BorderThickness="1"
-                CornerRadius="5" Padding="15,12" Margin="0,0,0,12">
+                CornerRadius="5" Padding="15,5" Margin="0,0,0,6">
             <StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -256,8 +321,15 @@
                 </Border>
             </StackPanel>
         </Border>
-        <Button x:Name="CopyButton" Grid.Row="6" Style="{StaticResource PrimaryButton}" Content="Copy for Discord" Click="OnCopy"
+        <StackPanel Grid.Row="6">
+        <Grid>
+        <Button x:Name="CopyButton" Style="{StaticResource PrimaryButton}" Content="Copy for Discord" Click="OnCopy"
                 ToolTip="Copy the exported video to the clipboard, then press Ctrl+V in Discord."/>
+        <Button x:Name="CancelCopy" Visibility="Collapsed" Content="Cancel export" Click="OnCancelCopy"/>
+        </Grid>
+        <TextBlock x:Name="KeyHints" Visibility="Collapsed" Foreground="{StaticResource Hint}" Margin="0,10,0,0" FontSize="12"
+                   Text="Space   Play / pause       ←  →   Step one frame       I   Set start       O   Set end"/>
+        </StackPanel>
         </Grid>
         </Grid>
         <Grid x:Name="Confirm" Visibility="Collapsed" Background="#B3000000" MouseLeftButtonDown="OnDeleteBackdrop">

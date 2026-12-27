@@ -33,6 +33,30 @@ public class LibraryClipTests
         finally { dir.Delete(true); }
     }
 
+    [EditorWindowTests.EditorFact]
+    public async Task ShortClipUsesFirstFrameAndSharesConcurrentRequests()
+    {
+        var ff = Environment.GetEnvironmentVariable("RIPCLIPSHIP_EDITOR_FFMPEG") ?? NvencFactAttribute.Ffmpeg;
+        var dir = Directory.CreateTempSubdirectory("picker-");
+        LibraryClip? clip = null;
+        try
+        {
+            var path = Path.Combine(dir.FullName, "short.mp4");
+            FfmpegRun.Run(ff, ["-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                "testsrc2=s=320x180:r=30:d=0.5", "-c:v", "mpeg4", path]);
+            clip = LibraryClip.Read(path);
+            var pair = await Task.WhenAll(clip.Preview(ff, null, default), clip.Preview(ff, null, default));
+            Assert.Same(pair[0], pair[1]);
+            Assert.InRange(pair[0].Duration, .45, .55);
+            Assert.Equal(320, RipClipShip.Ui.EditorWindow.Bitmap(pair[0].Jpeg).PixelWidth);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                clip.Preview(ff, null, new CancellationToken(true)));
+            clip.ClearPreview();
+            Assert.NotSame(pair[0], await clip.Preview(ff, null, default, .5));
+        }
+        finally { clip?.ClearPreview(); dir.Delete(true); }
+    }
+
     [NvencFact]
     public async Task SecondLoadNeedsNoDecoderAndReplacementInvalidatesCache()
     {

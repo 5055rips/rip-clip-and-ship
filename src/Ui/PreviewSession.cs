@@ -4,33 +4,70 @@ using static FFmpeg.AutoGen.ffmpeg;
 namespace RipClipShip.Ui;
 
 // One owner per selected file. Access and teardown are serialized by the editor's preview slot.
-internal sealed class PreviewSession(string executable, string file, ClipMetadata info) : IDisposable
+internal sealed class PreviewSession(string executable, string file, ClipMetadata info, bool preferHardware = true) : IDisposable
 {
     private NativePreview? _reader;
+    // Eight exact drag targets per clip, at most 8 * 640 * 360 * 4 bytes.
+    // Never substitute a nearby timestamp or a scrub bitmap for a detailed still.
+    private readonly (double Time, byte[]? Pixels)[] _recent = new (double, byte[]?)[8];
+    private int _next;
+    internal int CacheHits { get; private set; }
+    internal int CachedBytes => _recent.Sum(entry => entry.Pixels?.Length ?? 0);
     private bool _disabled;
+    private bool _hardware = preferHardware;
     internal int Opens { get; private set; }
     internal string? Failure { get; private set; }
 
-    internal bool Read(double time, bool seek, bool reduced, Span<byte> pixels, CancellationToken token)
+    internal bool Read(double time, bool seek, bool reduced, Span<byte> pixels, CancellationToken token, bool still = false, bool detail = false)
     {
         token.ThrowIfCancellationRequested();
-        if (_disabled) return false;
+        // Preserve D3D11 playback on other GPUs. Use a persistent software reader for scrubbing.
+        if (_disabled || (!still && !_hardware)) return false;
         try
         {
-            var size = PreviewDecoder.Size(info, reduced: reduced);
+            // Keep the same decoder and decoded source frame across drag and release.
+            var size = PreviewDecoder.Size(info, reduced: !still && reduced);
+            var target = PreviewDecoder.Size(info, still, reduced, detail);
             if (_reader == null || _reader.Size != size)
             {
                 Dispose();
-                _reader = new NativePreview(Path.GetDirectoryName(executable)!, file, info, size);
+                _reader = new NativePreview(Path.GetDirectoryName(executable)!, file, info, size, _hardware);
                 Opens++;
                 seek = true;
             }
-            _reader.Read(time, seek, pixels, token);
+            bool cache = still && seek && !detail;
+            int bytes = target.Width * target.Height * 4;
+            if (cache)
+            {
+                foreach (var entry in _recent)
+                {
+                    if (entry.Time != time || entry.Pixels?.Length != bytes) continue;
+                    entry.Pixels.AsSpan().CopyTo(pixels);
+                    CacheHits++;
+                    return true;
+                }
+            }
+            _reader.Read(time, seek, pixels, token, target);
+            if (cache)
+            {
+                token.ThrowIfCancellationRequested();
+                var buffer = _recent[_next].Pixels ?? new byte[bytes];
+                pixels[..bytes].CopyTo(buffer);
+                _recent[_next] = (time, buffer);
+                _next = (_next + 1) % _recent.Length;
+            }
             return true;
         }
         catch (OperationCanceledException) { _reader?.Invalidate(); throw; }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            if (_hardware && ex is not FileNotFoundException and not DllNotFoundException)
+            {
+                Dispose();
+                _hardware = false;
+                Debug.WriteLine($"Hardware preview unavailable: {ex.Message}");
+                return Read(time, true, reduced, pixels, token, still, detail);
+            }
             Failure = ex.Message;
             Debug.WriteLine($"Using process preview: {Failure}");
             _disabled = true;
@@ -41,6 +78,8 @@ internal sealed class PreviewSession(string executable, string file, ClipMetadat
 
     public void Dispose()
     {
+        Array.Clear(_recent);
+        _next = 0;
         _reader?.Dispose();
         _reader = null;
     }
@@ -54,11 +93,13 @@ internal unsafe sealed class NativePreview : IDisposable
     private AVFrame* _output;
     private AVPacket* _packet;
     private SwsContext* _scale;
+    private (int Width, int Height, int Format) _inputShape;
     private int _stream;
     private long _origin;
     private double _ticks;
     private double _position = double.NegativeInfinity;
     private bool _draining;
+    private double _lastTarget = double.NaN;
     internal (int Width, int Height) Size { get; }
 
     private static void Check(int code)
@@ -66,7 +107,7 @@ internal unsafe sealed class NativePreview : IDisposable
         if (code < 0) throw new IOException($"Preview decoder error {code}");
     }
 
-    internal NativePreview(string directory, string file, ClipMetadata info, (int Width, int Height) size)
+    internal NativePreview(string directory, string file, ClipMetadata info, (int Width, int Height) size, bool hardware)
     {
         Size = size;
         if (!File.Exists(Path.Combine(directory, "avformat-62.dll")) || !File.Exists(file))
@@ -86,33 +127,38 @@ internal unsafe sealed class NativePreview : IDisposable
             var stream = input->streams[_stream];
             _ticks = (double)stream->time_base.den / stream->time_base.num;
             _origin = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
-            var decoder = avcodec_find_decoder_by_name(info.IsAv1 ? "av1_cuvid" : "h264_cuvid");
+            var decoder = hardware
+                ? avcodec_find_decoder_by_name(info.IsAv1 ? "av1_cuvid" : "h264_cuvid")
+                : avcodec_find_decoder(stream->codecpar->codec_id);
             if (decoder == null || decoder->id != stream->codecpar->codec_id)
-                throw new NotSupportedException("No matching hardware decoder.");
+                throw new NotSupportedException("No matching preview decoder.");
             _codec = avcodec_alloc_context3(decoder);
             if (_codec == null) throw new OutOfMemoryException();
             Check(avcodec_parameters_to_context(_codec, stream->codecpar));
             _codec->pkt_timebase = stream->time_base;
-            Check(av_opt_set(_codec->priv_data, "resize", $"{size.Width}x{size.Height}", 0));
+            if (hardware)
+                Check(av_opt_set(_codec->priv_data, "resize", $"{size.Width}x{size.Height}", 0));
+            else
+                _codec->thread_count = Math.Min(2, Environment.ProcessorCount);
             Check(avcodec_open2(_codec, decoder, null));
             _packet = av_packet_alloc();
             _frame = av_frame_alloc();
             _output = av_frame_alloc();
             if (_packet == null || _frame == null || _output == null) throw new OutOfMemoryException();
-            _output->format = (int)AVPixelFormat.AV_PIX_FMT_BGRA;
-            _output->width = size.Width;
-            _output->height = size.Height;
-            Check(av_frame_get_buffer(_output, 32));
         }
         catch { Dispose(); throw; }
     }
 
-    internal void Invalidate() => _position = double.NegativeInfinity;
+    internal void Invalidate()
+    {
+        _lastTarget = double.NaN;
+        _position = double.NegativeInfinity;
+    }
 
-    internal void Read(double time, bool seek, Span<byte> pixels, CancellationToken token)
+    internal void Read(double time, bool seek, Span<byte> pixels, CancellationToken token, (int Width, int Height) target)
     {
         // Short forward jumps can reuse decoded reference frames. Reverse jumps need a keyframe.
-        if (seek && (time < _position || time - _position > 0.5 || _draining))
+        if (seek && time != _lastTarget && (time < _position || time - _position > 0.5 || _draining))
         {
             Check(av_seek_frame(_input, _stream, _origin + (long)Math.Floor(time * _ticks), AVSEEK_FLAG_BACKWARD));
             avcodec_flush_buffers(_codec);
@@ -134,21 +180,32 @@ internal unsafe sealed class NativePreview : IDisposable
             _position = (_frame->best_effort_timestamp - _origin) / _ticks;
         }
         token.ThrowIfCancellationRequested();
-        if (_frame->width != Size.Width || _frame->height != Size.Height ||
-            _frame->format != (int)AVPixelFormat.AV_PIX_FMT_NV12)
-            throw new NotSupportedException("Unsupported hardware preview format.");
-        if (_scale == null)
+        // An off-grid request can precede the decoded timestamp. Reuse that frame for refinement.
+        _lastTarget = time;
+        if (_output->width != target.Width || _output->height != target.Height)
         {
-            _scale = sws_getContext(Size.Width, Size.Height, AVPixelFormat.AV_PIX_FMT_NV12,
-                Size.Width, Size.Height, AVPixelFormat.AV_PIX_FMT_BGRA, 1, null, null, null);
+            if (_scale != null) { sws_freeContext(_scale); _scale = null; }
+            av_frame_unref(_output);
+            _output->format = (int)AVPixelFormat.AV_PIX_FMT_BGRA;
+            _output->width = target.Width;
+            _output->height = target.Height;
+            Check(av_frame_get_buffer(_output, 32));
+        }
+        var shape = (_frame->width, _frame->height, _frame->format);
+        if (_scale == null || _inputShape != shape)
+        {
+            if (_scale != null) sws_freeContext(_scale);
+            _inputShape = shape;
+            _scale = sws_getContext(_frame->width, _frame->height, (AVPixelFormat)_frame->format,
+                target.Width, target.Height, AVPixelFormat.AV_PIX_FMT_BGRA, 1, null, null, null);
             if (_scale == null) throw new IOException("Cannot create preview scaler.");
             var bt709 = *(int_array4*)sws_getCoefficients(SWS_CS_ITU709);
             Check(sws_setColorspaceDetails(_scale, in bt709, _frame->color_range == AVColorRange.AVCOL_RANGE_JPEG ? 1 : 0,
                 in bt709, 1, 0, 65536, 65536));
         }
         Check(sws_scale_frame(_scale, _output, _frame));
-        int stride = Size.Width * 4;
-        for (int y = 0; y < Size.Height; y++)
+        int stride = target.Width * 4;
+        for (int y = 0; y < target.Height; y++)
             new ReadOnlySpan<byte>(_output->data[0] + y * _output->linesize[0], stride).CopyTo(pixels.Slice(y * stride, stride));
     }
 

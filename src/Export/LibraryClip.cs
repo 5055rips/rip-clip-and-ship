@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Text;
 using System.Text.Json;
 
@@ -12,6 +14,44 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
     internal bool IsDiscordExport => Path.EndsWith("-discord.mp4", StringComparison.OrdinalIgnoreCase);
     internal bool Managed => Label.Recorded && !IsDiscordExport;
     internal const string Unknown = "Uncategorized";
+    // Keep compressed previews only. File identity changes when a clip is replaced.
+    private static readonly LinkedList<(string Key, ClipPreview Preview)> Recent = new();
+    private const int MaxPreviewBytes = 4 * 1024 * 1024;
+    private static int _previewBytes;
+
+    private ClipPreview? InMemory(bool remove = false)
+    {
+        lock (Recent)
+        {
+            for (var node = Recent.First; node != null; node = node.Next)
+            {
+                if (node.Value.Key != Key) continue;
+                Recent.Remove(node);
+                if (remove) _previewBytes -= node.Value.Preview.Jpeg.Length;
+                else Recent.AddFirst(node);
+                return node.Value.Preview;
+            }
+            return null;
+        }
+    }
+
+    private ClipPreview Remember(ClipPreview preview)
+    {
+        if (preview.Jpeg.Length > MaxPreviewBytes) return preview;
+        lock (Recent)
+        {
+            if (InMemory() is { } hit) return hit;
+            Recent.AddFirst((Key, preview));
+            _previewBytes += preview.Jpeg.Length;
+            while (Recent.Count > 64 || _previewBytes > MaxPreviewBytes)
+            {
+                _previewBytes -= Recent.Last!.Value.Preview.Jpeg.Length;
+                Recent.RemoveLast();
+            }
+        }
+        return preview;
+    }
+
     private static readonly SemaphoreSlim Slots = new(2);
     // Saving and opening a clip often happen together. Serialize cache misses for the same key.
     private static readonly SemaphoreSlim[] Gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
@@ -68,7 +108,9 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
     {
         try
         {
-            var clip = Read(path).SetLabel(new(game, death, Recorded: true));
+            var clip = Read(path);
+            try { clip = clip.SetLabel(new(game, death, Recorded: true)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Debug.WriteLine(ex); }
             if (health != null) clip.StoreHealth(".health", health);
             _ = Warm(clip, ffmpeg, duration);
         }
@@ -122,19 +164,22 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
 
     internal void ClearPreview()
     {
+        InMemory(remove: true);
         try { File.Delete(FileFor(".preview")); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     internal async Task<ClipPreview> Preview(string ffmpeg, string? probe, CancellationToken token, double? knownDuration = null)
     {
-        var hit = await Task.Run(() => Cached(), token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (InMemory() is { } recent) return recent;
+        var hit = await Task.Run(Cached, token).ConfigureAwait(false);
         if (hit != null) return hit;
         token.ThrowIfCancellationRequested();
         // Cache hits never queue behind FFmpeg. Cancel queued work when a card scrolls away.
         var gate = Gates[(uint)Key.GetHashCode() % Gates.Length];
         await gate.WaitAsync(token).ConfigureAwait(false);
-        try { return await Generate(ffmpeg, probe, token, knownDuration).ConfigureAwait(false); }
+        try { return InMemory() ?? await Generate(ffmpeg, probe, token, knownDuration).ConfigureAwait(false); }
         finally { gate.Release(); }
     }
 
@@ -145,15 +190,46 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
         {
             return await Task.Run(() =>
             {
-                if (Cached() is { } cached) return cached;
-                var duration = knownDuration ?? AudioTracks.Inspect(ffmpeg, probe, Path).Duration;
-                var jpeg = ClipExport.Frame(ffmpeg, Path, 480) ?? throw new IOException("No preview");
+                if (InMemory() is { } cached) return cached;
+                var (duration, jpeg) = ReadPoster(ffmpeg, probe, knownDuration, token);
+                var result = Remember(new ClipPreview(duration, jpeg));
                 try { Store(".preview", [.. BitConverter.GetBytes(duration), .. jpeg]); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                return new ClipPreview(duration, jpeg);
+                return result;
             }, token).ConfigureAwait(false);
         }
         finally { Slots.Release(); }
+    }
+
+    private (double Duration, byte[] Jpeg) ReadPoster(string ffmpeg, string? probe, double? duration, CancellationToken token)
+    {
+        // Read duration and picture together. Prefer the first keyframe at or after
+        // one second to avoid decoding a whole GOP. Short clips fall back to frame zero.
+        foreach (var offset in duration is <= 1 ? new[] { "0" } : new[] { "1", "0" })
+        {
+            token.ThrowIfCancellationRequested();
+            using var process = FfmpegRun.Start(ffmpeg, [
+                "-hide_banner", "-nostdin", "-nostats", "-loglevel", duration > 0 ? "error" : "info",
+                "-threads:v", "1", "-skip_frame", offset == "0" ? "default" : "nokey", "-ss", offset, "-i", Path, "-map", "0:v:0", "-an",
+                "-frames:v", "1", "-filter_threads", "1", "-vf", @"scale=min(480\,iw):-2:flags=fast_bilinear",
+                "-threads:v", "1", "-q:v", "2", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"
+            ], redirectStdout: true);
+            var errors = process.StandardError.ReadToEndAsync();
+            using var output = new MemoryStream();
+            process.StandardOutput.BaseStream.CopyTo(output);
+            process.WaitForExit();
+            var summary = errors.GetAwaiter().GetResult();
+            if (duration is not > 0)
+            {
+                var value = Regex.Match(summary, @"Duration:\s*(\d+:\d+:[\d.]+)").Groups[1].Value;
+                if (TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var time) && time > TimeSpan.Zero)
+                    duration = time.TotalSeconds;
+            }
+            if (process.ExitCode != 0 || output.Length == 0) continue;
+            if (duration is not > 0) duration = AudioTracks.Inspect(ffmpeg, probe, Path).Duration;
+            return (duration.Value, output.ToArray());
+        }
+        throw new IOException("No preview");
     }
 
     private ClipPreview? Cached()
@@ -166,7 +242,7 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
             if (bytes.Length > 12 && bytes[8] == 255 && bytes[9] == 216 &&
                 bytes[^2] == 255 && bytes[^1] == 217 &&
                 BitConverter.ToDouble(bytes) is > 0 and < 864000)
-                return new(BitConverter.ToDouble(bytes), bytes[8..]);
+                return Remember(new(BitConverter.ToDouble(bytes), bytes[8..]));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return null;

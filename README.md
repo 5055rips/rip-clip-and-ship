@@ -35,7 +35,7 @@
   <a href="docs/discord-editor.png"><img src="docs/discord-editor.png" alt="An 18-second cut with game and microphone audio selected, Discord audio excluded and a 20 MB upload limit" width="860"></a>
 </p>
 
-1. **Trim the replay.** Drag the ends of the timeline and play back the part you want to share.
+1. **Trim the replay.** Drag the trim handles to scrub through the video in real time. Step through one frame at a time, check the start and end timestamps, then play the selection.
 2. **Pick the audio.** If you enabled separate microphone and Discord tracks before recording, you can keep your own reaction and leave the call out. Everyone else in the call shares one track.
 3. **Fit the upload limit.** Click the file size in the editor to change your Discord upload limit. The editor updates its quality estimate as you trim. If the picture looks too soft, try a shorter cut at the same limit. Click **Copy for Discord** to compress the clip if needed, then paste it into chat with <kbd>Ctrl</kbd> + <kbd>V</kbd>.
 
@@ -43,10 +43,16 @@ Your clips stay on your PC until you share them. Editing leaves the original int
 
 ## Find the right replay
 
+In **Choose a clip**, click a preview to open the editor. You can also go straight to **Manage clips** or **Settings**.
+
+<p align="center">
+  <a href="docs/clip-list.png"><img src="docs/clip-list.png" alt="Choose a clip with Path of Exile 2 replay previews" width="860"></a>
+</p>
+
 In **Manage clips**, filter by game or **Death Autoclip**, then move your pointer across a thumbnail to preview the action. Click the thumbnail to edit the replay. When sorted by date, check a date to select all matching clips from that day. Use **Protect** to keep them or **Delete** to review what goes to the Recycle Bin.
 
 <p align="center">
-  <a href="docs/clip-management.png"><img src="docs/clip-management.png" alt="Manage clips with two of six replays selected and the Protect and Delete buttons enabled" width="860"></a>
+  <a href="docs/clip-management.png"><img src="docs/clip-management.png" alt="Manage clips with six Path of Exile 2 replays and a protected clip" width="860"></a>
 </p>
 
 <details>
