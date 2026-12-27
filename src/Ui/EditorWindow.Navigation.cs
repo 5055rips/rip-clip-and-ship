@@ -4,7 +4,7 @@ using System.Windows.Threading;
 
 namespace RipClipShip.Ui;
 
-internal enum EditorDestination { General, Clips, Sharing }
+internal enum EditorDestination { General, Sharing }
 
 public partial class SettingsWindow
 {
@@ -13,7 +13,6 @@ public partial class SettingsWindow
         BackToEdit.Content = Owner is EditorWindow editor && editor.Picker.Visibility == Visibility.Visible
             ? "\u2190 Back to clips" : "\u2190 Back to edit";
         BackToEdit.Visibility = Visibility.Visible;
-        if (destination == EditorDestination.Clips) ClipsPage.IsSelected = true;
         if (destination != EditorDestination.Sharing) return;
 
         StoragePage.IsSelected = true;
@@ -40,8 +39,7 @@ public partial class EditorWindow
     private void GoToSettings(object sender, RoutedEventArgs e)
     {
         if (Editor.Visibility == Visibility.Visible) SetPaused();
-        Navigate?.Invoke(sender == ManageButton || sender == PickerManageButton ? EditorDestination.Clips :
-            sender == LimitLink ? EditorDestination.Sharing : EditorDestination.General);
+        Navigate?.Invoke(sender == LimitLink ? EditorDestination.Sharing : EditorDestination.General);
     }
 
     private void RememberEdit()

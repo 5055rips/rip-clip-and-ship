@@ -98,6 +98,27 @@
                         <TextBlock Text="General" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
                         <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
                             <StackPanel>
+                                <TextBlock Text="App updates" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
+                                <TextBlock Style="{StaticResource MutedText}" Text="Checks on launch and every 6 hours while running." />
+                                <Button HorizontalAlignment="Left" x:Name="UpdateButton" Content="Check for updates" Margin="0,0,8,0" Click="OnCheckUpdates" />
+                                <TextBlock x:Name="UpdateStatus" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite" />
+                                <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="#30271C" BorderBrush="#93662E" BorderThickness="1" CornerRadius="6" Padding="14,11" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock x:Name="UpdateVersion" DockPanel.Dock="Right" Foreground="#FFB94B" />
+                                            <TextBlock Text="Update available" FontWeight="SemiBold" FontSize="15" Foreground="#FFBD59" />
+                                        </DockPanel>
+                                        <TextBlock x:Name="UpdateSummary" TextWrapping="Wrap" Margin="0,5,0,0" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                            <Button x:Name="ViewUpdateButton" Content="Review update" Style="{StaticResource PrimaryButton}" Click="OnCheckUpdates" />
+                                            <Button x:Name="LaterButton" Content="Later" Margin="8,0,0,0" Click="OnSnoozeUpdate" ToolTip="Remind me in 24 hours" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
+                            <StackPanel>
                                 <TextBlock Text="Startup &amp; shortcut" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
                                 <CheckBox x:Name="StartupBox" Style="{StaticResource Switch}" Content="Start with Windows" Margin="0,0,0,12" />
                                 <CheckBox x:Name="StartMinimizedBox" Style="{StaticResource Switch}" Content="Open minimized to the system tray" />
@@ -122,29 +143,8 @@
                         </Border>
                         <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
                             <StackPanel>
-                                <TextBlock Text="App updates" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
-                                <TextBlock Style="{StaticResource MutedText}" Text="Checks on launch and every 6 hours while running." />
-                                <Button HorizontalAlignment="Left" x:Name="UpdateButton" Content="Check for updates" Margin="0,0,8,0" Click="OnCheckUpdates" />
-                                <TextBlock x:Name="UpdateStatus" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite" />
-                                <Border x:Name="UpdateBanner" Visibility="Collapsed" Background="#30271C" BorderBrush="#93662E" BorderThickness="1" CornerRadius="6" Padding="14,11" Margin="0,12,0,0">
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <TextBlock x:Name="UpdateVersion" DockPanel.Dock="Right" Foreground="#FFB94B" />
-                                            <TextBlock Text="Update available" FontWeight="SemiBold" FontSize="15" Foreground="#FFBD59" />
-                                        </DockPanel>
-                                        <TextBlock x:Name="UpdateSummary" TextWrapping="Wrap" Margin="0,5,0,0" />
-                                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                            <Button x:Name="ViewUpdateButton" Content="Review update" Style="{StaticResource PrimaryButton}" Click="OnCheckUpdates" />
-                                            <Button x:Name="LaterButton" Content="Later" Margin="8,0,0,0" Click="OnSnoozeUpdate" ToolTip="Remind me in 24 hours" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </Border>
-                        <Border Background="#202020" BorderBrush="#383838" BorderThickness="1" CornerRadius="8" Padding="18" Margin="0,0,0,16">
-                            <StackPanel>
                                 <TextBlock Text="Recording health" FontWeight="SemiBold" FontSize="17" Margin="0,0,0,8" />
-                                <TextBlock Style="{StaticResource MutedText}" Text="Copy a report about your hardware, current session and latest recording. To check an older video for stutters, select it in Manage clips and choose Analyze clip." />
+                                <TextBlock Style="{StaticResource MutedText}" Text="Copy a report about your hardware, current session and latest recording. To check an older video for stutters, right-click it in Clips and choose Analyze clip." />
                                 <DockPanel Margin="0,8,0,0">
                                     <Button x:Name="CopyDiagnostics" Content="Copy diagnostics" Click="OnCopyCapture"
                                             ToolTip="Copies text only. No videos, filenames or file paths." />
@@ -158,10 +158,10 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem x:Name="ClipsPage" Header="Manage clips">
+            <TabItem x:Name="ClipsPage" Header="Cleanup preview" Visibility="Collapsed">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="26,20,24,16">
-                        <TextBlock Text="Manage clips" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
+                        <TextBlock Text="Cleanup preview" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,18" />
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="Storage &amp; Sharing" Tag="StoragePage" Click="Navigate" />
                             <TextBlock TextWrapping="Wrap" x:Name="LibrarySummary" VerticalAlignment="Center" />
@@ -174,7 +174,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <ComboBox x:Name="Games" Margin="0" ToolTip="{Binding SelectedItem,RelativeSource={RelativeSource Self}}" SelectionChanged="FilterChanged" AutomationProperties.Name="Game" />
-                            <ComboBox Grid.Column="1" x:Name="Kinds" Margin="8,0" SelectedIndex="0" SelectionChanged="FilterChanged" AutomationProperties.Name="Clip type">
+                            <ComboBox Grid.Column="1" x:Name="Kinds" IsEnabled="False" Margin="8,0" SelectedIndex="0" SelectionChanged="FilterChanged" AutomationProperties.Name="Clip type">
                                 <ComboBoxItem>All clips</ComboBoxItem>
                                 <ComboBoxItem>Death Autoclip</ComboBoxItem>
                                 <ComboBoxItem>Manual</ComboBoxItem>
@@ -355,7 +355,7 @@
                             <StackPanel>
                                 <TextBlock Text="Clip storage" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,12" />
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="Manage clips" Tag="ClipsPage" Click="Navigate" />
+                                    
                                     <TextBlock TextWrapping="Wrap" x:Name="Usage" FontSize="16" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <TextBlock x:Name="DriveSummary" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />

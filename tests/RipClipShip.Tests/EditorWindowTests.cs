@@ -13,6 +13,20 @@ namespace RipClipShip.Tests;
 
 public class EditorWindowTests
 {
+    [Fact]
+    public void LibraryCombinesGameAndTypeFilters()
+    {
+        var clip = new Export.LibraryClip("a.mp4", 1, DateTime.UtcNow, "id",
+            new Export.ClipLabel("Game", true, true, true));
+        Assert.False(EditorWindow.Matches(clip, "Another game", 1));
+        Assert.True(EditorWindow.Matches(clip, "Game", 1));
+        Assert.True(EditorWindow.Matches(clip, null, 2));
+        Assert.False(EditorWindow.Matches(clip, null, 3));
+        Assert.False(EditorWindow.Matches(clip, null, 4));
+        Assert.False(EditorWindow.Matches(clip, null, 5));
+        Assert.True(EditorWindow.Matches(clip with { Path = "a-discord.mp4" }, null, 5));
+    }
+
     // The editor also runs on Windows CI without a hardware encoder.
     private static string? SoftwareFfmpeg => Environment.GetEnvironmentVariable("RIPCLIPSHIP_EDITOR_FFMPEG");
 
@@ -123,8 +137,8 @@ public class EditorWindowTests
             editor.Navigate = page => destination = page;
             Click(editor.PickerSettingsButton);
             Assert.Equal(EditorDestination.General, destination);
-            Click(editor.PickerManageButton);
-            Assert.Equal(EditorDestination.Clips, destination);
+            Assert.Null(editor.FindName("PickerManageButton"));
+            Assert.Null(editor.FindName("ManageButton"));
             Assert.Equal(Visibility.Visible, editor.Picker.Visibility);
             editor.Picker.Measure(new Size(660, 440));
             editor.Picker.Arrange(new Rect(0, 0, 660, 440));
@@ -136,6 +150,13 @@ public class EditorWindowTests
             editor.AddSavedClip(file, 8);
             var cards = editor.ClipStrip.Children.OfType<Border>().ToArray();
             Assert.Equal(2, cards.Length);
+            editor.ClipKind.SelectedIndex = 1;
+            Assert.Empty(editor.ClipStrip.Children.OfType<Border>());
+            editor.ClipKind.SelectedIndex = 0;
+            editor.ShowUpdate(true);
+            Assert.Equal(Visibility.Visible, editor.PickerSettingsButtonUpdate.Visibility);
+            Assert.Equal(Visibility.Visible, editor.SettingsButtonUpdate.Visibility);
+            editor.ShowUpdate(false);
             var latest = cards[0];
             Assert.Equal("clip", latest.ToolTip);
             static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

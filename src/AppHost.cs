@@ -27,6 +27,20 @@ public sealed class AppHost : IDisposable
     private readonly TrayUpdateFeedback _trayFeedback = new();
     private bool _updateOpen;
     private UpdateReminder? _shownUpdate;
+    private bool _releaseChecked;
+    private string? _balloonRelease;
+
+    private void NotifyAvailableUpdate()
+    {
+        if (!_releaseChecked || _shownUpdate is not { Notified: false } reminder ||
+            _tray == null || _closing || _updateOpen || _open != null || _save.Active ||
+            _games?.IsInFront() == true) return;
+        _balloonRelease = reminder.Version;
+        _tray.ShowBalloonTip(10000, StackInfo.Product, $"Version {reminder.Version} is available. Click to review the update.", Forms.ToolTipIcon.Info);
+        _shownUpdate = _settings.Reminder = reminder with { Notified = true };
+        try { SettingsStore.Save(_settings); }
+        catch (Exception ex) { Log(ex.Message); }
+    }
     private bool _focused;
     private bool _exitAfterSave;
     private Forms.ToolStripItem? _updateItem;
@@ -240,6 +254,12 @@ public sealed class AppHost : IDisposable
             Visible = true,
             ContextMenuStrip = menu,
         };
+        _tray.BalloonTipClicked += (_, _) =>
+        {
+            if (_balloonRelease != null && _balloonRelease == _shownUpdate?.Version && !_closing)
+                _ = CheckForUpdate(UpdateSourceUi.Tray);
+            _balloonRelease = null;
+        };
         _tray.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left)
@@ -359,8 +379,8 @@ public sealed class AppHost : IDisposable
         window?.SetCaptureStatus(state.Text, state.Active);
         if (_tray != null)
         {
-            var text = StackInfo.Product + " — " + state.Text + (_shownUpdate == null ? "" : $" · Update available (v{_shownUpdate.Version})");
-            _tray.Text = text.Length <= 127 ? text : text[..126] + "…";
+            var text = StackInfo.Product + " â€” " + state.Text + (_shownUpdate == null ? "" : $" Â· Update available (v{_shownUpdate.Version})");
+            _tray.Text = text.Length <= 127 ? text : text[..126] + "â€¦";
         }
     }
 
@@ -400,7 +420,7 @@ public sealed class AppHost : IDisposable
             if (fromSettings) throw new InvalidOperationException(
                 next.Hotkey.EndsWith("+F12", StringComparison.OrdinalIgnoreCase)
                     ? "Windows reserves F12 for debugging. Try a different key, such as Ctrl + F9."
-                    : "Windows couldn’t register this shortcut. It may be reserved or already in use.");
+                    : "Windows couldnâ€™t register this shortcut. It may be reserved or already in use.");
             if (_hotkey.IsRegistered)
             {
                 next.Hotkey = _settings.Hotkey;
@@ -445,6 +465,7 @@ public sealed class AppHost : IDisposable
             reminder = null;
         if (_shownUpdate == reminder || _tray == null) return;
         _shownUpdate = reminder;
+        _editor?.ShowUpdate(reminder != null);
         _updateItem!.Text = TrayUpdateFeedback.MenuText(reminder);
         _tray.Icon = reminder == null ? _normalIcon : (_badgeIcon ??= TrayIcon(true));
         if (_open is SettingsWindow settings)
@@ -467,6 +488,7 @@ public sealed class AppHost : IDisposable
         // Return control to the shell so the tray menu closes before the notification.
         System.Windows.Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
+            _balloonRelease = null;
             if (!_closing)
                 _tray?.ShowBalloonTip(8000, StackInfo.Product, message,
                     error ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
@@ -498,7 +520,7 @@ public sealed class AppHost : IDisposable
             origin?.SetUpdateStatus("An update check is already in progress. Try again shortly.", error: true);
             return;
         }
-        origin?.SetUpdateStatus("Checking for updates…", busy: true);
+        origin?.SetUpdateStatus("Checking for updatesâ€¦", busy: true);
         try
         {
             ReleaseInfo? info;
@@ -520,13 +542,14 @@ public sealed class AppHost : IDisposable
             _updateTimer.Interval = UpdateCheck.Interval;
             _updateTimer.Start();
             _settings.Reminder = UpdateReminder.FromRelease(info, StackInfo.Version, _settings.Reminder);
+            _releaseChecked = true;
             manual |= _trayFeedback.Pending;
             viewRequested |= _trayFeedback.ReviewRequested;
             if (manual && _settings.Reminder is { } available)
             {
                 // An explicit check can reveal a previously snoozed release.
                 _settings.IgnoredUpdate = "";
-                _settings.Reminder = available with { SnoozedUntilUtc = null };
+                _settings.Reminder = available with { SnoozedUntilUtc = null, Notified = true };
             }
             SettingsStore.Save(_settings);
             RefreshReminder();
@@ -552,6 +575,7 @@ public sealed class AppHost : IDisposable
             {
                 var window = new UpdateWindow(info);
                 if (_open?.IsVisible == true) window.Owner = _open;
+                else if (_editor?.IsVisible == true) window.Owner = _editor;
                 if (window.ShowDialog() == true && window.InstallRequested)
                     System.Windows.Application.Current.Shutdown();
                 else if (window.SnoozeRequested)
@@ -610,8 +634,8 @@ public sealed class AppHost : IDisposable
             if (_editor != window)
                 return;
             var known = window.LibraryPaths();
-            var files = await Task.Run(() => SavedClips(folder).Select(LibraryClip.Read).ToArray());
-            if (_editor != window)
+            var files = await Task.Run(() => SavedClips(folder, includeExports: true).Select(LibraryClip.Read).ToArray());
+            if (_editor != window || folder != _settings.SaveFolder)
                 return;
 
             // Don't re-add a deferred clip deleted during enumeration, or a new
@@ -625,10 +649,10 @@ public sealed class AppHost : IDisposable
                 if (!known.Add(file.Path))
                     continue;
                 window.AddLibraryClip(file);
-                if (++added % 24 == 0)
+                if (++added == 24 || added % 128 == 0)
                 {
                     await Dispatcher.Yield(DispatcherPriority.Background);
-                    if (_editor != window)
+                    if (_editor != window || folder != _settings.SaveFolder)
                         return;
                 }
             }
@@ -638,6 +662,7 @@ public sealed class AppHost : IDisposable
             if (_editor == window)
                 Balloon("Cannot open the clips folder. " + ex.Message);
         }
+        finally { if (_editor == window) window.RestoreFilters(); }
     }
 
     internal static IEnumerable<string> SavedClips(string folder, bool includeExports = false)
@@ -661,6 +686,10 @@ public sealed class AppHost : IDisposable
             _settings.DiscordMegabytes,
             _settings.SaveFolder,
             _settings.Codec);
+        window.SavingPath = () => _savingPath;
+        window.StartLibrary();
+        window.ShowUpdate(_shownUpdate != null);
+        window.ReviewUpdate = () => _ = CheckForUpdate(UpdateSourceUi.Tray);
         window.Navigate = destination => OpenSettingsPage(destination);
         window.SetSharing(_settings);
         window.Closed += (_, _) =>
@@ -1064,6 +1093,7 @@ public sealed class AppHost : IDisposable
         if (_tray == null)
             return;
         RefreshReminder();
+        NotifyAvailableUpdate();
         RevealEditor();
         if ((_capture != null || _obs != null) && !_exitAfterSave)
         {
@@ -1144,7 +1174,11 @@ public sealed class AppHost : IDisposable
 
     private void Balloon(string text)
     {
-        var show = new Action(() => _tray?.ShowBalloonTip(3000, StackInfo.Product, text, Forms.ToolTipIcon.None));
+        var show = new Action(() =>
+        {
+            _balloonRelease = null;
+            _tray?.ShowBalloonTip(3000, StackInfo.Product, text, Forms.ToolTipIcon.None);
+        });
         var app = System.Windows.Application.Current;
         if (app?.Dispatcher.CheckAccess() == true)
             show();

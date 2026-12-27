@@ -55,7 +55,7 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
     private static readonly SemaphoreSlim Slots = new(2);
     // Saving and opening a clip often happen together. Serialize cache misses for the same key.
     private static readonly SemaphoreSlim[] Gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
-    private static readonly string Root = System.IO.Path.Combine(
+    internal static string Root { get; set; } = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RipClipShip", "library-v1");
 
     internal static string GameName(string title, string folder, string process)
@@ -96,6 +96,43 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
         return new(path, bytes, modified, key, label);
+    }
+
+    internal LibraryClip Rename(string input)
+    {
+        var name = input.Trim();
+        if (name.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) name = name[..^4].Trim();
+        if (name.Length == 0 || name.EndsWith('.') || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 ||
+            name.StartsWith(".rip-", StringComparison.OrdinalIgnoreCase) ||
+            Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)", RegexOptions.IgnoreCase))
+            throw new IOException("Choose a valid Windows file name without folders.");
+        if (IsDiscordExport && !name.EndsWith("-discord", StringComparison.OrdinalIgnoreCase)) name += "-discord";
+        if (!IsDiscordExport && name.EndsWith("-discord", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("The -discord ending is reserved for exported clips.");
+        var dest = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path)!, name + ".mp4");
+        var current = Read(Path);
+        if (current.Key != Key || !File.Exists(Path)) throw new IOException("This file changed. Reopen Clips and try again.");
+        if (dest == Path) return current;
+        if (File.Exists(dest) && !dest.Equals(Path, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("A clip with that name already exists. Choose another name.");
+        File.Move(Path, dest);
+        try
+        {
+            var next = Read(dest);
+            if (next.Key == Key) return next;
+            foreach (var suffix in new[] { ".health", ".share" })
+                if (File.Exists(FileFor(suffix))) next.Store(suffix, File.ReadAllBytes(FileFor(suffix)));
+            next = next.SetLabel(current.Label);
+            ClearPreview();
+            ClearHealth();
+            try { File.Delete(FileFor(".json")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            return next;
+        }
+        catch
+        {
+            File.Move(dest, Path);
+            throw;
+        }
     }
 
     internal LibraryClip SetLabel(ClipLabel label)
@@ -201,19 +238,38 @@ internal sealed record LibraryClip(string Path, long Bytes, DateTime Modified, s
         finally { Slots.Release(); }
     }
 
-    private (double Duration, byte[] Jpeg) ReadPoster(string ffmpeg, string? probe, double? duration, CancellationToken token)
+    // Never queue hover requests behind the thumbnail grid.
+    internal async Task<byte[]?> HoverFrame(string ffmpeg, double duration, int segment, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (duration <= 0 || Slots.CurrentCount < 2 || !Slots.Wait(0)) return null;
+        try
+        {
+            var time = (duration * (segment + 0.5) / 12).ToString("0.00", CultureInfo.InvariantCulture);
+            return await Task.Run(() => ReadPoster(ffmpeg, null, duration, token, time).Jpeg, token).ConfigureAwait(false);
+        }
+        finally { Slots.Release(); }
+    }
+
+    private (double Duration, byte[] Jpeg) ReadPoster(string ffmpeg, string? probe, double? duration, CancellationToken token, string? hover = null)
     {
         // Read duration and picture together. Prefer the first keyframe at or after
         // one second to avoid decoding a whole GOP. Short clips fall back to frame zero.
-        foreach (var offset in duration is <= 1 ? new[] { "0" } : new[] { "1", "0" })
+        foreach (var offset in hover != null ? new[] { hover } : duration is <= 1 ? new[] { "0" } : new[] { "1", "0" })
         {
             token.ThrowIfCancellationRequested();
             using var process = FfmpegRun.Start(ffmpeg, [
                 "-hide_banner", "-nostdin", "-nostats", "-loglevel", duration > 0 ? "error" : "info",
+                .. (hover == null ? Array.Empty<string>() : new[] { "-noaccurate_seek" }),
                 "-threads:v", "1", "-skip_frame", offset == "0" ? "default" : "nokey", "-ss", offset, "-i", Path, "-map", "0:v:0", "-an",
                 "-frames:v", "1", "-filter_threads", "1", "-vf", @"scale=min(480\,iw):-2:flags=fast_bilinear",
                 "-threads:v", "1", "-q:v", "2", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"
             ], redirectStdout: true);
+            using var registration = hover == null ? default : token.Register(() =>
+            {
+                try { if (!process.HasExited) process.Kill(); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            });
             var errors = process.StandardError.ReadToEndAsync();
             using var output = new MemoryStream();
             process.StandardOutput.BaseStream.CopyTo(output);

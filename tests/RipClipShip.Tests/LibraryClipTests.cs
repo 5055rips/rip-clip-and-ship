@@ -47,6 +47,12 @@ public class LibraryClipTests
             clip = LibraryClip.Read(path);
             var pair = await Task.WhenAll(clip.Preview(ff, null, default), clip.Preview(ff, null, default));
             Assert.Same(pair[0], pair[1]);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                clip.HoverFrame(ff, .5, 1, new CancellationToken(true)));
+            var hover = await clip.HoverFrame(ff, .5, 10, default);
+            Assert.NotNull(hover);
+            Assert.Equal(320, RipClipShip.Ui.EditorWindow.Bitmap(hover).PixelWidth);
+            Assert.Same(pair[0], await clip.Preview(ff, null, default));
             Assert.InRange(pair[0].Duration, .45, .55);
             Assert.Equal(320, RipClipShip.Ui.EditorWindow.Bitmap(pair[0].Jpeg).PixelWidth);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>

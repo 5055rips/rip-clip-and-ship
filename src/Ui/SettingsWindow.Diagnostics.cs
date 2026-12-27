@@ -110,8 +110,13 @@ public partial class SettingsWindow
     {
         var clip = _filtered.FirstOrDefault(c => _selected.Contains(c.Key));
         if (clip == null || _selected.Count != 1) return;
+        AnalyzeClip(this, clip, _ffmpeg, DiagnosticsHeader());
+    }
+
+    internal static void AnalyzeClip(Window owner, LibraryClip clip, string ffmpeg, string header)
+    {
         using var stop = new CancellationTokenSource();
-        var dialog = new AppDialog(this, "Recording health", "Checking for pauses and audio timing. This can take a while for longer clips.");
+        var dialog = new AppDialog(owner, "Recording health", "Checking for pauses and audio timing. This can take a while for longer clips.");
         dialog.Dismiss.Content = "Cancel";
         dialog.Closed += (_, _) => stop.Cancel();
         dialog.Loaded += async (_, _) =>
@@ -119,9 +124,8 @@ public partial class SettingsWindow
             var token = stop.Token;
             try
             {
-                var header = DiagnosticsHeader();
                 var report = await Task.Run(() =>
-                    $"{header}\n{DisplayAdapters()}\n\nSelected clip\n{ClipHealth.Describe(clip, _ffmpeg, true, token)}", token);
+                    $"{header}\n{DisplayAdapters()}\n\nSelected clip\n{ClipHealth.Describe(clip, ffmpeg, true, token)}", token);
                 if (token.IsCancellationRequested) return;
                 dialog.Message.Text = report;
                 EnableReportCopy(dialog, report);
@@ -130,7 +134,7 @@ public partial class SettingsWindow
             catch (Exception)
             {
                 if (!token.IsCancellationRequested)
-                    dialog.Message.Text = "Could not read this clip. Refresh Manage clips and try again.";
+                    dialog.Message.Text = "Could not read this clip. Reopen Clips and try again.";
             }
             finally { if (!token.IsCancellationRequested) dialog.Dismiss.Content = "Close"; }
         };

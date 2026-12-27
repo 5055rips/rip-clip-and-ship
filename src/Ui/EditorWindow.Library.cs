@@ -46,7 +46,7 @@ public partial class EditorWindow
         right.Children.Add(new TextBlock { Text = SizeOf(clip.Info.Bytes), FontSize = 12, Foreground = Muted, TextAlignment = TextAlignment.Right });
         DockPanel.SetDock(right, Dock.Right);
         details.Children.Add(right);
-        clip.Title.Text = clip.Info.Label.Game;
+        SetTitle(clip);
         details.Children.Add(clip.Title);
         stack.Children.Add(details);
         return stack;
@@ -61,46 +61,21 @@ public partial class EditorWindow
 
     private void SortChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ClipStrip != null) { ClipScroller.ScrollToTop(); Rebuild(); }
+        if (!_bindingGames && ClipStrip != null) { ClipScroller.ScrollToTop(); Rebuild(); }
     }
 
     private void Rebuild()
     {
-        var games = _clips.GroupBy(f => Item(f).Info.Label.Game).OrderBy(g => g.Key).ToList();
-        if (games.All(g => g.Key != _game)) _game = null;
-        GameTabs.Children.Clear();
-        void Tab(string? game, int count)
-        {
-            var button = new Button { Content = $"{game ?? "All clips"}   {count}", Margin = new Thickness(0,0,8,0),
-                Foreground = game == _game ? Gold : Muted, BorderBrush = game == _game ? Gold : Brushes.Transparent,
-                BorderThickness = new Thickness(0,0,0,2), Background = Brushes.Transparent };
-            button.Click += (_, _) =>
-            {
-                if (_game == game) return;
-                if (_picked.Count > 0)
-                {
-                    var dialog = new AppDialog(this, "Clear selection?",
-                        $"Switching games clears your selection of {CountOf(_picked.Count)}. No files will be deleted.");
-                    dialog.CopyAction.Content = "Clear & switch";
-                    dialog.CopyAction.Visibility = Visibility.Visible;
-                    dialog.CopyAction.Click += (_, _) => dialog.DialogResult = true;
-                    dialog.Dismiss.Content = "Cancel";
-                    if (dialog.ShowDialog() != true) return;
-                }
-                _game = game;
-                _picked.Clear();
-                ClipScroller.ScrollToTop();
-                Rebuild();
-            };
-            GameTabs.Children.Add(button);
-        }
-        GameTabs.Visibility = games.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        if (games.Count > 1)
-        {
-            Tab(null, _clips.Count);
-            foreach (var game in games) Tab(game.Key, game.Count());
-        }
-        var list = _clips.Where(f => _game == null || Item(f).Info.Label.Game == _game);
+        StopHover();
+        var games = _clips.Select(f => Item(f).Info.Label.Game).Distinct().Order().ToArray();
+        if (_game != null && !games.Contains(_game)) _game = null;
+        _bindingGames = true;
+        if (!GameFilter.Items.Cast<string>().Skip(1).SequenceEqual(games) || GameFilter.Items.Count == 0)
+            GameFilter.ItemsSource = new[] { "All games" }.Concat(games).ToArray();
+        GameFilter.SelectedIndex = _game == null ? 0 : Array.IndexOf(games, _game) + 1;
+        _bindingGames = false;
+        var kind = ClipKind.SelectedIndex;
+        var list = _clips.Where(f => Matches(Item(f).Info, _game, kind));
         _visible = (SortClips.SelectedIndex switch
         {
             1 => list.OrderBy(f => Item(f).Info.Modified),
@@ -109,7 +84,7 @@ public partial class EditorWindow
         }).ToList();
         _picked.IntersectWith(_visible);
         foreach (var frame in _clips)
-            if (_game != null && Item(frame).Info.Label.Game != _game) Item(frame).Unload();
+            if (!Matches(Item(frame).Info, _game, kind)) Item(frame).Unload();
         ClipStrip.Children.Clear();
         if (_processing != null) ClipStrip.Children.Add(_processing);
         foreach (var group in _visible.GroupBy(f => SortClips.SelectedIndex == 2 ? DateTime.MinValue : Item(f).Info.Modified.ToLocalTime().Date))
@@ -127,7 +102,9 @@ public partial class EditorWindow
                     }));
             foreach (var frame in group) ClipStrip.Children.Add(frame);
         }
-        LibrarySize.Text = $"{CountOf(_visible.Count)}  ·  {SizeOf(_visible.Sum(f => Item(f).Info.Bytes))}";
+        LibrarySize.Text = $"{CountOf(_visible.Count)}  Â·  {SizeOf(_visible.Sum(f => Item(f).Info.Bytes))}";
+        LibrarySize.Text += $"  Â·  {_visible.Count(f => Item(f).Info.Label.Protected)} protected";
+        EmptyText.Text = _clips.Count == 0 ? "No saved clips." : "No matching clips.";
         EmptyText.Visibility = _visible.Count == 0 && _processing == null ? Visibility.Visible : Visibility.Collapsed;
         UpdateSelection();
         LayoutClips();
@@ -136,6 +113,7 @@ public partial class EditorWindow
 
     private void ToggleSelection(object sender, RoutedEventArgs e)
     {
+        StopHover();
         _selecting = !_selecting;
         _picked.Clear();
         UpdateSelection();
@@ -156,20 +134,23 @@ public partial class EditorWindow
     private void UpdateSelection()
     {
         foreach (var header in ClipStrip.Children.OfType<ClipDayHeader>()) header.Refresh();
+        Filters.Visibility = _selecting ? Visibility.Collapsed : Visibility.Visible;
+        ProtectPicked.Content = _picked.Count > 0 && _picked.All(f => Item(f).Info.Label.Protected) ? "Unprotect" : "Protect";
+        ProtectPicked.IsEnabled = _picked.Count > 0;
         SelectMode.Content = _selecting ? "Cancel" : "Select clips";
         SelectMode.IsEnabled = _selecting || _visible.Count > 0;
         SelectionBar.Visibility = SelectAllClips.Visibility = _selecting ? Visibility.Visible : Visibility.Collapsed;
         SelectAllClips.Content = $"Select all ({_visible.Count})";
-        SelectedSize.Text = $"{_picked.Count} selected   ·   {SizeOf(_picked.Sum(f => Item(f).Info.Bytes))}";
-        DeleteSelected.Content = $"Delete selected ({_picked.Count})";
-        DeleteSelected.IsEnabled = _picked.Count > 0;
+        SelectedSize.Text = $"{_picked.Count} selected   Â·   {SizeOf(_picked.Sum(f => Item(f).Info.Bytes))}";
+        DeleteSelected.Content = $"Delete selected ({_picked.Count(f => !Item(f).Info.Label.Protected)})";
+        DeleteSelected.IsEnabled = _picked.Any(f => !Item(f).Info.Label.Protected);
         foreach (var frame in _visible)
         {
             var chosen = _picked.Contains(frame);
             var check = Item(frame).Check;
             check.Visibility = _selecting ? Visibility.Visible : Visibility.Collapsed;
             check.Background = chosen ? Gold : Brushes.Black;
-            check.Text = chosen ? "✓" : "□";
+            check.Text = chosen ? "âœ“" : "â–¡";
             check.Foreground = chosen ? Brushes.Black : Brushes.White;
             frame.BorderBrush = chosen ? Gold : Edge;
             frame.Background = chosen ? new SolidColorBrush(Color.FromRgb(49,42,33)) : Tile;
@@ -187,6 +168,19 @@ public partial class EditorWindow
     private void AssignMenu(Border frame)
     {
         var menu = frame.ContextMenu;
+        menu.Items.Clear();
+        var target = Item(frame).Info;
+        void Add(string text, Action action, bool enabled = true)
+        {
+            var option = new MenuItem { Header = text, IsEnabled = enabled };
+            option.Click += (_, _) => action();
+            menu.Items.Add(option);
+        }
+        Add(target.Label.Protected ? "Unprotect" : "Protect", () => ChangeProtection([frame], !target.Label.Protected));
+        Add("Open file location", () => RevealFile(target));
+        Add("Rename clip", () => RenameClip(frame));
+        Add("Analyze clip", () => SettingsWindow.AnalyzeClip(this, target, _ffmpeg, ""));
+        Add("Delete", () => AskDelete(frame), !target.Label.Protected);
         var assign = new MenuItem { Header = "Assign game" };
         foreach (var name in InstalledGames.Titles.Append(LibraryClip.Unknown))
         {
@@ -199,7 +193,7 @@ public partial class EditorWindow
                     var current = LibraryClip.Read(card.Path);
                     if (current.Key != card.Info.Key) throw new IOException("Reopen the library to refresh this clip.");
                     card.Info = current.SetLabel(current.Label with { Game = name });
-                    card.Title.Text = name;
+                    SetTitle(card);
                     Rebuild();
                 }
                 catch (Exception ex) { AppDialog.ShowMessage(this, ex.Message, "Unable to assign game"); }
@@ -219,14 +213,14 @@ public partial class EditorWindow
         frames = frames.Where(f => !LibraryClip.Read(Item(f).Path).Label.Protected).ToArray();
         if (frames.Length == 0)
         {
-            AppDialog.ShowMessage(this, "Unprotect selected clips in Manage clips before deleting them.", "Protected clips");
+            AppDialog.ShowMessage(this, "Unprotect selected clips before deleting them.", "Protected clips");
             return;
         }
         _pending = frames;
         ConfirmTitle.Text = $"Move {CountOf(frames.Length)} to the Recycle Bin?";
-        ConfirmName.Text = (frames.Length == 1 ? When(Item(frames[0]).Path) + "   ·   " : "") +
+        ConfirmName.Text = (frames.Length == 1 ? When(Item(frames[0]).Path) + "   Â·   " : "") +
             SizeOf(frames.Sum(f => Item(f).Info.Bytes)) + " selected" +
-            (requested > frames.Length ? $"  ·  {requested - frames.Length} protected and excluded" : "");
+            (requested > frames.Length ? $"  Â·  {requested - frames.Length} protected and excluded" : "");
         ConfirmError.Visibility = Visibility.Collapsed;
         Picker.IsEnabled = false;
         Confirm.Visibility = Visibility.Visible;

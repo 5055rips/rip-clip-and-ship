@@ -121,18 +121,20 @@ public partial class SettingsWindow
 
     private void Navigate(object sender, RoutedEventArgs e)
     {
-        Kinds.SelectedIndex = 0;
+
         Pages.SelectedItem = FindName((string)((Button)sender).Tag);
     }
 
     private void PageChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_ready || e.Source != Pages) return;
+        if (!ClipsPage.IsSelected) ClipsPage.Visibility = Visibility.Collapsed;
         _scan++;
         Validation.Text = "";
         _cards.Cancel();
         Tiles.Children.Clear();
-        if (ClipsPage.IsSelected || StoragePage.IsSelected) LoadLibrary();
+        if (ClipsPage.IsSelected && _folder == SaveFolderBox.Text.Trim()) Filter();
+        else if (ClipsPage.IsSelected || StoragePage.IsSelected) LoadLibrary();
         else if (RecordingPage.IsSelected) UpdateEstimate();
     }
 
@@ -254,6 +256,7 @@ public partial class SettingsWindow
     {
         Games.SelectedIndex = 0;
         Kinds.SelectedIndex = 5;
+        ClipsPage.Visibility = Visibility.Visible;
         ClipsPage.IsSelected = true;
     }
 

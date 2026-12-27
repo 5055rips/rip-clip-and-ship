@@ -25,6 +25,8 @@ public partial class EditorWindow : ToolWindow
         {
             Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold,
         };
+        public ImageSource? PosterImage;
+        public double Seconds;
         public CancellationTokenSource? Loading;
 
         public void Unload()
@@ -33,6 +35,7 @@ public partial class EditorWindow : ToolWindow
             Loading?.Dispose();
             Loading = null;
             Picture.Source = null;
+            PosterImage = null;
         }
     }
 
@@ -89,6 +92,7 @@ public partial class EditorWindow : ToolWindow
         ApplyLimit(discordMegabytes);
         Deactivated += (_, _) =>
         {
+            StopHover();
             if (_playing) SetPaused();
         };
         _scrub = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
@@ -101,6 +105,7 @@ public partial class EditorWindow : ToolWindow
         };
         Closed += (_, _) =>
         {
+            StopHover();
             _closed = true;
             StopPlayback();
             foreach (var frame in _clips)
@@ -118,10 +123,8 @@ public partial class EditorWindow : ToolWindow
     {
         var masterPath = info.Path;
         var card = new Card(info);
-        var trash = TrashButton();
-        var layer = new Grid();
-        layer.Children.Add(ThumbCard(card));
-        layer.Children.Add(trash);
+        card.Picture.MouseMove += (_, e) => Hover(card, e.GetPosition(card.Picture).X);
+        card.Picture.MouseLeave += (_, _) => { if (_hoverCard == card) StopHover(); };
         var frame = new Border
         {
             Width = 240,
@@ -134,30 +137,17 @@ public partial class EditorWindow : ToolWindow
             Cursor = System.Windows.Input.Cursors.Hand,
             Tag = card,
             ToolTip = Path.GetFileNameWithoutExtension(masterPath),
-            Child = layer,
-        };
-        trash.Click += (_, e) =>
-        {
-            e.Handled = true;
-            AskDelete(frame);
-        };
-        frame.ContextMenu = new ContextMenu();
-        frame.ContextMenuOpening += (_, e) =>
-        {
-            if (_selecting) { e.Handled = true; return; }
-            if (frame.ContextMenu.Items.Count == 0) AssignMenu(frame);
+            Height = 197,
         };
         frame.KeyDown += (_, e) =>
         {
             if (e.Key is Key.Enter or Key.Space) { e.Handled = true; Choose(frame); }
         };
-        frame.MouseEnter += (_, _) => { if (!_selecting) trash.Visibility = Visibility.Visible; };
-        frame.MouseLeave += (_, _) => trash.Visibility = Visibility.Collapsed;
         // Adding a card to a partially filled row may not change the scroll extent.
         frame.Loaded += (_, _) => RefreshCard(frame);
         frame.MouseLeftButtonDown += (_, _) =>
         {
-            if (trash.IsMouseOver)
+            if (frame.Child is Grid panel && panel.Children[1].IsMouseOver)
                 return;
             Choose(frame);
         };
@@ -167,6 +157,32 @@ public partial class EditorWindow : ToolWindow
         EmptyText.Visibility = Visibility.Collapsed;
         if (ClipScroller.ViewportWidth > 0)
             ResizeCard(frame, CardWidth(ClipScroller.ViewportWidth));
+    }
+
+    // Keep offscreen cards as lightweight placeholders until they approach the viewport.
+    private void PopulateCard(Border frame, Card card)
+    {
+        var layer = new Grid();
+        var actions = ActionsButton();
+        layer.Children.Add(ThumbCard(card));
+        layer.Children.Add(actions);
+        frame.Child = layer;
+        actions.Click += (_, e) =>
+        {
+            e.Handled = true;
+            AssignMenu(frame);
+            frame.ContextMenu.PlacementTarget = actions;
+            frame.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            frame.ContextMenu.IsOpen = true;
+        };
+        frame.ContextMenu = new ContextMenu();
+        frame.ContextMenuOpening += (_, e) =>
+        {
+            if (_selecting) { e.Handled = true; return; }
+            AssignMenu(frame);
+        };
+        frame.MouseEnter += (_, _) => { if (!_selecting) actions.Visibility = Visibility.Visible; };
+        frame.MouseLeave += (_, _) => actions.Visibility = Visibility.Collapsed;
     }
 
     private void OnClipStripSize(object sender, SizeChangedEventArgs e) => LayoutClips();
@@ -207,31 +223,17 @@ public partial class EditorWindow : ToolWindow
     private static void ResizeCard(Border card, double width)
     {
         card.Width = width;
-        if (card.Child is not Grid grid)
-            return;
         if (card.Tag is Card clip)
+        {
             clip.Picture.Height = Math.Max(90, (width - 4) * 9 / 21.5);
-        else
+            card.Height = clip.Picture.Height + 64;
+        }
+        else if (card.Child is Grid grid)
             grid.Height = width * 9 / 16;
     }
 
-    private static Button TrashButton()
+    private static Button ActionsButton()
     {
-        var icon = new Viewbox
-        {
-            Width = 14,
-            Height = 14,
-            Child = new System.Windows.Shapes.Path
-            {
-                Stroke = Brushes.White,
-                StrokeThickness = 1.3,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round,
-                Stretch = Stretch.Uniform,
-                Data = Geometry.Parse("M 2.2 4.4 H 13.8 M 6 4.4 V 2.8 H 10 V 4.4 M 4 5.6 L 4.9 13.2 H 11.1 L 12 5.6 M 6.5 7.2 V 11.4 M 9.5 7.2 V 11.4"),
-            },
-        };
         return new Button
         {
             Width = 32,
@@ -242,8 +244,8 @@ public partial class EditorWindow : ToolWindow
             VerticalAlignment = System.Windows.VerticalAlignment.Top,
             Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x14, 0x14, 0x14)),
             Visibility = Visibility.Collapsed,
-            ToolTip = "Delete",
-            Content = icon,
+            ToolTip = "Clip actions",
+            Content = "•••",
         };
     }
 
@@ -297,6 +299,7 @@ public partial class EditorWindow : ToolWindow
         }
         else if (card.Loading == null && !_pending.Contains(frame))
         {
+            if (frame.Child == null) PopulateCard(frame, card);
             card.Loading = new CancellationTokenSource();
             _ = LoadCard(card, card.Loading.Token);
         }
@@ -311,7 +314,8 @@ public partial class EditorWindow : ToolWindow
             var picture = await Task.Run(() => Bitmap(preview.Jpeg), token);
             if (token.IsCancellationRequested) return;
             card.Duration.Text = Clock(preview.Duration);
-            card.Picture.Source = picture;
+            card.Seconds = preview.Duration;
+            card.PosterImage = card.Picture.Source = picture;
             if (_master == card.Path && Poster.Source == null)
                 Poster.Source = picture;
         }
@@ -385,6 +389,7 @@ public partial class EditorWindow : ToolWindow
         SetTracks(null);
         UpdateLabels();
         DrawTimeline();
+        StopHover();
         Picker.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Visible;
 
@@ -726,7 +731,13 @@ public partial class EditorWindow : ToolWindow
         {
             DiscardPreparation();
             _keepExports = settings.SaveDiscordExports;
+            var moved = _saveFolder != settings.SaveFolder;
             _saveFolder = settings.SaveFolder;
+            if (moved && _changes != null)
+            {
+                WatchFolder();
+                _changes.Start();
+            }
         }
         if (_defaultLimit != settings.DiscordMegabytes)
         {

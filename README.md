@@ -43,17 +43,13 @@ Your clips stay on your PC until you share them. Editing leaves the original int
 
 ## Find the right replay
 
-In **Choose a clip**, click a preview to open the editor. You can also go straight to **Manage clips** or **Settings**.
+Open **Clips** from the tray menu. Filter by game or clip type, then move your pointer across a thumbnail to preview the replay. Click the thumbnail to edit it.
 
 <p align="center">
-  <a href="docs/clip-list.png"><img src="docs/clip-list.png" alt="Choose a clip with Path of Exile 2 replay previews" width="860"></a>
+  <a href="docs/clip-list.png"><img src="docs/clip-list.png" alt="Clips showing six Path of Exile 2 replays with game and clip type filters, sorting and Select clips" width="860"></a>
 </p>
 
-In **Manage clips**, filter by game or **Death Autoclip**, then move your pointer across a thumbnail to preview the action. Click the thumbnail to edit the replay. When sorted by date, check a date to select all matching clips from that day. Use **Protect** to keep them or **Delete** to review what goes to the Recycle Bin.
-
-<p align="center">
-  <a href="docs/clip-management.png"><img src="docs/clip-management.png" alt="Manage clips with six Path of Exile 2 replays and a protected clip" width="860"></a>
-</p>
+Right-click a clip to rename it, open its file location, or protect it from cleanup. To manage several replays at once, choose **Select clips**. When sorted by date, check a date to select all matching clips from that day. Choose **Protect** to keep them or **Delete** to review what goes to the Recycle Bin.
 
 <details>
 <summary><strong>Keep favorites and clear out older recordings</strong></summary>
@@ -76,7 +72,7 @@ You'll need **Windows 10 22H2 or Windows 11** and an NVIDIA, AMD, or Intel GPU w
 
 1. [Download the Windows ZIP](https://github.com/5055rips/rip-clip-and-ship/releases/latest/download/RipClipShip-win-x64.zip), extract it into its own folder and run `RipClipShip.exe`.
 2. Choose your games during setup. To add another later, open **Settings → Games & Autoclips → Add game** and select its `.exe` file.
-3. Launch the game. Once capture starts, play for a few seconds and press your save hotkey (default `Ctrl+Alt+F9`). Open **Manage clips** to check the replay. The default save folder is `Videos\Rips`.
+3. Launch the game. Once capture starts, play for a few seconds and press your save hotkey (default `Ctrl+Alt+F9`). Open **Clips** to check the replay. The default save folder is `Videos\Rips`.
 
 <details>
 <summary><strong>Recording tips and troubleshooting</strong></summary>

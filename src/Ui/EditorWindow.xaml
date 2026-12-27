@@ -20,12 +20,7 @@
             </Grid.RowDefinitions>
             <DockPanel Margin="0,0,0,12">
                 <StackPanel x:Name="PickerNav" DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button x:Name="PickerManageButton" Click="GoToSettings" Margin="8,0" AutomationProperties.Name="Manage clips">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B2;" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                            <TextBlock Text="Manage clips"/>
-                        </StackPanel>
-                    </Button>
+                    <Button x:Name="PickerSettingsButtonUpdate" Content="Update available" Foreground="#EDB46C" Visibility="Collapsed" Margin="0,0,8,0" Click="ReviewRelease"/>
                     <Button x:Name="PickerSettingsButton" Click="GoToSettings" AutomationProperties.Name="Settings">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -33,7 +28,7 @@
                         </StackPanel>
                     </Button>
                 </StackPanel>
-                <TextBlock Text="Choose a clip" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="Clips" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <TextBlock x:Name="LibrarySize" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" Margin="14,0,0,0" VerticalAlignment="Center"/>
             </DockPanel>
             <Border Grid.Row="1" BorderBrush="#383839" BorderThickness="0,0,0,1" Padding="0,0,0,8">
@@ -45,7 +40,17 @@
                         <ComboBoxItem Content="Largest first"/>
                     </ComboBox>
                     <Button x:Name="SelectAllClips" DockPanel.Dock="Right" Content="Select all" Visibility="Collapsed" Click="SelectVisible"/>
-                    <WrapPanel x:Name="GameTabs"/>
+                    <StackPanel Orientation="Horizontal" x:Name="Filters">
+                        <ComboBox x:Name="GameFilter" Width="144" AutomationProperties.Name="Game" SelectionChanged="ChangeGame"/>
+                        <ComboBox x:Name="ClipKind" Width="148" AutomationProperties.Name="Clip type" Margin="8,0" SelectedIndex="0" SelectionChanged="SortChanged">
+                            <ComboBoxItem>All clips</ComboBoxItem>
+                            <ComboBoxItem>Protected</ComboBoxItem>
+                            <ComboBoxItem>Death Autoclips</ComboBoxItem>
+                            <ComboBoxItem>Manual clips</ComboBoxItem>
+                            <ComboBoxItem>Unprotected</ComboBoxItem>
+                            <ComboBoxItem>Discord exports</ComboBoxItem>
+                        </ComboBox>
+                    </StackPanel>
                 </DockPanel>
             </Border>
             <ScrollViewer x:Name="ClipScroller" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -57,7 +62,8 @@
             <Border Grid.Row="3" x:Name="SelectionBar" Visibility="Collapsed" Background="#232427" Padding="12">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" x:Name="DeleteSelected" Background="#FF938A" Foreground="#251212" FontWeight="SemiBold" Click="AskSelected"/>
-                    <TextBlock x:Name="SelectedSize" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"/>
+                    <Button DockPanel.Dock="Right" x:Name="ProtectPicked" Click="ProtectSelection" Margin="0,0,8,0"/>
+                    <TextBlock TextTrimming="CharacterEllipsis" x:Name="SelectedSize" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"/>
                     <Button x:Name="ClearSelectionButton" Content="Clear selection" Click="ClearSelected" HorizontalAlignment="Left" Margin="14,0,0,0"/>
                 </DockPanel>
             </Border>
@@ -122,20 +128,15 @@
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,12">
             <StackPanel x:Name="EditorNav" DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button x:Name="ManageButton" Click="GoToSettings" Margin="8,0" AutomationProperties.Name="Manage clips">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B2;" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                        <TextBlock Text="Manage clips"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="SettingsButton" Click="GoToSettings" AutomationProperties.Name="Settings">
+                <Button x:Name="SettingsButtonUpdate" Content="Update available" Foreground="#EDB46C" Visibility="Collapsed" Margin="0,0,8,0" Click="ReviewRelease"/>
+                    <Button x:Name="SettingsButton" Click="GoToSettings" AutomationProperties.Name="Settings">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/>
                         <TextBlock Text="Settings"/>
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <Button Content="&#xE72B;" FontFamily="Segoe MDL2 Assets" Click="OnBack" ToolTip="Back to clip picker" AutomationProperties.Name="Back to clip picker"/>
+            <Button Content="&#xE72B;" FontFamily="Segoe MDL2 Assets" Click="OnBack" ToolTip="Back to clips" AutomationProperties.Name="Back to clips"/>
             <TextBlock Text="Edit clip" FontSize="21" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
             <Button Click="ShowStatusDetails" Padding="0" Background="Transparent" BorderThickness="0"
                     HorizontalContentAlignment="Stretch" AutomationProperties.Name="View and copy clip details"

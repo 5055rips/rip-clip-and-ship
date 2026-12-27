@@ -59,6 +59,9 @@ public partial class EditorWindow
     internal void AddSavedClip(string path, double seconds)
     {
         ClearProcessing();
+        if (_watch == null && _changes != null) WatchFolder();
+        if (_clips.Any(f => string.Equals(Item(f).Path, path, StringComparison.OrdinalIgnoreCase)))
+            RemoveMissingClip(path);
         AddClip(path, seconds, newest: true);
     }
 
