@@ -1,8 +1,7 @@
-v0.2.2
+v0.2.3
 
-- Open Manage clips or Settings directly from Choose a clip. Back returns to the screen you came from.
-- Reopen recent clip thumbnails faster. Sorting and selection now sit beside the game filters.
-- Drag either trim handle for a live preview. Release it or step one frame for a sharper view.
-- Edit start and end times, reset a trim, or use the arrow keys to step through a clip. Press I or O to mark the start or end.
-- Keep custom upload limits when changing defaults and cancel an export in progress.
-- Get a warning before switching game filters clears a selection.
+- Browse, edit and manage replays in one Clips window. Filter by game or clip type and select multiple clips to protect or delete.
+- Open large libraries faster. Detailed cards load as you scroll, and hover previews wait until you pause on a clip.
+- Right-click to rename a clip, open its folder or analyze recording health. Clips also detects files added or removed in the save folder.
+- Clips remembers your window size, sorting and filters.
+- Find App updates at the top of General. When an update is ready, look for a Windows notification or the update button in Clips and the editor.
