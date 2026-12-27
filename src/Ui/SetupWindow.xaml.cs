@@ -30,7 +30,7 @@ public partial class SetupWindow : ToolWindow
         Settings = settings;
         _resolution = settings.Resolution;
         _quality = settings.Quality;
-        _codec = av1Available && settings.Codec == "AV1" ? "AV1" : "H.264";
+        _codec = settings.Codec;
         _frameRate = settings.FrameRate;
         InitializeComponent();
         CaptureMethod.UseObs = settings.UseObs;
@@ -55,7 +55,11 @@ public partial class SetupWindow : ToolWindow
         CaptureMethod.InstallingChanged += busy => NextButton.IsEnabled = !busy;
         Closed += (_, _) => CaptureMethod.CancelInstall();
         if (!av1Available)
-            CodecAv1.Visibility = Visibility.Collapsed;
+        {
+            CodecAv1.IsEnabled = false;
+            if (_codec != "AV1") CodecAv1.Visibility = Visibility.Collapsed;
+            else CodecAv1.ToolTip = "AV1 is saved. Recording uses H.264 while AV1 is unavailable.";
+        }
         _pages = [PageHotkey, PageGames, PagePicture, PageSound, PageClips];
         EncoderText.Text = encoderLine;
         _committedHotkey = settings.Hotkey;

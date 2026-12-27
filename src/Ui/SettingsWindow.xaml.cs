@@ -97,10 +97,14 @@ public partial class SettingsWindow : ToolWindow
         BufferBox.Text = settings.BufferSeconds.ToString(CultureInfo.InvariantCulture);
         _resolution = settings.Resolution;
         _quality = settings.Quality;
-        _codec = av1Available && settings.Codec == "AV1" ? "AV1" : "H.264";
+        _codec = settings.Codec;
         _frameRate = settings.FrameRate;
         if (!av1Available)
-            CodecAv1.Visibility = Visibility.Collapsed;
+        {
+            CodecAv1.IsEnabled = false;
+            if (_codec != "AV1") CodecAv1.Visibility = Visibility.Collapsed;
+            else CodecAv1.ToolTip = "AV1 is saved. Recording uses H.264 while AV1 is unavailable.";
+        }
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
             CaptureBorderHelp.Visibility = Visibility.Collapsed;
 
@@ -373,6 +377,7 @@ public partial class SettingsWindow : ToolWindow
             Quality = _quality,
             Codec = _codec,
             RecordMbps = Settings.RecordMbps,
+            MonitorIndex = Settings.MonitorIndex,
             FrameRate = _frameRate,
             GameVolume = (int)GameVolumeBox.Value,
             Cleanup = rules,

@@ -121,6 +121,16 @@ dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained tru
 
 </details>
 
+## Release versioning
+
+Rip Clip & Ship follows [Semantic Versioning](https://semver.org/). During initial development we use the following convention for `0.x.y` releases.
+
+- **Patch** releases such as `0.3.1` cover fixes and small improvements that preserve existing behavior.
+- **Minor** releases such as `0.4.0` add features or substantial improvements. Reset the patch number to zero and call out any breaking changes or migration steps in the release notes.
+- **1.0.0** marks the first stable release. From that point, incompatible public API changes require a major version bump.
+
+Use the same version in the project file, release notes and Git tag (for example, `0.3.0` and `v0.3.0`). Mark release candidates such as `v0.3.0-rc.1` as prereleases on GitHub.
+
 ## License and security
 
 - The app uses the [MIT License](LICENSE). See [SECURITY.md](.github/SECURITY.md) and use the repository's [private advisory form](https://github.com/5055rips/rip-clip-and-ship/security/advisories/new) to report security issues.

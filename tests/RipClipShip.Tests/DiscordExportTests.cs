@@ -7,6 +7,95 @@ namespace RipClipShip.Tests;
 
 public class DiscordExportTests
 {
+    [Theory]
+    [InlineData("H.264", 20000000)]
+    [InlineData("AV1", 12000000)]
+    public void FullResolutionNvencUsesSinglePassWithOptionalCudaDecode(string codec, long bits)
+    {
+        var gpu = CaptureArguments.Fit("input", "out", EncoderKind.Nvenc, bits, [0], 1, 2, codec, gpuDecode: true);
+        Assert.Equal("p4", Option(gpu, "-preset"));
+        Assert.Equal("disabled", Option(gpu, "-multipass"));
+        Assert.Equal("cuda", Option(gpu, "-hwaccel_output_format"));
+        Assert.DoesNotContain("-pix_fmt", gpu);
+        Assert.DoesNotContain("-vf", gpu);
+        var cpu = CaptureArguments.Fit("input", "out", EncoderKind.Nvenc, bits, [0], 1, 2, codec);
+        Assert.DoesNotContain("-hwaccel", cpu);
+        Assert.Equal("yuv420p", Option(cpu, "-pix_fmt"));
+        Assert.Equal("p4", Option(cpu, "-preset"));
+        var smaller = CaptureArguments.Fit("input", "out", EncoderKind.Nvenc, bits - 1, codec: codec, gpuDecode: true);
+        Assert.Contains("-vf", smaller);
+        Assert.DoesNotContain("-hwaccel", smaller);
+        Assert.Equal("p7", Option(smaller, "-preset"));
+        var copy = CaptureArguments.Fit("input", "out", EncoderKind.Nvenc, bits, codec: codec, copyVideo: true, gpuDecode: true);
+        Assert.DoesNotContain("-hwaccel", copy);
+        Assert.DoesNotContain("-preset", copy);
+    }
+
+    [Theory]
+    [InlineData(EncoderKind.Amf, "H.264", 20000000, "h264_amf", "d3d11va", "d3d11")]
+    [InlineData(EncoderKind.Amf, "AV1", 12000000, "av1_amf", "d3d11va", "d3d11")]
+    [InlineData(EncoderKind.Qsv, "H.264", 20000000, "h264_qsv", "qsv", "qsv")]
+    [InlineData(EncoderKind.Qsv, "AV1", 12000000, "av1_qsv", "qsv", "qsv")]
+    public void NativeExportsKeepTheEncoderAndAudioOnDecodeFallback(EncoderKind encoder,
+        string codec, long bits, string name, string decoder, string format)
+    {
+        var amd = encoder == EncoderKind.Amf;
+        var option = amd ? "-quality" : "-preset";
+        IReadOnlyList<string> Build(bool gpu) =>
+            CaptureArguments.Fit("in", "out", encoder, bits, [0, 2], 1, 3, codec, gpuDecode: gpu);
+        var attempts = 0;
+        var useGpu = ClipExport.RunEncodePass(true, default, Build, args =>
+        {
+            Assert.Equal(name, Option(args, "-c:v"));
+            Assert.Equal(amd ? "balanced" : "medium", Option(args, option));
+            Assert.Equal("1.000", Option(args, "-ss"));
+            Assert.Equal("2.000", Option(args, "-t"));
+            Assert.Contains("[0:a:0][0:a:2]", Option(args, "-filter_complex"));
+            Assert.DoesNotContain("-vf", args);
+            if (++attempts == 1)
+            {
+                Assert.Equal(decoder, Option(args, "-hwaccel"));
+                Assert.Equal(format, Option(args, "-hwaccel_output_format"));
+                Assert.DoesNotContain("-pix_fmt", args);
+                throw new FfmpegException("Decoder unavailable");
+            }
+            Assert.DoesNotContain("-hwaccel", args);
+            Assert.DoesNotContain("-init_hw_device", args);
+            Assert.Equal(amd ? "yuv420p" : "nv12", Option(args, "-pix_fmt"));
+        });
+        Assert.Equal(2, attempts);
+        Assert.False(useGpu);
+        var scaled = CaptureArguments.Fit("in", "out", encoder, bits - 1, codec: codec, gpuDecode: true);
+        Assert.Contains("-vf", scaled);
+        Assert.DoesNotContain("-hwaccel", scaled);
+        Assert.Equal(amd ? "quality" : "slow", Option(scaled, option));
+        var copy = CaptureArguments.Fit("in", "out", encoder, bits, codec: codec, copyVideo: true, gpuDecode: true);
+        Assert.Equal("copy", Option(copy, "-c:v"));
+        Assert.DoesNotContain("-hwaccel", copy);
+        Assert.DoesNotContain(option, copy);
+    }
+
+    [Fact]
+    public void CancelledAndSoftwareExportsNeverRetry()
+    {
+        using var stop = new CancellationTokenSource();
+        int calls = 0;
+        IReadOnlyList<string> Build(bool gpu) =>
+            CaptureArguments.Fit("in", "out", EncoderKind.Qsv, 24000000, gpuDecode: gpu);
+        Assert.Throws<OperationCanceledException>(() => ClipExport.RunEncodePass(true, stop.Token, Build, _ =>
+        {
+            calls++;
+            stop.Cancel();
+            throw new FfmpegException("Stopped");
+        }));
+        Assert.Throws<FfmpegException>(() => ClipExport.RunEncodePass(false, default, Build, _ =>
+        {
+            calls++;
+            throw new FfmpegException("Encoder unavailable");
+        }));
+        Assert.Equal(2, calls);
+    }
+
     [Fact]
     public void FullCopyKeepsVideoAndMixesOnlyCheckedTracks()
     {

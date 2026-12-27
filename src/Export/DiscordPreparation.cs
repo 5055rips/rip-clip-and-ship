@@ -10,7 +10,7 @@ internal readonly record struct FileStamp(long Bytes, long Modified)
 }
 
 internal sealed record DiscordRequest(string Source, FileStamp Stamp, double Duration, double Start, double End,
-    string Codec, long Cap, long Piece, string? Audio, bool PlainMp4)
+    string Codec, long Cap, long Piece, string? Audio, bool PlainMp4, bool CanDecodeOnGpu = false)
 {
     internal bool Whole => Start == 0 && End == Duration;
     internal bool Direct => Whole && PlainMp4 && Stamp.Bytes > 0 && Stamp.Bytes <= Cap;
@@ -35,6 +35,7 @@ internal sealed class DiscordPreparation(DiscordRequest request, string ffmpeg, 
 {
     internal bool Started => _work != null;
     internal bool Preparing => _work is { IsCompleted: false };
+    internal string ExportDetails { get; private set; } = "Video copied without re-encoding";
     internal long PreparationMs { get; private set; }
     private int _progress;
     internal int Attempts => Volatile.Read(ref _progress) / 100;
@@ -84,9 +85,18 @@ internal sealed class DiscordPreparation(DiscordRequest request, string ffmpeg, 
             return await Task.Run(() =>
             {
                 var clock = Stopwatch.StartNew();
-                var path = ClipExport.Fit(ffmpeg, encoder, request.Source, _stage, request.Cap,
-                    request.End - request.Start, request.Tracks, request.Start, request.End,
-                    request.Codec, request.Piece, request.Duration, token, Report);
+                string path;
+                try
+                {
+                    path = ClipExport.Fit(ffmpeg, encoder, request.Source, _stage, request.Cap,
+                        request.End - request.Start, request.Tracks, request.Start, request.End,
+                        request.Codec, request.Piece, request.Duration, token, Report, request.CanDecodeOnGpu,
+                        details => ExportDetails = details);
+                }
+                catch (FfmpegException ex) when (Attempts > 0 && !token.IsCancellationRequested)
+                {
+                    throw new FfmpegException($"{ExportDetails}. {ex.Message}");
+                }
                 token.ThrowIfCancellationRequested();
                 request.Verify();
                 PreparationMs = clock.ElapsedMilliseconds;

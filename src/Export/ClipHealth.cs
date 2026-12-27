@@ -19,11 +19,12 @@ internal sealed record SavedHealth(Version Version, CaptureStats? Capture, int E
 }
 
 internal sealed record ShareHealth(bool Original, double Start, double End, long Bytes, long Cap,
-    long PreparationMs, MediaHealth? Output, int? Attempts = null)
+    long PreparationMs, MediaHealth? Output, int? Attempts = null, string? ExportDetails = null)
 {
     public override string ToString() => Original ? "Shared original unchanged" :
         Invariant($"Selection {Start:0.00}-{End:0.00}s | {Bytes / 1048576d:0.00}/{Cap / 1048576d:0.#} MB | preparation {PreparationMs} ms") +
         (Attempts is int count ? $" | compression attempts: {count}" : "") +
+        (string.IsNullOrEmpty(ExportDetails) ? "" : Environment.NewLine + ExportDetails) +
         Environment.NewLine + (Output?.ToString() ?? "Export stream details unavailable");
 }
 
@@ -34,6 +35,7 @@ internal static class ClipHealth
         var request = job.Request;
         var ms = job.PreparationMs;
         var attempts = job.Attempts;
+        var details = job.ExportDetails;
         _ = Task.Run(() =>
         {
             try
@@ -42,7 +44,7 @@ internal static class ClipHealth
                 request.Verify();
                 var media = request.Direct ? null : MediaHealth.Probe(ffmpeg, output);
                 source.StoreHealth(".share", new ShareHealth(request.Direct, request.Start, request.End,
-                    bytes, request.Cap, ms, media, attempts));
+                    bytes, request.Cap, ms, media, attempts, details));
             }
             catch (Exception ex) { Debug.WriteLine(ex.GetType().Name); }
         });

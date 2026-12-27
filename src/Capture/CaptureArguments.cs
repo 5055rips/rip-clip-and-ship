@@ -213,12 +213,36 @@ public static class CaptureArguments
         double startSeconds = 0,
         double endSeconds = 0,
         string codec = "H.264",
-        bool copyVideo = false, bool verifiedCut = false)
+        bool copyVideo = false, bool verifiedCut = false, bool gpuDecode = false)
     {
         var args = new List<string>
         {
             "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
         };
+        // The full-size path needs no CPU filters. Keep scaled exports on the
+        // existing quality preset, and never initialize a decoder for stream copy.
+        // A partial stream copy needs an independently verified random-access point.
+        copyVideo &= verifiedCut || (startSeconds == 0 && endSeconds == 0);
+        var fast = !copyVideo && encoder != EncoderKind.None &&
+            Bitrate.DiscordPicture(videoBitsPerSecond, codec == "AV1").MaxHeight == 0;
+        gpuDecode &= fast;
+        if (gpuDecode)
+        {
+            switch (encoder)
+            {
+                case EncoderKind.Nvenc:
+                    args.AddRange(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
+                    break;
+                case EncoderKind.Amf:
+                    // On hybrid PCs the default D3D adapter may be the integrated GPU.
+                    args.AddRange(["-init_hw_device", "d3d11va=amd:,vendor_id=0x1002",
+                        "-hwaccel", "d3d11va", "-hwaccel_device", "amd", "-hwaccel_output_format", "d3d11"]);
+                    break;
+                case EncoderKind.Qsv:
+                    args.AddRange(["-hwaccel", "qsv", "-hwaccel_output_format", "qsv", "-extra_hw_frames", "64"]);
+                    break;
+            }
+        }
         if (startSeconds > 0)
         {
             args.Add("-ss");
@@ -232,8 +256,6 @@ public static class CaptureArguments
             args.Add((endSeconds - startSeconds).ToString("0.000###", System.Globalization.CultureInfo.InvariantCulture));
         }
         args.AddRange(["-map", "0:v:0"]);
-        // A partial stream copy needs an independently verified random-access point.
-        copyVideo = copyVideo && (verifiedCut || (startSeconds == 0 && endSeconds == 0));
         if (copyVideo)
         {
             args.AddRange(["-c:v", "copy"]);
@@ -251,9 +273,10 @@ public static class CaptureArguments
                 args.Add($"fps='if(gt(source_fps,0),min(source_fps,{fps}),{fps})'," +
                     $"scale=w='min(iw,{width})':h='min(ih,{height})':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos");
             }
-            args.AddRange(VideoEncoder(encoder, Math.Max(Bitrate.MinimumVideoBits, videoBitsPerSecond) / 1000, discord: true, av1));
+            args.AddRange(VideoEncoder(encoder, Math.Max(Bitrate.MinimumVideoBits, videoBitsPerSecond) / 1000, discord: true, av1, fast));
             args.AddRange(ColorMetadata(av1));
-            args.AddRange(["-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]);
+            if (!gpuDecode) args.AddRange(["-pix_fmt", encoder == EncoderKind.Qsv ? "nv12" : "yuv420p"]);
+            args.AddRange(["-fps_mode", "passthrough"]);
         }
 
         // Trim AAC on the decoded timeline, including when the picture can be copied.
@@ -338,7 +361,7 @@ public static class CaptureArguments
         yield return "tv";
     }
 
-    private static IEnumerable<string> VideoEncoder(EncoderKind encoder, long kbps, bool discord, bool av1)
+    private static IEnumerable<string> VideoEncoder(EncoderKind encoder, long kbps, bool discord, bool av1, bool fast = false)
     {
         var rate = kbps.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var name = FfmpegRun.VideoCodecName(encoder, av1);
@@ -349,7 +372,7 @@ public static class CaptureArguments
                 yield return "-c:v";
                 yield return name;
                 yield return "-quality";
-                yield return export ? "quality" : "balanced";
+                yield return export && !fast ? "quality" : "balanced";
                 yield return "-rc";
                 yield return "cbr";
                 yield return "-b:v";
@@ -361,7 +384,7 @@ public static class CaptureArguments
                 if (export)
                 {
                     yield return "-preset";
-                    yield return "slow";
+                    yield return fast ? "medium" : "slow";
                 }
                 yield return "-b:v";
                 yield return rate + "k";
@@ -374,7 +397,7 @@ public static class CaptureArguments
                 yield return "-c:v";
                 yield return name;
                 yield return "-preset";
-                yield return export ? "p7" : av1 ? "p5" : "p4";
+                yield return fast ? "p4" : export ? "p7" : av1 ? "p5" : "p4";
                 yield return "-tune";
                 yield return av1 || export ? "hq" : "ll";
                 yield return "-rc";
@@ -398,7 +421,7 @@ public static class CaptureArguments
                 if (export)
                 {
                     yield return "-multipass";
-                    yield return "fullres";
+                    yield return fast ? "disabled" : "fullres";
                 }
 
                 if (!av1)

@@ -76,7 +76,7 @@ public partial class SettingsWindow
         SizeRule.IsChecked = rules.LimitSize;
         AgeRule.IsChecked = rules.LimitAge;
         SaveFolderBox.LostKeyboardFocus += (_, _) => { if (StoragePage.IsSelected && _folder != SaveFolderBox.Text.Trim()) LoadLibrary(); };
-        Closed += (_, _) => { _closed = true; _cards.Cancel(); };
+        Closed += (_, _) => { _closed = true; _cards.Cancel(); _cards.Dispose(); };
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         _ready = true;
@@ -268,6 +268,7 @@ public partial class SettingsWindow
     private void Filter()
     {
         _cards.Cancel();
+        _cards.Dispose();
         _cards = new();
         _selected.Clear();
         Tiles.Children.Clear();
@@ -456,14 +457,14 @@ public partial class SettingsWindow
                 position = next;
                 try
                 {
-                    await Task.Delay(180, token);
+                    await Task.Delay(320, token);
                     if (next != position || !_scrub.Wait(0)) return;
                     try
                     {
-                        var time = (data.Duration * (next + 0.5) / 12).ToString("0.00", CultureInfo.InvariantCulture);
-                        var frame = await Task.Run(() => ClipExport.Grab(_ffmpeg, clip.Path, time, 480), token);
-                        if (!token.IsCancellationRequested && position == next && frame != null)
-                            image.Source = EditorWindow.Bitmap(frame);
+                        var frame = await clip.HoverFrame(_ffmpeg, data.Duration, next, token);
+                        if (frame == null || token.IsCancellationRequested || position != next) return;
+                        var picture = await Task.Run(() => EditorWindow.Bitmap(frame), token);
+                        if (!token.IsCancellationRequested && position == next) image.Source = picture;
                     }
                     finally { _scrub.Release(); }
                 }

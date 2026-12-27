@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using RipClipShip.Hotkey;
 using RipClipShip.Ui;
 using Forms = System.Windows.Forms;
+using MessageBox = System.Windows.MessageBox;
 
 namespace RipClipShip;
 
@@ -11,6 +12,14 @@ public sealed class AppHost : IDisposable
     private Mutex? _mutex;
     private Forms.NotifyIcon? _tray;
     private AppSettings _settings = new();
+    private bool _warnedCodec;
+    private AppSettings RecordingSettings => _settings.ForEncoder(_av1);
+
+    private void SaveStatus()
+    {
+        try { SettingsStore.SaveBackground(_settings); }
+        catch (Exception ex) { Log("Could not save update status. " + ex.Message); }
+    }
     private CaptureSession? _capture;
     private ObsCapture? _obs;
     private bool _obsMode;
@@ -38,8 +47,7 @@ public sealed class AppHost : IDisposable
         _balloonRelease = reminder.Version;
         _tray.ShowBalloonTip(10000, StackInfo.Product, $"Version {reminder.Version} is available. Click to review the update.", Forms.ToolTipIcon.Info);
         _shownUpdate = _settings.Reminder = reminder with { Notified = true };
-        try { SettingsStore.Save(_settings); }
-        catch (Exception ex) { Log(ex.Message); }
+        SaveStatus();
     }
     private bool _focused;
     private bool _exitAfterSave;
@@ -79,8 +87,19 @@ public sealed class AppHost : IDisposable
         _showListener = new Thread(ListenForShow) { IsBackground = true, Name = "RipClipShip.Show" };
         _showListener.Start();
 
-        var configured = SettingsStore.Exists();
-        _settings = SettingsStore.Load();
+        SettingsState state;
+        try { _settings = SettingsStore.Load(out state); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show("Could not open your settings. Check folder access and restart the app.\n\n" + ex.Message,
+                StackInfo.Product, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+        if (state == SettingsState.Invalid &&
+            MessageBox.Show("The settings and backup could not be read. Run setup again? Your recordings will be kept. Choose No to exit without replacing the settings.",
+                StackInfo.Product, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return false;
+        var configured = state is SettingsState.Loaded or SettingsState.Restored;
         _ffmpeg = FfmpegLocator.Find();
         if (_ffmpeg == null)
         {
@@ -110,12 +129,14 @@ public sealed class AppHost : IDisposable
             if (first.ShowDialog() != true)
                 return false;
             _settings = first.Settings;
-            SettingsStore.Save(_settings);
+            try { SettingsStore.Save(_settings); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show("Could not save your settings.\n\n" + ex.Message, StackInfo.Product);
+                return false;
+            }
         }
-        else if (InstalledGames.Adopt(_settings))
-        {
-            SettingsStore.Save(_settings);
-        }
+        else if (InstalledGames.Adopt(_settings)) SaveStatus();
 
         _ = CaptureBorder.Permission;
         _capture = new CaptureSession();
@@ -124,6 +145,7 @@ public sealed class AppHost : IDisposable
         _hotkey.Pressed += () => _ = SaveClip(null);
         ClipCue.Warmup();
         BuildTray();
+        if (state == SettingsState.Restored) Balloon("Settings restored from your backup.");
         try { DesktopShortcut.Startup.RepairMovedStartup(); }
         catch (Exception ex) { Log("Could not refresh the startup shortcut: " + ex.Message); }
         if (!_hotkey.Register(_settings.Hotkey))
@@ -299,7 +321,7 @@ public sealed class AppHost : IDisposable
         var now = DateTime.UtcNow;
         var rules = _settings.Cleanup;
         if (_cleaning || !rules.Due(now) || now < _nextCleanup || _closing ||
-            _open != null || _editor != null || _save.Active) return;
+            _open != null || _editor != null || _save.Active || CaptureRunning()) return;
         _nextCleanup = now.AddMinutes(15);
         _cleaning = true;
         var folder = _settings.SaveFolder;
@@ -308,7 +330,7 @@ public sealed class AppHost : IDisposable
             var clips = await Task.Run(() => ClipStorage.Scan(folder));
             foreach (var clip in rules.Plan(clips, now))
             {
-                if (_closing || _open != null || _editor != null || _save.Active ||
+                if (_closing || _open != null || _editor != null || _save.Active || CaptureRunning() ||
                     rules != _settings.Cleanup || folder != _settings.SaveFolder) break;
                 await ClipStorage.RecycleAsync([clip], automatic: true);
             }
@@ -442,7 +464,7 @@ public sealed class AppHost : IDisposable
         _settings = next;
         if (!next.AutoOpenEditor) _save.CancelAutoOpen();
         _editor?.SetSharing(next);
-        _editor?.SetExportCodec(next.Codec);
+        _editor?.SetExportCodec(RecordingSettings.Codec);
         _games?.UpdateProcesses(_settings.WatchedProcesses);
         _logs?.Update(_settings.ClientLogs);
         if (restart)
@@ -476,7 +498,7 @@ public sealed class AppHost : IDisposable
     {
         if (_settings.Reminder == null) return;
         _settings.Reminder = _settings.Reminder.Snooze(DateTime.UtcNow);
-        SettingsStore.Save(_settings);
+        SaveStatus();
         RefreshReminder();
     }
 
@@ -551,7 +573,7 @@ public sealed class AppHost : IDisposable
                 _settings.IgnoredUpdate = "";
                 _settings.Reminder = available with { SnoozedUntilUtc = null, Notified = true };
             }
-            SettingsStore.Save(_settings);
+            SaveStatus();
             RefreshReminder();
             if (!manual) return;
 
@@ -685,7 +707,7 @@ public sealed class AppHost : IDisposable
             _encoder,
             _settings.DiscordMegabytes,
             _settings.SaveFolder,
-            _settings.Codec);
+            RecordingSettings.Codec);
         window.SavingPath = () => _savingPath;
         window.StartLibrary();
         window.ShowUpdate(_shownUpdate != null);
@@ -759,12 +781,10 @@ public sealed class AppHost : IDisposable
             }
         }
 
-        if (_settings.Codec == "AV1" && !_av1)
+        if (!_warnedCodec && _settings.Codec == "AV1" && !_av1)
         {
-            _settings.Codec = "H.264";
-            _editor?.SetExportCodec(_settings.Codec);
-            SettingsStore.Save(_settings);
-            Balloon("This GPU can't encode AV1. Recording stays on H.264.");
+            _warnedCodec = true;
+            Balloon("AV1 is unavailable. Using H.264 for this session. Your AV1 preference is saved.");
         }
 
         var pid = gameProcessId != 0 ? gameProcessId : _games?.ForegroundId() ?? 0;
@@ -798,7 +818,7 @@ public sealed class AppHost : IDisposable
         _obsMode = true;
         if (_capture?.IsRunning == true)
             _capture.Stop();
-        return _obs!.Start(_settings, _encoder, mic, pid);
+        return _obs!.Start(RecordingSettings, _encoder, mic, pid);
     }
 
     private bool StartWindow(string? mic, uint pid)
@@ -806,7 +826,7 @@ public sealed class AppHost : IDisposable
         _obsMode = false;
         if (_obs?.IsRunning == true)
             _obs.Stop();
-        return _capture!.Start(_ffmpeg!, _settings, _encoder, mic, pid);
+        return _capture!.Start(_ffmpeg!, RecordingSettings, _encoder, mic, pid);
     }
 
     private bool CaptureRunning() => _obsMode ? _obs?.IsRunning == true : _capture?.IsRunning == true;

@@ -36,7 +36,7 @@ public partial class EditorWindow
     private LibraryView? _savedView;
     private FileSystemWatcher? _watch;
     private DispatcherTimer? _changes;
-    private bool _refreshing;
+    private bool _refreshing, _folderDirty;
     private int _generation;
     internal Func<string?>? SavingPath { get; set; }
 
@@ -58,6 +58,11 @@ public partial class EditorWindow
         }
         _changes = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(750) };
         _changes.Tick += RefreshFolder;
+        Activated += (_, _) =>
+        {
+            if (!_folderDirty || _closed) return;
+            _changes.Start();
+        };
         WatchFolder();
         Closed += (_, _) =>
         {
@@ -118,6 +123,8 @@ public partial class EditorWindow
     {
         _changes!.Stop();
         if (_closed) return;
+        _folderDirty = !IsActive;
+        if (_folderDirty) return;
         if (_refreshing || _pending.Length != 0 || !Picker.IsEnabled || SavingPath?.Invoke() != null)
         {
             _changes.Start();

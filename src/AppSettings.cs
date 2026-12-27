@@ -68,6 +68,14 @@ public sealed class AppSettings
 
     public long RecordBitsPerSecond => (long)EffectiveMbps * 1_000_000;
 
+    internal AppSettings ForEncoder(bool av1Available)
+    {
+        if (Codec != "AV1" || av1Available) return this;
+        var runtime = (AppSettings)MemberwiseClone();
+        runtime.Codec = "H.264";
+        return runtime;
+    }
+
     public bool SameRecordingAs(AppSettings other) =>
         UseObs == other.UseObs &&
         BufferSeconds == other.BufferSeconds && MaxHeight == other.MaxHeight &&
@@ -85,34 +93,13 @@ public static class SettingsStore
 
     public static string FilePath => Path.Combine(DirectoryPath, "settings.json");
 
+    private static readonly SettingsFiles Files = new(DirectoryPath);
     public static bool Exists() => File.Exists(FilePath);
-
-    public static AppSettings Load()
-    {
-        AppSettings settings;
-        try
-        {
-            if (!File.Exists(FilePath))
-                settings = new AppSettings();
-            else
-                settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
-        }
-        catch
-        {
-            settings = new AppSettings();
-        }
-
-        Normalize(settings);
-        return settings;
-    }
-
-    public static void Save(AppSettings settings)
-    {
-        Normalize(settings);
-        Directory.CreateDirectory(DirectoryPath);
-        var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(FilePath, json);
-    }
+    public static AppSettings Load() => Files.Load(out _);
+    internal static AppSettings Load(out SettingsState state) => Files.Load(out state);
+    public static void Save(AppSettings settings) => Files.Save(settings);
+    internal static void SaveBackground(AppSettings settings) => Files.Save(settings, preferences: false);
+    internal static void BackupForUpdate() => Files.BackupForUpdate();
 
     public static void Normalize(AppSettings settings)
     {
@@ -174,6 +161,7 @@ public static class SettingsStore
         if (values == null || values.Count == 0)
             return [];
         return values
+            .Where(v => !string.IsNullOrWhiteSpace(v))
             .Select(v => v.Trim())
             .Where(v => v.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)

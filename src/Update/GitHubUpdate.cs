@@ -290,6 +290,9 @@ public static class UpdateClient
             var install = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
             InstallFolder.CheckUpdateDestination(install, staging);
 
+            status("Backing up your settings...");
+            SettingsStore.BackupForUpdate();
+            cancel.ThrowIfCancellationRequested();
             status("The app will close and reopen.");
             // Keep user paths out of the batch file (including %, ! and non-ASCII).
             var script = Path.Combine(workspace.FullName, "apply.cmd");

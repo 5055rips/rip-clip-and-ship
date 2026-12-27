@@ -76,7 +76,7 @@ public static class ClipExport
         return dest;
     }
 
-    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0, double sourceDurationSeconds = 0, CancellationToken cancel = default, Action<int, int>? progress = null)
+    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0, double sourceDurationSeconds = 0, CancellationToken cancel = default, Action<int, int>? progress = null, bool gpuDecode = false, Action<string>? diagnostics = null)
     {
         cancel.ThrowIfCancellationRequested();
         const string tooLarge = "This clip won't fit the Discord limit. Shorten the selection or raise the size limit.";
@@ -116,12 +116,24 @@ public static class ClipExport
                     return PublishExport(temp, dest);
             }
 
+            bool usedFallback = false;
             for (var attempt = 0; canEncode && attempt < 4 && bits > 0; attempt++)
             {
                 var pass = attempt + 1;
                 progress?.Invoke(pass, 0);
-                FfmpegRun.Run(ffmpeg, CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec),
-                    cancel, progress == null ? null : us => progress(pass, (int)Math.Clamp(us / (seconds * 10_000), 0, 99)));
+                Action<long>? report = progress == null ? null : us => progress(pass, (int)Math.Clamp(us / (seconds * 10_000), 0, 99));
+                var requestedGpu = gpuDecode;
+                gpuDecode = RunEncodePass(gpuDecode, cancel,
+                    enabled => CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec, gpuDecode: enabled),
+                    args =>
+                    {
+                        var hardware = args.Contains("-hwaccel");
+                        if (requestedGpu && !hardware && Bitrate.DiscordPicture(bits, codec == "AV1").MaxHeight == 0 &&
+                            encoder != EncoderKind.None)
+                            usedFallback = true;
+                        diagnostics?.Invoke(DescribeExport(encoder, codec, hardware, usedFallback));
+                        FfmpegRun.Run(ffmpeg, args, cancel, report);
+                    });
                 var length = ExportLength(temp);
                 if (length <= targetBytes)
                     return PublishExport(temp, dest);
@@ -133,6 +145,33 @@ public static class ClipExport
         finally
         {
             TryDelete(temp);
+        }
+    }
+
+    internal static string DescribeExport(EncoderKind encoder, string codec, bool gpu, bool fallback)
+    {
+        var decoding = gpu ? "GPU decoding" : "CPU decoding";
+        if (fallback) decoding += " (hardware attempt failed, retried with CPU decoding)";
+        return $"{FfmpegRun.Describe(encoder)} | {codec} | {decoding}";
+    }
+
+    // A GPU can support encoding even when decoding this input fails.
+    // Once software decoding is needed, keep it for any size-limit retries.
+    internal static bool RunEncodePass(bool gpuDecode, CancellationToken cancel,
+        Func<bool, IReadOnlyList<string>> build, Action<IReadOnlyList<string>> run)
+    {
+        cancel.ThrowIfCancellationRequested();
+        var args = build(gpuDecode);
+        try
+        {
+            run(args);
+            return gpuDecode;
+        }
+        catch (FfmpegException) when (args.Contains("-hwaccel"))
+        {
+            cancel.ThrowIfCancellationRequested();
+            run(build(false));
+            return false;
         }
     }
 

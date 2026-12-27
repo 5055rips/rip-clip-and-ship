@@ -9,6 +9,7 @@ public readonly record struct AudioTrack(int Index, string Title);
 internal sealed record ClipMetadata(double Duration, string VideoCodec, IReadOnlyList<AudioTrack>? Tracks,
     int Width, int Height, double FrameRate = 0, long VideoBits = 0, bool PlainMp4 = false)
 {
+    internal bool CanDecodeOnGpu { get; init; }
     public bool IsAv1 => VideoCodec == "av1";
 }
 
@@ -73,7 +74,7 @@ public static class AudioTracks
             var json = RunProbe(ffprobe,
             [
                 "-v", "error",
-                "-show_entries", "format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,bit_rate:stream_tags=title,name,handler_name",
+                "-show_entries", "format=duration:stream=codec_type,codec_name,pix_fmt,width,height,r_frame_rate,avg_frame_rate,bit_rate:stream_tags=title,name,handler_name",
                 "-of", "json",
                 file,
             ]);
@@ -87,6 +88,7 @@ public static class AudioTracks
                 seconds = 0;
             var tracks = new List<AudioTrack>();
             var videoCodec = "";
+            bool yuv420 = false;
             double frameRate = 0;
             long videoBits = 0;
             int width = 0, height = 0;
@@ -97,6 +99,7 @@ public static class AudioTracks
                 if (kind.GetString() == "video" && width == 0)
                 {
                     videoCodec = stream.TryGetProperty("codec_name", out var codec) ? codec.GetString() ?? "" : "";
+                    yuv420 = stream.TryGetProperty("pix_fmt", out var formatName) && formatName.GetString() == "yuv420p";
                     if (stream.TryGetProperty("r_frame_rate", out var rate))
                         frameRate = ParseRate(rate.GetString());
                     if (frameRate == 0 && stream.TryGetProperty("avg_frame_rate", out var average))
@@ -124,7 +127,8 @@ public static class AudioTracks
                 streams.EnumerateArray().All(s => s.TryGetProperty("codec_name", out var c) &&
                     c.GetString() is "aac" or "h264" or "av1") &&
                 (tracks.Count == 0 || streams.EnumerateArray().Any(s => s.GetProperty("codec_name").GetString() == "aac"));
-            return new ClipMetadata(seconds, videoCodec, tracks, width, height, frameRate, videoBits, plain);
+            return new ClipMetadata(seconds, videoCodec, tracks, width, height, frameRate, videoBits, plain)
+                { CanDecodeOnGpu = yuv420 && videoCodec is "av1" or "h264" };
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or FfmpegException or System.ComponentModel.Win32Exception)
         {

@@ -1000,7 +1000,7 @@ public partial class EditorWindow : ToolWindow
         var request = new DiscordRequest(_master, _openedStamp, _duration, _in, _out, _codec,
             _limitMb * 1024L * 1024, SelectionBytes(_out - _in),
             tracks == null ? null : string.Join(',', tracks),
-            DiscordRequest.Unchanged(_metadata!, _codec, tracks));
+            DiscordRequest.Unchanged(_metadata!, _codec, tracks), _metadata!.CanDecodeOnGpu);
         if (_discord != null && _discord.Request == request && _discord.Reusable) return _discord;
         DiscardPreparation();
         return _discord = new DiscordPreparation(request, _ffmpeg, _encoder,

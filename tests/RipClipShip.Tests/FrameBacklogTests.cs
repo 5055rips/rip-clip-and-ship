@@ -147,14 +147,16 @@ public class FrameBacklogTests
     [Theory]
     [InlineData("AV1")]
     [InlineData("H.264")]
-    public void HigherQualityMultipassOnlyAppliesToReencoding(string codec)
+    public void HigherQualityMultipassOnlyAppliesToScaledExports(string codec)
     {
         var settings = new AppSettings { Codec = codec, FrameRate = 60, Resolution = "Native" };
         var live = CaptureArguments.Record(settings, EncoderKind.Nvenc, 3840, 2160, "video", null);
         var export = CaptureArguments.Fit("in", "out", EncoderKind.Nvenc, 12_000_000, codec: codec);
         var copy = CaptureArguments.Fit("in", "out", EncoderKind.Nvenc, 0, codec: codec, copyVideo: true);
-        Assert.Contains("p7", export);
-        Assert.Contains("fullres", export);
+        var fullSize = codec == "AV1"; // At 12 Mbps only AV1 retains native dimensions.
+        Assert.Contains(fullSize ? "p4" : "p7", export);
+        Assert.Contains(fullSize ? "disabled" : "fullres", export);
+        Assert.Equal(!fullSize, export.Contains("-vf"));
         Assert.DoesNotContain("-multipass", live);
         Assert.DoesNotContain("-multipass", copy);
         Assert.Contains("copy", copy);
