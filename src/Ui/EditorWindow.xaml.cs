@@ -9,7 +9,7 @@ using Image = System.Windows.Controls.Image;
 
 namespace RipClipShip.Ui;
 
-public partial class EditorWindow : ToolWindow
+public partial class EditorWindow : System.Windows.Controls.UserControl
 {
     private sealed class Card(LibraryClip info)
     {
@@ -78,8 +78,12 @@ public partial class EditorWindow : ToolWindow
     private string _codec;
     private int _limitMb;
 
-    public EditorWindow(string ffmpeg, string? ffprobe, EncoderKind encoder, int discordMegabytes, string saveFolder, string codec = "H.264")
+    internal SettingsWindow Host { get; }
+    private bool IsActive => Host.IsActive && IsVisible;
+
+    public EditorWindow(SettingsWindow host, string ffmpeg, string? ffprobe, EncoderKind encoder, int discordMegabytes, string saveFolder, string codec = "H.264")
     {
+        Host = host;
         _ffmpeg = ffmpeg;
         _ffprobe = ffprobe;
         _encoder = encoder;
@@ -90,7 +94,14 @@ public partial class EditorWindow : ToolWindow
         for (var i = 0; i < QualityMeter.Columns; i++)
             QualityMeter.Children.Add(new Border { CornerRadius = new CornerRadius(2), Margin = new Thickness(1.5, 0, 1.5, 0) });
         ApplyLimit(discordMegabytes);
-        Deactivated += (_, _) =>
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible || _closed) return;
+            if (_folderDirty) _changes?.Start();
+            if (Picker.Visibility == Visibility.Visible)
+                Dispatcher.InvokeAsync(RefreshCards, DispatcherPriority.Loaded);
+        };
+        Host.Deactivated += (_, _) =>
         {
             StopHover();
             if (_playing) SetPaused();
@@ -103,7 +114,7 @@ public partial class EditorWindow : ToolWindow
             _scrub.Stop();
             ApplySeek();
         };
-        Closed += (_, _) =>
+        Host.Closed += (_, _) =>
         {
             StopHover();
             _closed = true;
@@ -521,7 +532,7 @@ public partial class EditorWindow : ToolWindow
     {
         var text = StatusText.Text.Length > 0 ? StatusText.Text : PreviewStatus.Text;
         if (text.Length == 0) return;
-        var dialog = new AppDialog(this, "Clip details", text);
+        var dialog = new AppDialog(Host, "Clip details", text);
         dialog.CopyAction.Content = "Copy details";
         dialog.CopyAction.Visibility = Visibility.Visible;
         dialog.CopyAction.Click += (_, _) => dialog.DialogResult = true;
@@ -530,7 +541,7 @@ public partial class EditorWindow : ToolWindow
             try { System.Windows.Clipboard.SetText(text); }
             catch (System.Runtime.InteropServices.COMException ex)
             {
-                AppDialog.ShowMessage(this, ex.Message, "Clipboard unavailable");
+                AppDialog.ShowMessage(Host, ex.Message, "Clipboard unavailable");
             }
         }
     }

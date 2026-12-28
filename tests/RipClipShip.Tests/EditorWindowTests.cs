@@ -118,9 +118,23 @@ public class EditorWindowTests
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
         app.Resources.Source = new Uri("/RipClipShip;component/Ui/Theme.xaml", UriKind.Relative);
-        var editor = new EditorWindow(ffmpeg, FfmpegLocator.ProbeBeside(ffmpeg), SoftwareFfmpeg == null ? EncoderKind.Nvenc : EncoderKind.None, 20, Path.GetDirectoryName(file)!);
+        var host = new SettingsWindow(new AppSettings(), "Test");
+        var editor = new EditorWindow(host, ffmpeg, FfmpegLocator.ProbeBeside(ffmpeg), SoftwareFfmpeg == null ? EncoderKind.Nvenc : EncoderKind.None, 20, Path.GetDirectoryName(file)!);
         try
         {
+            var preferences = new SettingsWindow(new AppSettings { BufferSeconds = 75 }, "Test");
+            Assert.Equal(30, preferences.ReplayGrace.SelectedValue);
+            preferences.ReplayGrace.SelectedValue = 75;
+            Assert.True(preferences.SaveButton.IsEnabled);
+            preferences.BufferBox.Text = "45";
+            Assert.Equal(45, preferences.ReplayGrace.SelectedValue);
+            preferences.ReplayGrace.SelectedValue = 0;
+            preferences.BufferBox.Text = "300";
+            Assert.Equal(0, preferences.ReplayGrace.SelectedValue);
+            preferences.BufferBox.Text = "75";
+            preferences.ReplayGrace.SelectedValue = 30;
+            Assert.False(preferences.SaveButton.IsEnabled);
+            preferences.Close();
             editor.ShowProcessing(8);
             editor.ShowLibrary();
             Assert.Equal(Visibility.Collapsed, editor.EmptyText.Visibility);
@@ -133,18 +147,30 @@ public class EditorWindowTests
             editor.ClearProcessing();
             Assert.Equal(Visibility.Visible, editor.EmptyText.Visibility);
 
-            EditorDestination? destination = null;
-            editor.Navigate = page => destination = page;
-            Click(editor.PickerSettingsButton);
-            Assert.Equal(EditorDestination.General, destination);
+            host.LibraryPage.Content = editor;
+            host.LibraryPage.IsSelected = true;
+            Assert.True(host.LibraryPage.IsSelected);
+            editor.Navigate = host.FromEditor;
+            host.GeneralPage.IsSelected = true;
+            Assert.True(host.GeneralPage.IsSelected);
+            host.LibraryPage.IsSelected = true;
+            Assert.Same(editor, host.Pages.SelectedContent);
             Assert.Null(editor.FindName("PickerManageButton"));
             Assert.Null(editor.FindName("ManageButton"));
             Assert.Equal(Visibility.Visible, editor.Picker.Visibility);
             editor.Picker.Measure(new Size(660, 440));
             editor.Picker.Arrange(new Rect(0, 0, 660, 440));
-            Assert.True(editor.PickerNav.ActualWidth > 0);
+            Assert.Null(editor.FindName("PickerSettingsButton"));
             Assert.True(editor.SortClips.TranslatePoint(new Point(), editor.Picker).Y >= editor.PickerNav.ActualHeight);
 
+            foreach (var control in new FrameworkElement[] { editor.GameFilter, editor.ClipKind,
+                         editor.SortClips, editor.SelectMode })
+            {
+                Assert.Equal(148, control.ActualWidth);
+                Assert.Equal(36, control.ActualHeight);
+            }
+            Assert.True(editor.ClipKind.TranslatePoint(new Point(148, 0), editor.Picker).X <=
+                        editor.SortClips.TranslatePoint(new Point(), editor.Picker).X);
             editor.AddClip("old.mp4", 1);
             editor.ShowProcessing(0);
             editor.AddSavedClip(file, 8);
@@ -162,10 +188,12 @@ public class EditorWindowTests
             static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Click(editor.SelectMode);
             Click(editor.SelectAllClips);
-            Assert.Contains("2 selected", editor.SelectedSize.Text);
-            Click(editor.PickerSettingsButton);
-            Assert.Equal(EditorDestination.General, destination);
-            Assert.Contains("2 selected", editor.SelectedSize.Text);
+            Assert.Contains("2 selected   \u00B7", editor.SelectedSize.Text);
+            host.GeneralPage.IsSelected = true;
+            Assert.True(host.GeneralPage.IsSelected);
+            host.LibraryPage.IsSelected = true;
+            Assert.Same(editor, host.Pages.SelectedContent);
+            Assert.Contains("2 selected   \u00B7", editor.SelectedSize.Text);
             Click(editor.DeleteSelected);
             Assert.Equal(Visibility.Visible, editor.Confirm.Visibility);
             Click(editor.CancelRecycle);
@@ -192,7 +220,13 @@ public class EditorWindowTests
             tick.Stop();
             Assert.True(Canvas.GetLeft(editor.Playhead) > 15, editor.PreviewStatus.Text);
             Assert.IsType<WriteableBitmap>(editor.Poster.Source);
-            Click(editor.PlayButton);
+            host.RecordingPage.IsSelected = true;
+            Assert.Equal("Play", editor.PlayButton.Content);
+            Assert.Equal(Visibility.Visible, host.SaveButton.Visibility);
+            host.LibraryPage.IsSelected = true;
+            Assert.Equal(Visibility.Collapsed, host.SaveButton.Visibility);
+            Assert.Equal(Visibility.Visible, editor.Editor.Visibility);
+            Assert.Same(editor, host.Pages.SelectedContent);
             editor.BeginScrub(120);
             byte[] Snapshot()
             {
@@ -259,10 +293,26 @@ public class EditorWindowTests
             Assert.StartsWith("0:00.033", editor.PositionText.Text);
             Click(editor.PreviousFrame);
             Assert.StartsWith("0:00.000", editor.PositionText.Text);
+            using var source = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("Key test") { WindowStyle = 0 });
+            foreach (var frameButton in new[] { editor.NextFrame, editor.PreviousFrame })
+            {
+                Click(frameButton);
+                var space = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Space)
+                    { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                frameButton.RaiseEvent(space);
+                Assert.True(space.Handled);
+                Assert.Equal("Pause", editor.PlayButton.Content);
+                Click(editor.PlayButton);
+            }
             editor.SetSharing(new AppSettings { ReducedPreview = true, DiscordMegabytes = 50 });
             Assert.False(editor.HasCopyJob);
             Assert.Empty(editor.StatusText.Text);
             Assert.Empty(editor.PreviewStatus.Text);
+            editor.Editor.UpdateLayout();
+            Assert.Equal(Visibility.Hidden, editor.ClipDetails.Visibility);
+            editor.PreviewStatus.Text = "Preparing";
+            Assert.Equal(Visibility.Visible, editor.ClipDetails.Visibility);
+            editor.PreviewStatus.Text = "";
             Assert.True(editor.CopyButton.IsEnabled);
             // A changed source must be validated on click without publishing to the clipboard.
             File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(file).AddMinutes(-2));
@@ -284,7 +334,7 @@ public class EditorWindowTests
         }
         finally
         {
-            editor.Close();
+            host.Close();
             app.Shutdown();
         }
     }

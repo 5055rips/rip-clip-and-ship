@@ -128,6 +128,9 @@ public partial class SettingsWindow
     private void PageChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_ready || e.Source != Pages) return;
+        SaveButton.Visibility = LibraryPage.IsSelected ? Visibility.Collapsed : Visibility.Visible;
+        if (LibraryPage.IsSelected) SavedNotice.Visibility = Visibility.Collapsed;
+        else (LibraryPage.Content as EditorWindow)?.LeavePage();
         if (!ClipsPage.IsSelected) ClipsPage.Visibility = Visibility.Collapsed;
         _scan++;
         Validation.Text = "";

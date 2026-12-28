@@ -102,8 +102,8 @@ public partial class EditorWindow
                     }));
             foreach (var frame in group) ClipStrip.Children.Add(frame);
         }
-        LibrarySize.Text = $"{CountOf(_visible.Count)}  Â·  {SizeOf(_visible.Sum(f => Item(f).Info.Bytes))}";
-        LibrarySize.Text += $"  Â·  {_visible.Count(f => Item(f).Info.Label.Protected)} protected";
+        LibrarySize.Text = $"{CountOf(_visible.Count)}  \u00B7  {SizeOf(_visible.Sum(f => Item(f).Info.Bytes))}";
+        LibrarySize.Text += $"  \u00B7  {_visible.Count(f => Item(f).Info.Label.Protected)} protected";
         EmptyText.Text = _clips.Count == 0 ? "No saved clips." : "No matching clips.";
         EmptyText.Visibility = _visible.Count == 0 && _processing == null ? Visibility.Visible : Visibility.Collapsed;
         UpdateSelection();
@@ -141,7 +141,7 @@ public partial class EditorWindow
         SelectMode.IsEnabled = _selecting || _visible.Count > 0;
         SelectionBar.Visibility = SelectAllClips.Visibility = _selecting ? Visibility.Visible : Visibility.Collapsed;
         SelectAllClips.Content = $"Select all ({_visible.Count})";
-        SelectedSize.Text = $"{_picked.Count} selected   Â·   {SizeOf(_picked.Sum(f => Item(f).Info.Bytes))}";
+        SelectedSize.Text = $"{_picked.Count} selected   \u00B7   {SizeOf(_picked.Sum(f => Item(f).Info.Bytes))}";
         DeleteSelected.Content = $"Delete selected ({_picked.Count(f => !Item(f).Info.Label.Protected)})";
         DeleteSelected.IsEnabled = _picked.Any(f => !Item(f).Info.Label.Protected);
         foreach (var frame in _visible)
@@ -150,7 +150,7 @@ public partial class EditorWindow
             var check = Item(frame).Check;
             check.Visibility = _selecting ? Visibility.Visible : Visibility.Collapsed;
             check.Background = chosen ? Gold : Brushes.Black;
-            check.Text = chosen ? "âœ“" : "â–¡";
+            check.Text = chosen ? "\u2713" : "\u25A1";
             check.Foreground = chosen ? Brushes.Black : Brushes.White;
             frame.BorderBrush = chosen ? Gold : Edge;
             frame.Background = chosen ? new SolidColorBrush(Color.FromRgb(49,42,33)) : Tile;
@@ -179,7 +179,7 @@ public partial class EditorWindow
         Add(target.Label.Protected ? "Unprotect" : "Protect", () => ChangeProtection([frame], !target.Label.Protected));
         Add("Open file location", () => RevealFile(target));
         Add("Rename clip", () => RenameClip(frame));
-        Add("Analyze clip", () => SettingsWindow.AnalyzeClip(this, target, _ffmpeg, ""));
+        Add("Analyze clip", () => SettingsWindow.AnalyzeClip(Host, target, _ffmpeg, ""));
         Add("Delete", () => AskDelete(frame), !target.Label.Protected);
         var assign = new MenuItem { Header = "Assign game" };
         foreach (var name in InstalledGames.Titles.Append(LibraryClip.Unknown))
@@ -196,7 +196,7 @@ public partial class EditorWindow
                     SetTitle(card);
                     Rebuild();
                 }
-                catch (Exception ex) { AppDialog.ShowMessage(this, ex.Message, "Unable to assign game"); }
+                catch (Exception ex) { AppDialog.ShowMessage(Host, ex.Message, "Unable to assign game"); }
             };
             assign.Items.Add(option);
         }
@@ -213,14 +213,14 @@ public partial class EditorWindow
         frames = frames.Where(f => !LibraryClip.Read(Item(f).Path).Label.Protected).ToArray();
         if (frames.Length == 0)
         {
-            AppDialog.ShowMessage(this, "Unprotect selected clips before deleting them.", "Protected clips");
+            AppDialog.ShowMessage(Host, "Unprotect selected clips before deleting them.", "Protected clips");
             return;
         }
         _pending = frames;
         ConfirmTitle.Text = $"Move {CountOf(frames.Length)} to the Recycle Bin?";
-        ConfirmName.Text = (frames.Length == 1 ? When(Item(frames[0]).Path) + "   Â·   " : "") +
+        ConfirmName.Text = (frames.Length == 1 ? When(Item(frames[0]).Path) + "   \u00B7   " : "") +
             SizeOf(frames.Sum(f => Item(f).Info.Bytes)) + " selected" +
-            (requested > frames.Length ? $"  Â·  {requested - frames.Length} protected and excluded" : "");
+            (requested > frames.Length ? $"  \u00B7  {requested - frames.Length} protected and excluded" : "");
         ConfirmError.Visibility = Visibility.Collapsed;
         Picker.IsEnabled = false;
         Confirm.Visibility = Visibility.Visible;
@@ -261,7 +261,7 @@ public partial class EditorWindow
             }
             foreach (var frame in batch) Item(frame).Unload();
             var paths = batch.Select(f => Item(f).Path).ToArray();
-            var owner = new WindowInteropHelper(this).Handle;
+            var owner = new WindowInteropHelper(Host).Handle;
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var thread = new Thread(() =>
             {
@@ -285,6 +285,6 @@ public partial class EditorWindow
         CancelDelete();
         if (_picked.Count == 0) _selecting = false;
         Rebuild();
-        if (error != null) AppDialog.ShowMessage(this, error, "Unable to delete clips");
+        if (error != null) AppDialog.ShowMessage(Host, error, "Unable to delete clips");
     }
 }

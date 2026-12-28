@@ -95,6 +95,7 @@ public partial class SettingsWindow : ToolWindow
         EncoderText.Text = encoderLine;
         SaveFolderBox.Text = settings.SaveFolder;
         BufferBox.Text = settings.BufferSeconds.ToString(CultureInfo.InvariantCulture);
+        SetGraceOptions(settings.ReplayGraceSeconds);
         _resolution = settings.Resolution;
         _quality = settings.Quality;
         _codec = settings.Codec;
@@ -246,7 +247,31 @@ public partial class SettingsWindow : ToolWindow
         button.Foreground = on ? Brushes.Black : Brushes.White;
     }
 
-    private void OnEstimate(object sender, System.Windows.Controls.TextChangedEventArgs e) => UpdateEstimate();
+    private void OnEstimate(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (sender == BufferBox && ReplayGrace?.SelectedValue is int seconds &&
+            int.TryParse(BufferBox.Text, out var limit) && limit is >= 30 and <= 300)
+            SetGraceOptions(seconds);
+        UpdateEstimate();
+    }
+
+    private void SetGraceOptions(int seconds)
+    {
+        var limit = Math.Clamp(Parse(BufferBox.Text, 300), 30, 300);
+        ReplayGrace.DisplayMemberPath = "Label";
+        ReplayGrace.SelectedValuePath = "Seconds";
+        ReplayGrace.ItemsSource = ExitReplay.Options(limit).Append(Math.Min(seconds, limit)).Distinct().Order().Select(n => new
+        {
+            Seconds = n,
+            Label = n switch
+            {
+                0 => "Off", 60 => "1 minute",
+                _ when n % 60 == 0 => $"{n / 60} minutes",
+                _ => $"{n} seconds"
+            }
+        }).ToArray();
+        ReplayGrace.SelectedValue = Math.Min(seconds, limit);
+    }
 
     private PixelSize CurrentScreen()
     {
@@ -373,6 +398,7 @@ public partial class SettingsWindow : ToolWindow
             UseObs = CaptureMethod.UseObs,
             SaveFolder = SaveFolderBox.Text.Trim(),
             BufferSeconds = Parse(BufferBox.Text, 300),
+            ReplayGraceSeconds = (int)(ReplayGrace.SelectedValue ?? 30),
             Resolution = _resolution,
             Quality = _quality,
             Codec = _codec,

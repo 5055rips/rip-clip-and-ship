@@ -45,37 +45,35 @@ public partial class EditorWindow
         preferences ??= LibraryView.FileName;
         _savedView = LibraryView.Read(preferences);
         var area = SystemParameters.WorkArea;
-        Width = Math.Min(Width, area.Width);
-        Height = Math.Min(Height, area.Height);
-        if (_savedView is { } v)
+        if (!Host.IsLoaded && _savedView is { } v)
         {
-            if (v.Fits(area))
+            if (v.Fits(area) && v.Width >= Host.MinWidth && v.Height >= Host.MinHeight)
             {
-                WindowStartupLocation = WindowStartupLocation.Manual;
-                Left = v.Left; Top = v.Top; Width = v.Width; Height = v.Height;
+                Host.WindowStartupLocation = WindowStartupLocation.Manual;
+                Host.Left = v.Left; Host.Top = v.Top; Host.Width = v.Width; Host.Height = v.Height;
             }
-            if (v.Maximized) WindowState = WindowState.Maximized;
+            if (v.Maximized) Host.WindowState = WindowState.Maximized;
         }
         _changes = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(750) };
         _changes.Tick += RefreshFolder;
-        Activated += (_, _) =>
+        Host.Activated += (_, _) =>
         {
             if (!_folderDirty || _closed) return;
             _changes.Start();
         };
         WatchFolder();
-        Closed += (_, _) =>
+        Host.Closed += (_, _) =>
         {
             _watch?.Dispose();
             _changes.Stop();
         };
-        Closing += (_, e) =>
+        Host.Closing += (_, e) =>
         {
-            if (e.Cancel || !IsLoaded) return;
-            var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+            if (e.Cancel || !Host.IsLoaded) return;
+            var bounds = Host.WindowState == WindowState.Normal ? new Rect(Host.Left, Host.Top, Host.ActualWidth, Host.ActualHeight) : Host.RestoreBounds;
             if (!bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0)
                 new LibraryView(SortClips.SelectedIndex, ClipKind.SelectedIndex, _game, bounds.Left,
-                    bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized).Write(preferences);
+                    bounds.Top, bounds.Width, bounds.Height, Host.WindowState == WindowState.Maximized).Write(preferences);
         };
     }
 
@@ -199,14 +197,14 @@ public partial class EditorWindow
             if (!File.Exists(clip.Path)) throw new IOException("This clip is no longer in the folder.");
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{clip.Path}\"") { UseShellExecute = false });
         }
-        catch (Exception ex) { AppDialog.ShowMessage(this, ex.Message, "Could not open file location"); }
+        catch (Exception ex) { AppDialog.ShowMessage(Host, ex.Message, "Could not open file location"); }
     }
 
     private void RenameClip(Border frame)
     {
         var card = Item(frame);
         var clip = card.Info;
-        var dialog = new AppDialog(this, "Rename clip", "Enter a file name. The .mp4 extension is kept automatically.");
+        var dialog = new AppDialog(Host, "Rename clip", "Enter a file name. The .mp4 extension is kept automatically.");
         var input = new TextBox { Text = Path.GetFileNameWithoutExtension(clip.Path), Margin = new Thickness(0,12,0,0) };
         ((StackPanel)dialog.Heading.Parent).Children.Add(input);
         dialog.Loaded += (_, _) => { input.Focus(); input.SelectAll(); };

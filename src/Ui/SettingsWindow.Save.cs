@@ -18,7 +18,7 @@ public partial class SettingsWindow
     private string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new object?[]
     {
         ReducedPreviewBox.IsChecked, AutoOpenBox.IsChecked, StartupBox.IsChecked, StartMinimizedBox.IsChecked, CaptureMethod.UseObs, _resolution, _frameRate, _quality, _codec,
-        BufferBox.Text, SaveFolderBox.Text, GameVolumeBox.Value, MicBox.IsChecked, MicMuteBox.IsChecked,
+        BufferBox.Text, ReplayGrace.SelectedValue, SaveFolderBox.Text, GameVolumeBox.Value, MicBox.IsChecked, MicMuteBox.IsChecked,
         MicDeviceBox.SelectedItem, MicVolumeBox.Value, DiscordTrackBox.IsChecked, DiscordMuteBox.IsChecked,
         DiscordVolumeBox.Value, DeathBox.IsChecked, PostRollBox.Text, LogBox.Text, _games,
         _committedHotkey, DiscordBox.Text, KeepExports.IsChecked, SizeRule.IsChecked,
@@ -39,6 +39,7 @@ public partial class SettingsWindow
         }
         foreach (var volume in new[] { GameVolumeBox, MicVolumeBox, DiscordVolumeBox })
             volume.ValueChanged += (_, _) => RefreshSaveState();
+        ReplayGrace.SelectionChanged += (_, _) => RefreshSaveState();
         MicDeviceBox.SelectionChanged += (_, _) => RefreshSaveState();
         CaptureMethod.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler((_, _) => RefreshSaveState()));
         _noticeTimer.Tick += (_, _) => HideNotice();

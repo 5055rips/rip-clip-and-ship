@@ -12,6 +12,7 @@ public sealed class AppSettings
     public bool AutoOpenEditor { get; set; } = true;
     public bool StartMinimized { get; set; }
     public bool UseObs { get; set; } = IsWindows10(Environment.OSVersion.Version);
+    public int ReplayGraceSeconds { get; set; } = 30;
     public int BufferSeconds { get; set; } = 300;
     public string Resolution { get; set; } = "1080p";
     public string Quality { get; set; } = "Medium";
@@ -105,6 +106,7 @@ public static class SettingsStore
     {
         if (settings.Cleanup is not { Valid: true }) settings.Cleanup = new();
         settings.BufferSeconds = Math.Clamp(settings.BufferSeconds, 30, 300);
+        settings.ReplayGraceSeconds = Math.Clamp(settings.ReplayGraceSeconds, 0, settings.BufferSeconds);
         settings.Resolution = settings.Resolution switch
         {
             "720p" or "1440p" or "2160p" or "Native" => settings.Resolution,

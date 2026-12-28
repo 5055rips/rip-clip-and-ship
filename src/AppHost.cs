@@ -201,6 +201,7 @@ public sealed class AppHost : IDisposable
         _logs?.Dispose();
         _games?.Dispose();
         _hotkey?.Dispose();
+        DropReplay();
         _capture?.Dispose();
         _obs?.Dispose();
         if (_tray != null)
@@ -343,30 +344,34 @@ public sealed class AppHost : IDisposable
 
     private void OpenSettingsPage(EditorDestination? destination)
     {
-        if (_open != null)
+        if (_open is SettingsWindow existing)
         {
+            existing.FromEditor(destination ?? EditorDestination.General);
             ActivateOpen();
             return;
         }
+        if (_open != null) { ActivateOpen(); return; }
+        if (destination == null && (DateTime.UtcNow - _closedAt).TotalMilliseconds < 400) return;
+        var window = CreateShell();
+        window.FromEditor(destination ?? EditorDestination.General);
+        window.Show();
+    }
 
-        if (destination == null && (DateTime.UtcNow - _closedAt).TotalMilliseconds < 400)
-            return;
-
+    private SettingsWindow CreateShell()
+    {
         var window = new SettingsWindow(_settings, EncoderLine(), MicDevices(), () => _ = CheckForUpdate(UpdateSourceUi.Settings), av1Available: _av1);
-        LibraryClip? requested = null;
-        window.ConfigureLibrary(_ffmpeg ?? "", CaptureProcessId, clip =>
+        _open = window;
+        window.Closed += (_, _) =>
         {
-            window.Close();
-            // Closing may be cancelled by the unsaved-settings prompt.
-            if (!window.IsVisible) requested = clip;
-        });
+            if (_open == window) _open = null;
+            _closedAt = DateTime.UtcNow;
+        };
+        window.Pages.SelectionChanged += (_, e) =>
+        {
+            if (e.Source == window.Pages && window.LibraryPage.IsSelected && _editor == null) EnsureEditor(window);
+        };
+        window.ConfigureLibrary(_ffmpeg ?? "", CaptureProcessId, clip => OpenClips(selected: clip));
         window.RemovedClip = path => _editor?.RemoveMissingClip(path);
-        if (destination is { } target && _editor is { IsVisible: true } editor)
-        {
-            window.Owner = editor;
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            window.FromEditor(target);
-        }
         window.LiveReport = () =>
         {
             var running = CaptureRunning();
@@ -379,9 +384,7 @@ public sealed class AppHost : IDisposable
         window.SnoozeUpdate += SnoozeUpdate;
         RefreshCaptureStatus(window);
         window.ApplySettings = next => Apply(next, fromSettings: true);
-        ShowModal(window);
-        if (!_closing && requested != null && File.Exists(requested.Path))
-            OpenClips(selected: requested);
+        return window;
     }
 
     private uint _namedPid;
@@ -397,12 +400,14 @@ public sealed class AppHost : IDisposable
             _gameName = pid == 0 ? null : LibraryClip.GameFor(pid);
             if (_gameName == LibraryClip.Unknown) _gameName = null;
         }
-        var state = CaptureIndicator.Create(running, _gameName);
+        var state = !running && _exitReplay?.Available(Environment.TickCount64) == true
+            ? new CaptureIndicator("Replay available · Press your clip hotkey", false)
+            : CaptureIndicator.Create(running, _gameName);
         window?.SetCaptureStatus(state.Text, state.Active);
         if (_tray != null)
         {
-            var text = StackInfo.Product + " â€” " + state.Text + (_shownUpdate == null ? "" : $" Â· Update available (v{_shownUpdate.Version})");
-            _tray.Text = text.Length <= 127 ? text : text[..126] + "â€¦";
+            var text = StackInfo.Product + " — " + state.Text + (_shownUpdate == null ? "" : $" · Update available (v{_shownUpdate.Version})");
+            _tray.Text = text.Length <= 127 ? text : text[..126] + "…";
         }
     }
 
@@ -442,7 +447,7 @@ public sealed class AppHost : IDisposable
             if (fromSettings) throw new InvalidOperationException(
                 next.Hotkey.EndsWith("+F12", StringComparison.OrdinalIgnoreCase)
                     ? "Windows reserves F12 for debugging. Try a different key, such as Ctrl + F9."
-                    : "Windows couldnâ€™t register this shortcut. It may be reserved or already in use.");
+                    : "Windows couldn’t register this shortcut. It may be reserved or already in use.");
             if (_hotkey.IsRegistered)
             {
                 next.Hotkey = _settings.Hotkey;
@@ -461,6 +466,7 @@ public sealed class AppHost : IDisposable
             throw;
         }
         _nextCleanup = default;
+        if (restart || next.ReplayGraceSeconds != _settings.ReplayGraceSeconds) DropReplay();
         _settings = next;
         if (!next.AutoOpenEditor) _save.CancelAutoOpen();
         _editor?.SetSharing(next);
@@ -542,7 +548,7 @@ public sealed class AppHost : IDisposable
             origin?.SetUpdateStatus("An update check is already in progress. Try again shortly.", error: true);
             return;
         }
-        origin?.SetUpdateStatus("Checking for updatesâ€¦", busy: true);
+        origin?.SetUpdateStatus("Checking for updates…", busy: true);
         try
         {
             ReleaseInfo? info;
@@ -597,7 +603,7 @@ public sealed class AppHost : IDisposable
             {
                 var window = new UpdateWindow(info);
                 if (_open?.IsVisible == true) window.Owner = _open;
-                else if (_editor?.IsVisible == true) window.Owner = _editor;
+        
                 if (window.ShowDialog() == true && window.InstallRequested)
                     System.Windows.Application.Current.Shutdown();
                 else if (window.SnoozeRequested)
@@ -617,34 +623,38 @@ public sealed class AppHost : IDisposable
 
     private void OpenClips(bool automatic = false, LibraryClip? selected = null)
     {
-        var window = _editor;
-        if (window == null)
+        if (_open != null && _open is not SettingsWindow) { ActivateOpen(); return; }
+        var shell = _open as SettingsWindow ?? CreateShell();
+        if (automatic && _games?.IsInFront() == true)
         {
-            window = CreateEditor();
-            for (var i = _save.Deferred.Count - 1; i >= 0; i--)
-            {
-                var clip = _save.Deferred[i];
-                window.AddClip(clip.Path, clip.Seconds);
-            }
-            // Initializing the first WPF window can outlast a quick alt-tab.
-            if (automatic && _games?.IsInFront() == true)
-            {
-                window.Close();
-                return;
-            }
-            _editor = window;
-            _save.EditorOpened();
-            _ = LoadSavedClips(window, _settings.SaveFolder);
+            if (!shell.IsVisible) shell.Close();
+            return;
         }
-
-        if (_save.Active)
-            window.ShowProcessing(_savingPath == null ? _save.RemainingSeconds(Environment.TickCount64) : 0);
+        var window = EnsureEditor(shell);
+        shell.LibraryPage.IsSelected = true;
         if (selected == null) window.ShowLibrary();
         else window.EditFromLibrary(selected);
-        window.Topmost = true;
-        window.Show();
-        window.Activate();
-        window.Topmost = false;
+        if (!shell.IsVisible) shell.Show();
+        ActivateOpen();
+    }
+
+    private EditorWindow EnsureEditor(SettingsWindow shell)
+    {
+        if (_editor != null) return _editor;
+        var window = CreateEditor(shell);
+        _editor = window;
+        shell.LibraryPage.Content = window;
+        for (var i = _save.Deferred.Count - 1; i >= 0; i--)
+        {
+            var clip = _save.Deferred[i];
+            window.AddClip(clip.Path, clip.Seconds);
+        }
+        _save.EditorOpened();
+        window.ShowLibrary();
+        if (_save.Active)
+            window.ShowProcessing(_savingPath == null ? _save.RemainingSeconds(Environment.TickCount64) : 0);
+        _ = LoadSavedClips(window, _settings.SaveFolder);
+        return window;
     }
 
     private async Task LoadSavedClips(EditorWindow window, string folder)
@@ -698,10 +708,10 @@ public sealed class AppHost : IDisposable
             yield return file;
     }
 
-    private EditorWindow CreateEditor()
+    private EditorWindow CreateEditor(SettingsWindow shell)
     {
         var ffmpeg = _ffmpeg ?? "";
-        var window = new EditorWindow(
+        var window = new EditorWindow(shell,
             ffmpeg,
             ffmpeg.Length == 0 ? null : FfmpegLocator.ProbeBeside(ffmpeg),
             _encoder,
@@ -714,7 +724,7 @@ public sealed class AppHost : IDisposable
         window.ReviewUpdate = () => _ = CheckForUpdate(UpdateSourceUi.Tray);
         window.Navigate = destination => OpenSettingsPage(destination);
         window.SetSharing(_settings);
-        window.Closed += (_, _) =>
+        shell.Closed += (_, _) =>
         {
             if (_editor == window)
                 _editor = null;
@@ -747,7 +757,8 @@ public sealed class AppHost : IDisposable
 
     private void TryStart(uint gameProcessId = 0)
     {
-        if (_capture == null || _obs == null)
+        if (_finishingObs && (_games?.ForegroundId() ?? 0) != 0) DropReplay();
+        if (_capture == null || _obs == null || _finishingObs)
             return;
         if (_ffmpeg == null)
         {
@@ -788,11 +799,13 @@ public sealed class AppHost : IDisposable
         }
 
         var pid = gameProcessId != 0 ? gameProcessId : _games?.ForegroundId() ?? 0;
+        if (_exitReplay != null && pid != 0 && GameWindow.TryClient(_settings.WatchedProcesses, pid, out _)) DropReplay();
         var started = UseGameCapture()
             ? StartObs(mic, pid)
             : StartWindow(mic, pid);
         if (started)
         {
+            DropReplay();
             _startFailedAt = DateTime.MinValue;
             _toldStartError = false;
             return;
@@ -836,6 +849,49 @@ public sealed class AppHost : IDisposable
     private string? CaptureError() => _obsMode ? _obs?.LastError : _capture?.LastError;
 
     private long _releaseReplayAt;
+    private ExitReplay? _exitReplay;
+    private bool _finishingObs;
+
+    private void DropReplay()
+    {
+        _exitReplay?.Dispose();
+        _exitReplay = null;
+    }
+
+    private void GameClosed()
+    {
+        var seconds = _settings.ReplayGraceSeconds;
+        var game = _namedPid == CaptureProcessId() ? _gameName ?? LibraryClip.Unknown : LibraryClip.Unknown;
+        var now = Environment.TickCount64;
+        DropReplay();
+        if (seconds > 0 && _obsMode && _obs is { IsRunning: true } obs && obs.RecordedSeconds >= 0.25)
+        {
+            // OBS owns its buffer. Request one replay before stopping the helper.
+            _finishingObs = true;
+            _obsMode = false;
+            _exitReplay = new ExitReplay(now, seconds, game, obs.AudioTitles, file: FinishObsAsync(obs));
+            return;
+        }
+        if (seconds > 0 && !_obsMode && _capture is { } capture && capture.Ring.DurationSeconds >= 0.25)
+            _exitReplay = new ExitReplay(now, seconds, game, capture.AudioTitles, capture.Ring);
+        StopCapture();
+    }
+
+    private async Task<string> FinishObsAsync(ObsCapture obs)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        try { return await obs.SaveReplayAsync(timeout.Token); }
+        catch (Exception ex)
+        {
+            Log("Could not retain OBS replay. " + ex.Message);
+            throw;
+        }
+        finally
+        {
+            obs.Stop();
+            _finishingObs = false;
+        }
+    }
 
     private void StopCapture()
     {
@@ -892,6 +948,7 @@ public sealed class AppHost : IDisposable
                 Balloon("Still saving the last clip.");
             return;
         }
+        ExitReplay? retained = null;
         string? savedPath = null;
         double savedSeconds = 0;
         try
@@ -902,9 +959,11 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
-            if (_obsMode)
+            if (character == null && _exitReplay?.BeginSave(Environment.TickCount64) == true)
+                retained = _exitReplay;
+            if (_obsMode || retained?.FileTask != null)
             {
-                (savedPath, savedSeconds) = await SaveObsClip(character);
+                (savedPath, savedSeconds) = await SaveObsClip(character, retained);
                 return;
             }
 
@@ -914,9 +973,9 @@ public sealed class AppHost : IDisposable
                 return;
             }
 
-            var game = LibraryClip.GameFor(CaptureProcessId());
+            var game = retained?.Game ?? LibraryClip.GameFor(CaptureProcessId());
             var capture = _capture;
-            var ring = capture.Ring;
+            var ring = retained?.Ring ?? capture.Ring;
             var buffered = ring.DurationSeconds >= 0.25;
             var recording = buffered || capture.IsRunning;
             if (character != null && recording)
@@ -933,11 +992,11 @@ public sealed class AppHost : IDisposable
 
             // Pin the recording identity before yielding. Restarting capture must
             // never substitute a different game's ring or track list in a save.
-            var button = capture.RecordedSeconds;
-            var health = capture.Health;
+            var button = retained == null ? capture.RecordedSeconds : ring.LatestSeconds;
+            var health = retained == null ? capture.Health : null;
             var lag = button - ring.LatestSeconds;
             var ffmpeg = _ffmpeg;
-            var titles = capture.AudioTitles;
+            var titles = retained?.Titles ?? capture.AudioTitles;
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff");
             var master = Path.Combine(_settings.SaveFolder, stamp + ".mp4");
             _savingPath = master;
@@ -948,7 +1007,7 @@ public sealed class AppHost : IDisposable
             var wait = Stopwatch.StartNew();
             var snapshotTask = Task.Run(() =>
             {
-                var result = capture.SnapshotAt(ring, button);
+                var result = retained == null ? capture.SnapshotAt(ring, button) : ring.Snapshot();
                 wait.Stop();
                 return result;
             });
@@ -1013,6 +1072,7 @@ public sealed class AppHost : IDisposable
         }
         finally
         {
+            retained?.EndSave();
             _savingPath = null;
             _save.Finish(savedPath, savedSeconds);
             _editor?.ClearProcessing();
@@ -1027,7 +1087,7 @@ public sealed class AppHost : IDisposable
         }
     }
 
-    private async Task<(string? Path, double Seconds)> SaveObsClip(string? character)
+    private async Task<(string? Path, double Seconds)> SaveObsClip(string? character, ExitReplay? retained)
     {
         var obs = _obs;
         var ffmpeg = _ffmpeg;
@@ -1037,8 +1097,8 @@ public sealed class AppHost : IDisposable
             return (null, 0);
         }
 
-        var game = LibraryClip.GameFor(obs.GameProcessId);
-        var buffered = obs.RecordedSeconds >= 0.25;
+        var game = retained?.Game ?? LibraryClip.GameFor(obs.GameProcessId);
+        var buffered = retained != null || obs.RecordedSeconds >= 0.25;
         var recording = buffered || obs.IsRunning;
         if (character != null && recording)
         {
@@ -1072,7 +1132,7 @@ public sealed class AppHost : IDisposable
         if (character == null)
             ClipCue.Play();
 
-        var titles = obs.AudioTitles;
+        var titles = retained?.Titles ?? obs.AudioTitles;
         var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff");
         var master = Path.Combine(_settings.SaveFolder, stamp + ".mp4");
         _savingPath = master;
@@ -1080,9 +1140,9 @@ public sealed class AppHost : IDisposable
         if (recording)
             RevealEditor();
 
-        var replay = await obs.SaveReplayAsync(CancellationToken.None);
+        var replay = await (retained?.FileTask ?? obs.SaveReplayAsync(CancellationToken.None));
         await Task.Run(() => ClipExport.RemuxFile(ffmpeg, replay, master, titles));
-        try { File.Delete(replay); }
+        try { if (retained == null) File.Delete(replay); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
 
@@ -1115,19 +1175,27 @@ public sealed class AppHost : IDisposable
         RefreshReminder();
         NotifyAvailableUpdate();
         RevealEditor();
-        if ((_capture != null || _obs != null) && !_exitAfterSave)
+        if (_exitReplay?.Available(Environment.TickCount64) == false ||
+            (_finishingObs && _exitReplay != null && (_games?.RunningId(requireWindow: true) ?? 0) != 0))
+            DropReplay();
+        if ((_capture != null || _obs != null) && !_exitAfterSave && !_finishingObs)
         {
             var foreground = _games?.ForegroundId() ?? 0;
             var pid = CaptureProcessId();
-            var holding = _save.IsDeath;
+            var holding = _save.IsDeath || (_obsMode && _save.Active);
             // Focus loss is not an exit notification. Poll the captured PID
             // even after alt-tab, and switch when another watched game wins focus.
             // If the encoder exits during post-roll, save the available frames
             // first. Stop() replaces the ring and would lose the whole death.
-            if (!holding && pid != 0 && (!CaptureRunning() ||
-                !GameWindow.IsWatched(pid, _settings.WatchedProcesses) ||
-                (foreground != 0 && foreground != pid)))
-                StopCapture();
+            if (!holding && pid != 0)
+            {
+                if (!GameWindow.IsWatched(pid, _settings.WatchedProcesses) ||
+                    (!_obsMode && _capture?.WindowClosed == true &&
+                     !GameWindow.TryClient(_settings.WatchedProcesses, pid, out _)))
+                    GameClosed();
+                else if (!CaptureRunning() || (foreground != 0 && foreground != pid))
+                    StopCapture();
+            }
             if (CaptureRunning())
             {
                 var changed = _obsMode ? _obs?.SourceChanged(_settings) == true : _capture?.SourceChanged(_settings) == true;
@@ -1150,7 +1218,7 @@ public sealed class AppHost : IDisposable
         if (_releaseReplayAt != 0 && Environment.TickCount64 >= _releaseReplayAt)
         {
             if (CaptureRunning() || _obs?.IsStarting == true) _releaseReplayAt = 0;
-            else if (!_save.Active && _editor == null && _open == null && !_closing &&
+            else if (_exitReplay == null && !_save.Active && _editor == null && _open == null && !_closing &&
                      (_games?.RunningId(requireWindow: true) ?? 0) == 0)
             {
                 _releaseReplayAt = 0;

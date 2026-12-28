@@ -234,6 +234,7 @@ public partial class SetupWindow : ToolWindow
             UseObs = CaptureMethod.UseObs,
             SaveFolder = SaveFolderBox.Text.Trim(),
             BufferSeconds = Parse(BufferBox.Text, 300),
+            ReplayGraceSeconds = Math.Min(_source.ReplayGraceSeconds, Parse(BufferBox.Text, 300)),
             Resolution = _resolution,
             Quality = _quality,
             Codec = _codec,

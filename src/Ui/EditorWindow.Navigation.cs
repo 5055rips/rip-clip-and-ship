@@ -10,13 +10,9 @@ public partial class SettingsWindow
 {
     internal void FromEditor(EditorDestination destination)
     {
-        BackToEdit.Content = Owner is EditorWindow editor && editor.Picker.Visibility == Visibility.Visible
-            ? "\u2190 Back to clips" : "\u2190 Back to edit";
-        BackToEdit.Visibility = Visibility.Visible;
-        if (destination != EditorDestination.Sharing) return;
-
+        if (destination == EditorDestination.General) { GeneralPage.IsSelected = true; return; }
         StoragePage.IsSelected = true;
-        Loaded += (_, _) => Dispatcher.InvokeAsync(() =>
+        Dispatcher.InvokeAsync(() =>
         {
             if (_closed || !StoragePage.IsSelected) return;
             DiscordBox.BringIntoView();
@@ -24,12 +20,16 @@ public partial class SettingsWindow
             DiscordBox.SelectAll();
         }, DispatcherPriority.ContextIdle);
     }
-
-    private void ReturnToEdit(object sender, RoutedEventArgs e) => Close();
 }
 
 public partial class EditorWindow
 {
+    internal void LeavePage()
+    {
+        StopHover();
+        if (Editor.Visibility == Visibility.Visible) SetPaused();
+    }
+
     internal Action<EditorDestination>? Navigate { get; set; }
     internal bool EditingClip => Editor.IsVisible && _selection != null;
     private int _defaultLimit;

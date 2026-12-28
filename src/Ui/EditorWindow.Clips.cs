@@ -78,7 +78,7 @@ public partial class EditorWindow
                 if (!_closed) Rebuild();
             }
         }
-        catch (Exception ex) { if (!_closed) AppDialog.ShowMessage(this, ex.Message, "Unable to change protection"); }
+        catch (Exception ex) { if (!_closed) AppDialog.ShowMessage(Host, ex.Message, "Unable to change protection"); }
         finally { Picker.IsEnabled = true; }
     }
 

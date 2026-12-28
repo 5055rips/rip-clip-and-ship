@@ -222,6 +222,8 @@ public sealed class CaptureSession : IDisposable
         _process = FfmpegRun.Start(ffmpeg, args, redirectStdout: true);
     }
 
+    internal bool WindowClosed => _window?.NeedsRestart == true;
+
     public bool SourceChanged(AppSettings settings)
     {
         lock (_gate)

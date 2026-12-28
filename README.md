@@ -23,6 +23,8 @@
 
 **Want to share a boss kill?** Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F9</kbd> or your custom hotkey to save a replay. By default, you can save up to the last five minutes of gameplay. The hotkey also works in other games you add to **Games & Autoclips**.
 
+**Closed the game too soon?** Leave Rip Clip & Ship running and press your usual clip hotkey within 30 seconds. Change **Settings > Recording > Keep replay after game closes** to choose a shorter or longer window up to your replay length, or select **Off**. Starting another game replaces the replay. Window Capture retains the buffer in memory. OBS writes one temporary replay file on game exit and removes it after use or expiry.
+
 **Prefer to edit later?** In **Settings → General**, turn off **Open the clip editor automatically**. Hotkey and death clips still save. Choose **Clips** in the tray menu when you're ready.
 
 **Updates** are checked on launch and every six hours. An orange dot on the tray icon means a release is available. Choose **Review update** to see the version and decide whether to install it. **Later** hides that release for 24 hours.
@@ -43,7 +45,7 @@ Your clips stay on your PC until you share them. Editing leaves the original int
 
 ## Find the right replay
 
-Open **Clips** from the tray menu. Filter by game or clip type, then move your pointer across a thumbnail to preview the replay. Click the thumbnail to edit it.
+Open **Clips** from the sidebar or the tray menu. Switching to settings pauses playback and keeps your edit in the same window. Filter by game or clip type, then move your pointer across a thumbnail to preview the replay. Click the thumbnail to edit it.
 
 <p align="center">
   <a href="docs/clip-list.png"><img src="docs/clip-list.png" alt="Clips showing six Path of Exile 2 replays with game and clip type filters, sorting and Select clips" width="860"></a>
