@@ -259,7 +259,7 @@
                                 <TextBlock Text="Keep replay after game closes" FontWeight="SemiBold" Margin="0,16,0,6"/>
                                 <ComboBox x:Name="ReplayGrace" Width="164" HorizontalAlignment="Left" AutomationProperties.Name="Keep replay after game closes"/>
                                 <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
-                                           Text="Use your clip hotkey to save the last gameplay until this time runs out or another game starts. OBS writes a temporary replay file on exit."/>
+                                           Text="Press your clip hotkey before time runs out or another game starts. If you're using OBS Game Capture, it will write a temporary replay file to disk when the game closes."/>
                             </StackPanel>
                         </Border>
                                 <StackPanel x:Name="CaptureBorderHelp" Margin="0,4,0,16">

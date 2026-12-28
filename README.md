@@ -23,7 +23,7 @@
 
 **Want to share a boss kill?** Press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F9</kbd> or your custom hotkey to save a replay. By default, you can save up to the last five minutes of gameplay. The hotkey also works in other games you add to **Games & Autoclips**.
 
-**Closed the game too soon?** Leave Rip Clip & Ship running and press your usual clip hotkey within 30 seconds. Change **Settings > Recording > Keep replay after game closes** to choose a shorter or longer window up to your replay length, or select **Off**. Starting another game replaces the replay. Window Capture retains the buffer in memory. OBS writes one temporary replay file on game exit and removes it after use or expiry.
+**Closed the game too soon?** Leave Rip Clip & Ship running and press your usual clip hotkey within 30 seconds. Change **Settings > Recording > Keep replay after game closes** to choose a shorter or longer window up to your replay length, or select **Off**. Starting another game replaces the replay. Window Capture retains the buffer in memory. If you're using OBS Game Capture, it will write a temporary replay file to disk when the game closes. Rip Clip & Ship removes the file when the replay expires or another game starts.
 
 <p align="center">
   <a href="docs/settings.png"><img src="docs/settings.png" alt="Recording settings with a five-minute replay buffer and 30 seconds to save after closing the game" width="860"></a>
