@@ -1,7 +1,7 @@
-v0.3.0
+v0.4.0
 
-- Full-resolution H.264 and AV1 exports use faster presets on supported NVIDIA, AMD and Intel GPUs. If hardware decoding fails, the app retries with CPU decoding.
-- Settings now have one rolling backup. The app restores missing or damaged settings when a valid backup is available.
-- If AV1 is temporarily unavailable, the app uses H.264 for the session and keeps your AV1 preference.
-- Analyze clip now shows which encoder and decoding method the last Discord export used, including any fallback.
-- Automatic cleanup waits until recording stops. Folder refreshes can wait until the Clips window is active again.
+- Clips, editing and settings now share one window. Choose Clips in the sidebar to return to your library or resume an edit. Playback pauses while you change settings.
+- Closed a game before saving? Press your usual clip hotkey within 30 seconds to save the last gameplay. Keep Rip Clip & Ship running. Starting another game replaces the previous replay.
+- In Settings > Recording, choose how long to keep the replay available, up to your replay length, or select Off. Window Capture holds the existing replay in memory. OBS writes a temporary replay to disk when you close the game.
+- Space now plays or pauses after stepping a frame. The empty editor header no longer highlights.
+- Clips filters and action buttons now match in size. Fixed garbled punctuation and selection symbols in Clips, tray messages and updates.
