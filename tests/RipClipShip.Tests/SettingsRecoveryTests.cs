@@ -17,6 +17,8 @@ public sealed class SettingsRecoveryTests : IDisposable
     [Fact]
     public void UpdaterRecognizesMinorAndPatchReleases()
     {
+        Assert.True(UpdateCheck.IsNewer("0.4.0", "v0.4.1"));
+        Assert.False(UpdateCheck.IsNewer("0.4.1", "v0.4.1"));
         Assert.True(UpdateCheck.IsNewer("0.2.3", "v0.3.0"));
         Assert.True(UpdateCheck.IsNewer("0.3.0", "v0.3.1"));
         Assert.False(UpdateCheck.IsNewer("0.3.0", "v0.3.0"));

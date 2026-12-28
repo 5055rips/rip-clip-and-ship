@@ -1,6 +1,9 @@
 name: Release
 
 on:
+  push:
+    branches: [main]
+    paths: [release-notes/v0.4.1.md]
   release:
     types: [published]
 
@@ -27,7 +30,7 @@ jobs:
       - name: Publish
         shell: pwsh
         run: |
-          $ver = "${{ github.event.release.tag_name }}".TrimStart('v','V')
+          $ver = if ($env:GITHUB_EVENT_NAME -eq 'push') { '0.4.1' } else { $env:GITHUB_REF_NAME.TrimStart('v','V') }
           dotnet publish src/RipClipShip.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\ripclipship" -p:Version=$ver -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:DebugSymbols=false
           if ($LASTEXITCODE -ne 0) { throw "Publish failed." }
           foreach ($tool in @("ffmpeg.exe", "ffprobe.exe")) {
@@ -41,7 +44,27 @@ jobs:
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($hash -notmatch '^[a-f0-9]{64}$') { throw "Unexpected SHA-256." }
           [System.IO.File]::WriteAllText((Join-Path $env:RUNNER_TEMP "SHA256SUMS.txt"), "$hash  RipClipShip-win-x64.zip`n")
+      - name: Publish v0.4.1 with both verified assets
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $product = (Get-Item "$env:RUNNER_TEMP\ripclipship\RipClipShip.exe").VersionInfo.ProductVersion
+          if (($product -split '\+')[0] -ne '0.4.1') { throw "Unexpected version $product" }
+          Write-Host "Verified app version $product"
+          gh release create v0.4.1 --target "$env:GITHUB_SHA" --title v0.4.1 --notes-file release-notes/v0.4.1.md --latest "$env:RUNNER_TEMP\RipClipShip-win-x64.zip" "$env:RUNNER_TEMP\SHA256SUMS.txt"
+          if ($LASTEXITCODE -ne 0) { throw "Release creation failed." }
+          $release = gh release view v0.4.1 --json assets,isDraft,isPrerelease,tagName | ConvertFrom-Json
+          if ($release.isDraft -or $release.isPrerelease -or $release.tagName -ne 'v0.4.1') { throw "Unexpected release status." }
+          foreach ($file in @("RipClipShip-win-x64.zip","SHA256SUMS.txt")) {
+            $asset = $release.assets | Where-Object name -eq $file
+            if ($asset.state -ne "uploaded" -or $asset.size -ne (Get-Item "$env:RUNNER_TEMP\$file").Length) { throw "Upload verification failed for $file" }
+            Write-Host "Verified $file ($($asset.size) bytes)"
+          }
+          Get-Content "$env:RUNNER_TEMP\SHA256SUMS.txt"
       - name: Attach the zip
+        if: github.event_name == 'release'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
