@@ -258,12 +258,11 @@ public partial class SettingsWindow : ToolWindow
     private void SetGraceOptions(int seconds)
     {
         var limit = Math.Clamp(Parse(BufferBox.Text, 300), 30, 300);
-        ReplayGrace.DisplayMemberPath = "Label";
-        ReplayGrace.SelectedValuePath = "Seconds";
-        ReplayGrace.ItemsSource = ExitReplay.Options(limit).Append(Math.Min(seconds, limit)).Distinct().Order().Select(n => new
+        ReplayGrace.SelectedValuePath = "Tag";
+        ReplayGrace.ItemsSource = ExitReplay.Options(limit).Append(Math.Min(seconds, limit)).Distinct().Order().Select(n => new ComboBoxItem
         {
-            Seconds = n,
-            Label = n switch
+            Tag = n,
+            Content = n switch
             {
                 0 => "Off", 60 => "1 minute",
                 _ when n % 60 == 0 => $"{n / 60} minutes",

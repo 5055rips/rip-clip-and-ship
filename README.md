@@ -25,6 +25,10 @@
 
 **Closed the game too soon?** Leave Rip Clip & Ship running and press your usual clip hotkey within 30 seconds. Change **Settings > Recording > Keep replay after game closes** to choose a shorter or longer window up to your replay length, or select **Off**. Starting another game replaces the replay. Window Capture retains the buffer in memory. OBS writes one temporary replay file on game exit and removes it after use or expiry.
 
+<p align="center">
+  <a href="docs/settings.png"><img src="docs/settings.png" alt="Recording settings with a five-minute replay buffer and 30 seconds to save after closing the game" width="860"></a>
+</p>
+
 **Prefer to edit later?** In **Settings → General**, turn off **Open the clip editor automatically**. Hotkey and death clips still save. Choose **Clips** in the tray menu when you're ready.
 
 **Updates** are checked on launch and every six hours. An orange dot on the tray icon means a release is available. Choose **Review update** to see the version and decide whether to install it. **Later** hides that release for 24 hours.
@@ -61,10 +65,6 @@ In **Storage & Sharing**, you can set a space limit, an age limit, or both. Auto
 When you exceed the space limit, the oldest eligible recordings move to the Windows Recycle Bin first. The age rule can also recycle recordings while you're under the space limit. Cleanup skips protected clips and the latest recording. It only manages recordings the app can verify, so older files and Discord exports can appear in the library without counting toward the limit.
 
 Want to keep a copy when you trim or compress a clip? Turn on **Save a copy of edited clips**.
-
-<p align="center">
-  <a href="docs/settings.png"><img src="docs/settings.png" alt="Example Storage settings with a 20 GB limit, a 30-day cleanup rule and saved copies of edits turned off" width="860"></a>
-</p>
 
 </details>
 

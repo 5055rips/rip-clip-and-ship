@@ -124,6 +124,7 @@ public class EditorWindowTests
         {
             var preferences = new SettingsWindow(new AppSettings { BufferSeconds = 75 }, "Test");
             Assert.Equal(30, preferences.ReplayGrace.SelectedValue);
+            Assert.Equal("30 seconds", Assert.IsType<ComboBoxItem>(preferences.ReplayGrace.SelectedItem).Content);
             preferences.ReplayGrace.SelectedValue = 75;
             Assert.True(preferences.SaveButton.IsEnabled);
             preferences.BufferBox.Text = "45";
@@ -168,6 +169,8 @@ public class EditorWindowTests
             {
                 Assert.Equal(148, control.ActualWidth);
                 Assert.Equal(36, control.ActualHeight);
+                Assert.Equal(editor.SelectMode.TranslatePoint(new Point(), editor.Picker).Y,
+                    control.TranslatePoint(new Point(), editor.Picker).Y);
             }
             Assert.True(editor.ClipKind.TranslatePoint(new Point(148, 0), editor.Picker).X <=
                         editor.SortClips.TranslatePoint(new Point(), editor.Picker).X);
