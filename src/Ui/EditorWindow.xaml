@@ -21,7 +21,7 @@
             </DockPanel>
             <Border Grid.Row="1" BorderBrush="#383839" BorderThickness="0,0,0,1" Padding="0,0,0,8">
                 <DockPanel>
-                    <Button Height="36" Width="148" x:Name="SelectMode" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Select clips" Click="ToggleSelection" Margin="8,0,0,0"/>
+                    <Button Height="36" Width="148" Padding="18,0" x:Name="SelectMode" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Select clips" Click="ToggleSelection" Margin="8,0,0,0"/>
                     <ComboBox Height="36" Width="148" x:Name="SortClips" Margin="0" AutomationProperties.Name="Sort clips" DockPanel.Dock="Right" SelectedIndex="0" SelectionChanged="SortChanged">
                         <ComboBoxItem Content="Newest first"/>
                         <ComboBoxItem Content="Oldest first"/>
@@ -29,7 +29,7 @@
                     </ComboBox>
                     <Button Height="36" Width="148" x:Name="SelectAllClips" DockPanel.Dock="Right" Content="Select all" Visibility="Collapsed" Click="SelectVisible" Margin="0,0,8,0"/>
                     <StackPanel Orientation="Horizontal" x:Name="Filters">
-                        <ComboBox Height="36" Width="148" x:Name="GameFilter" Margin="0" AutomationProperties.Name="Game" SelectionChanged="ChangeGame"/>
+                        <ComboBox Height="36" Width="148" Padding="10,0,28,0" x:Name="GameFilter" ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}" Margin="0" AutomationProperties.Name="Game" SelectionChanged="ChangeGame"/>
                         <ComboBox Height="36" Width="148" x:Name="ClipKind" AutomationProperties.Name="Clip type" Margin="8,0" SelectedIndex="0" SelectionChanged="SortChanged">
                             <ComboBoxItem>All clips</ComboBoxItem>
                             <ComboBoxItem>Protected</ComboBoxItem>

@@ -19,8 +19,8 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
                         <DockPanel Background="Transparent">
-                            <Border x:Name="Track" Background="#666666" Width="38" Height="21" CornerRadius="11" Margin="0,0,10,0">
-                                <Ellipse x:Name="Knob" Width="15" Height="15" Fill="White" HorizontalAlignment="Left" Margin="3"/>
+                            <Border x:Name="Track" Background="#666666" Width="38" Height="21" BorderThickness="1" CornerRadius="11" Margin="0,0,10,0">
+                                <Ellipse x:Name="Knob" Width="15" Height="15" Fill="White" HorizontalAlignment="Left" Margin="2"/>
                             </Border>
                             <ContentPresenter VerticalAlignment="Center"/>
                         </DockPanel>
@@ -32,7 +32,6 @@
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="Track" Property="BorderBrush" Value="White"/>
-                                <Setter TargetName="Track" Property="BorderThickness" Value="1"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -61,7 +60,7 @@
                             <ControlTemplate TargetType="TabItem">
                                 <StackPanel>
                                     <TextBlock x:Name="SectionLabel" Visibility="Collapsed" Text="SETTINGS" Margin="24,20,0,7" FontSize="12" Foreground="{StaticResource Muted}"/>
-                                <Border x:Name="Nav" Width="176" Padding="16,13" Margin="8,3" CornerRadius="6" Background="#1C1C1C" Cursor="Hand">
+                                <Border x:Name="Nav" Width="176" BorderThickness="1" Padding="15,12" Margin="8,3" CornerRadius="6" Background="#1C1C1C" Cursor="Hand">
                                     <TextBlock x:Name="Label" Text="{TemplateBinding Header}" FontWeight="SemiBold" />
                                 </Border>
                                 </StackPanel>
@@ -78,7 +77,6 @@
                                     </Trigger>
                                     <Trigger Property="IsKeyboardFocused" Value="True">
                                         <Setter TargetName="Nav" Property="BorderBrush" Value="#D7A15F" />
-                                        <Setter TargetName="Nav" Property="BorderThickness" Value="1" />
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>

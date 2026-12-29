@@ -149,11 +149,22 @@ public class EditorWindowTests
             Assert.Equal(Visibility.Visible, editor.EmptyText.Visibility);
 
             host.LibraryPage.Content = editor;
+            host.SetCaptureStatus("Capturing Path of Exile 2", true);
+            var footer = (DockPanel)host.CaptureStatusText.Parent;
+            (double Height, double Label, double Dot) MeasureFooter()
+            {
+                footer.Measure(new Size(870, double.PositiveInfinity));
+                footer.Arrange(new Rect(0, 0, 870, footer.DesiredSize.Height));
+                return (footer.ActualHeight, host.CaptureStatusText.TranslatePoint(new Point(), footer).Y,
+                    host.RecordingDot.TranslatePoint(new Point(), footer).Y);
+            }
             host.LibraryPage.IsSelected = true;
+            var clipsFooter = MeasureFooter();
             Assert.True(host.LibraryPage.IsSelected);
             editor.Navigate = host.FromEditor;
             host.GeneralPage.IsSelected = true;
             Assert.True(host.GeneralPage.IsSelected);
+            Assert.Equal(clipsFooter, MeasureFooter());
             host.LibraryPage.IsSelected = true;
             Assert.Same(editor, host.Pages.SelectedContent);
             Assert.Null(editor.FindName("PickerManageButton"));
@@ -227,7 +238,7 @@ public class EditorWindowTests
             Assert.Equal("Play", editor.PlayButton.Content);
             Assert.Equal(Visibility.Visible, host.SaveButton.Visibility);
             host.LibraryPage.IsSelected = true;
-            Assert.Equal(Visibility.Collapsed, host.SaveButton.Visibility);
+            Assert.Equal(Visibility.Hidden, host.SaveButton.Visibility);
             Assert.Equal(Visibility.Visible, editor.Editor.Visibility);
             Assert.Same(editor, host.Pages.SelectedContent);
             editor.BeginScrub(120);
