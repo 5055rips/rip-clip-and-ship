@@ -1,4 +1,6 @@
-v0.4.1
+v0.4.2
 
-- Recording now shows the selected replay duration in plain language, such as "30 seconds". Your saved choice stays the same.
-- The game and clip filters, sort menu and Select clips button now line up in the Clips toolbar.
+- The capture status and green dot stay in place when switching between Clips and Settings.
+- Clip context menus and the Assign game submenu use Windows text colors for better contrast.
+- Select clips and Cancel now fit and center in the button. Long game names leave room for the filter arrow and appear in full on hover.
+- Keyboard focus no longer shifts navigation labels or switch controls.
