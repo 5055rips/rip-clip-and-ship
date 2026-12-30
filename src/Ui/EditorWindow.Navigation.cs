@@ -33,7 +33,7 @@ public partial class EditorWindow
     internal Action<EditorDestination>? Navigate { get; set; }
     internal bool EditingClip => Editor.IsVisible && _selection != null;
     private int _defaultLimit;
-    private sealed record Draft(FileStamp Stamp, double Start, double End, double Position, int[] Tracks, int? Limit);
+    private sealed record Draft(FileStamp Stamp, double Start, double End, double Position, int[] Tracks, int? Limit, bool CropBars);
     private readonly Dictionary<string, Draft> _drafts = new(StringComparer.OrdinalIgnoreCase);
 
     private void GoToSettings(object sender, RoutedEventArgs e)
@@ -45,7 +45,7 @@ public partial class EditorWindow
     private void RememberEdit()
     {
         if (_metadata != null && _master.Length > 0 && _duration > 0)
-            _drafts[_master] = new(_openedStamp, _in, _out, _needle, SelectedAudio(), _limitOverride);
+            _drafts[_master] = new(_openedStamp, _in, _out, _needle, SelectedAudio(), _limitOverride, CropBars.IsChecked == true);
     }
 
     private void RestoreEdit()
@@ -59,6 +59,7 @@ public partial class EditorWindow
             foreach (var box in _audio)
                 box.IsChecked = edit.Tracks.Contains((int)box.Tag);
             _limitOverride = edit.Limit;
+            CropBars.IsChecked = edit.CropBars;
         }
         ApplyLimit(_limitOverride ?? _defaultLimit);
     }

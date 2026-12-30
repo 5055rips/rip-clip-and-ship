@@ -115,7 +115,7 @@ public sealed class CaptureSession : IDisposable
 
             try
             {
-                _window = WindowCapture.Start(source.Window, settings.MaxHeight, settings.FrameRate);
+                _window = WindowCapture.Start(source.Window, settings.MaxHeight, settings.FrameRate, settings.Codec);
                 _frames = CreateFeed(ffmpeg, settings, encoder, _window);
                 LastError = null;
                 StartEncoder(ffmpeg, settings, encoder, microphone, source, _window, _frames);
@@ -148,7 +148,7 @@ public sealed class CaptureSession : IDisposable
         {
             try
             {
-                int bits = checked(Bitrate.MbpsForHeight(settings, window.Height) * 1_000_000);
+                int bits = checked(Bitrate.MbpsForHeight(settings, window.Height, window.Width) * 1_000_000);
                 direct = window.TryDirect(ffmpeg, bits, out plan);
             }
             catch (Exception ex)
@@ -211,7 +211,7 @@ public sealed class CaptureSession : IDisposable
             titles.Add("Discord");
         AudioTitles = titles;
         var av1 = settings.Codec == "AV1";
-        var videoBits = (long)Bitrate.MbpsForHeight(settings, window.Height) * 1_000_000;
+        var videoBits = (long)Bitrate.MbpsForHeight(settings, window.Height, window.Width) * 1_000_000;
         // Include every active input, transport headers and a keyframe burst.
         // Duration is the normal eviction criterion; bytes are a safety limit.
         var payload = Bitrate.BufferBytes(videoBits, settings.BufferSeconds + 1, titles.Count * Bitrate.RecordAudioBits);

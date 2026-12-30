@@ -26,9 +26,9 @@ internal static class ObsConfig
 
         var canvasW = Even(target.Width);
         var canvasH = Even(target.Height);
-        var outputH = settings.MaxHeight > 0 ? Math.Min(canvasH, settings.MaxHeight) : canvasH;
-        outputH = Even(outputH);
-        var outputW = Even((int)Math.Round(canvasW * (outputH / (double)Math.Max(1, canvasH))));
+        if (!FrameSize.TryFit(canvasW, canvasH, settings.MaxHeight, out var outputW, out var outputH,
+                FrameSize.EncoderLimit(settings.Codec)))
+            throw new InvalidOperationException("Could not size the OBS capture.");
         var fps = settings.FrameRate >= 120 ? 120 : settings.FrameRate <= 30 ? 30 : 60;
         var tracks = 1;
         if (!string.IsNullOrWhiteSpace(microphoneId))

@@ -407,11 +407,16 @@ public partial class EditorWindow : System.Windows.Controls.UserControl
         try
         {
             ClipMetadata info;
+            int detected;
             var opening = FileStamp.Read(master);
             await ProbeSlot.WaitAsync(token);
             try
             {
-                info = await Task.Run(() => AudioTracks.Inspect(_ffmpeg, _ffprobe, master), token);
+                (info, detected) = await Task.Run(() =>
+                {
+                    var metadata = AudioTracks.Inspect(_ffmpeg, _ffprobe, master);
+                    return (metadata, SideBars.Detect(_ffmpeg, master, metadata, token));
+                }, token);
             }
             finally
             {
@@ -423,11 +428,15 @@ public partial class EditorWindow : System.Windows.Controls.UserControl
             _sourceBytes = _openedStamp.Bytes;
             _out = _duration = info.Duration;
             _metadata = info;
+            _detectedSide = detected;
+            CropBars.Visibility = detected > 0 ? Visibility.Visible : Visibility.Collapsed;
+            CropBars.IsChecked = detected > 0;
             _scrub.Interval = TimeSpan.FromMilliseconds(_reducedPreview ? 80 : 33);
             _session = new PreviewSession(_ffmpeg, master, info, _encoder == EncoderKind.Nvenc);
             card.Duration.Text = Clock(_duration);
             SetTracks(info.Tracks);
             RestoreEdit();
+            FitPreview();
             DrawTimeline();
             SetEditing(true);
 
@@ -441,9 +450,42 @@ public partial class EditorWindow : System.Windows.Controls.UserControl
         }
     }
 
+    private int _detectedSide;
+    private int SideCrop => CropBars.IsChecked == true ? _detectedSide : 0;
+
+    private void OnCropBars(object sender, RoutedEventArgs e)
+    {
+        DiscardPreparation();
+        StatusText.Text = "";
+        FitPreview();
+        UpdateLabels();
+    }
+
+    private void OnPreviewSize(object sender, SizeChangedEventArgs e) => FitPreview();
+
+    private void FitPreview()
+    {
+        if (Poster == null || CropBars == null) return;
+        var w = Poster.ActualWidth;
+        var h = Poster.ActualHeight;
+        if (SideCrop == 0 || _metadata == null || w <= 0 || h <= 0)
+        {
+            Poster.Clip = null;
+            Poster.RenderTransform = Transform.Identity;
+            return;
+        }
+        // The Image is already uniformly fitted. Zoom only as far as both
+        // edges of the remaining picture can fit, including on wide monitors.
+        var inset = w * SideCrop / _metadata.Width;
+        var visible = w - 2 * inset;
+        Poster.Clip = new RectangleGeometry(new Rect(inset, 0, visible, h));
+        var zoom = Math.Min(PreviewArea.ActualWidth / visible, PreviewArea.ActualHeight / h);
+        Poster.RenderTransform = new ScaleTransform(zoom, zoom);
+    }
+
     private void SetEditing(bool enabled)
     {
-        TimeRow.IsEnabled = PreviousFrame.IsEnabled = NextFrame.IsEnabled = ResetTrim.IsEnabled = enabled;
+        CropBars.IsEnabled = TimeRow.IsEnabled = PreviousFrame.IsEnabled = NextFrame.IsEnabled = ResetTrim.IsEnabled = enabled;
         Timeline.IsEnabled = AudioPanel.IsEnabled = SizeControls.IsEnabled = CopyButton.IsEnabled = enabled;
         if (enabled)
             UpdateLabels();
@@ -487,6 +529,9 @@ public partial class EditorWindow : System.Windows.Controls.UserControl
         DiscardPreparation();
         SetPaused();
         _metadata = null;
+        _detectedSide = 0;
+        CropBars.Visibility = Visibility.Collapsed;
+        FitPreview();
         if (_session is { } previous)
         {
             _session = null;
@@ -917,7 +962,7 @@ public partial class EditorWindow : System.Windows.Controls.UserControl
         var cap = _limitMb * 1024L * 1024;
         var hasAudio = !_tracksKnown || _audio.Any(box => box.IsChecked == true);
         AudioLabel.Text = hasAudio ? "Audio" : "Silent clip";
-        if (DiscordEstimate.Calculate(_metadata, piece, length, full, cap, _codec, hasAudio) is not { } estimate)
+        if (DiscordEstimate.Calculate(_metadata, piece, length, full, cap, _codec, hasAudio, SideCrop) is not { } estimate)
         {
             ShowLimitError("This selection won’t fit. Shorten the clip or raise the upload limit.");
             return;
@@ -1011,7 +1056,7 @@ public partial class EditorWindow : System.Windows.Controls.UserControl
         var request = new DiscordRequest(_master, _openedStamp, _duration, _in, _out, _codec,
             _limitMb * 1024L * 1024, SelectionBytes(_out - _in),
             tracks == null ? null : string.Join(',', tracks),
-            DiscordRequest.Unchanged(_metadata!, _codec, tracks), _metadata!.CanDecodeOnGpu);
+            DiscordRequest.Unchanged(_metadata!, _codec, tracks), _metadata!.CanDecodeOnGpu, SideCrop);
         if (_discord != null && _discord.Request == request && _discord.Reusable) return _discord;
         DiscardPreparation();
         return _discord = new DiscordPreparation(request, _ffmpeg, _encoder,

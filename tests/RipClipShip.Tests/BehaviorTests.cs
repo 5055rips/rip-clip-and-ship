@@ -50,11 +50,11 @@ public class BitrateTests
         Assert.Contains("AV1", picture);
         Assert.Contains("3440×1440 at 6 Mbps", picture);
         var wide = Bitrate.Picture("High", "H.264", "Native", 120, 5120, 1440, 300, false);
-        Assert.Contains("5120×1440 at 41 Mbps", wide);
+        Assert.Contains("4096×1152 at 41 Mbps", wide);
         Assert.Contains("compressed video and audio", wide);
         Assert.Contains("32:9", wide);
         Assert.Equal("16:9", Bitrate.Aspect(1920, 1080));
-        Assert.Contains("3840×1080 at 20 Mbps", Bitrate.Picture("High", "H.264", "1080p", 60, 5120, 1440, 300, false));
+        Assert.Contains("3840×1080 at 32 Mbps", Bitrate.Picture("High", "H.264", "1080p", 60, 5120, 1440, 300, false));
         Assert.Equal(7, Bitrate.Av1Mbps(12));
         Assert.Equal(12, Bitrate.Av1Mbps(20));
         var guide = Bitrate.Choices("Medium", "AV1", "1080p", 60, av1Available: true);
@@ -286,6 +286,18 @@ public class StudioBlackTests
 
 public class FrameSizeTests
 {
+    [Theory]
+    [InlineData(5120, 1440, 0, "H.264", 4096, 1152)]
+    [InlineData(7680, 2160, 1440, "H.264", 4096, 1152)]
+    [InlineData(5120, 1440, 1080, "H.264", 3840, 1080)]
+    [InlineData(5120, 1440, 0, "AV1", 5120, 1440)]
+    [InlineData(3440, 1440, 0, "H.264", 3440, 1440)]
+    public void CaptureFitsBothEncoderAndUserLimits(int w, int h, int cap, string codec, int ew, int eh)
+    {
+        Assert.True(FrameSize.TryFit(w, h, cap, out var width, out var height, FrameSize.EncoderLimit(codec)));
+        Assert.Equal((ew, eh), (width, height));
+    }
+
     [Theory]
     [InlineData(2560, 1440, 1080, 1920, 1080)]
     [InlineData(1920, 1080, 1080, 1920, 1080)]

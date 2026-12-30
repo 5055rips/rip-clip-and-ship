@@ -189,12 +189,93 @@ public class DiscordExportTests
         Assert.Equal("h264_amf", Option(args, "-c:v"));
         var filter = Option(args, "-vf");
         Assert.Contains("min(source_fps,30)", filter);
-        Assert.Contains("min(iw,960)", filter);
-        Assert.Contains("min(ih,540)", filter);
-        Assert.Contains("force_original_aspect_ratio=decrease:force_divisible_by=2", filter);
+        Assert.Contains("sqrt(518400/(iw*ih))", filter);
+        Assert.Contains("min(1,min(540/ih", filter);
+        Assert.Contains("4096/iw", filter);
         Assert.Equal((720, 60), Bitrate.DiscordPicture(3_500_000, av1: false));
         Assert.Equal((1080, 60), Bitrate.DiscordPicture(3_600_000, av1: true));
         Assert.DoesNotContain("-vf", CaptureArguments.Fit("in", "out", EncoderKind.Qsv, 20_000_000));
+    }
+
+    [Fact]
+    public void SuperUltrawideTrimMatchesEstimateAndKeepsFifteenSeconds()
+    {
+        const long mb = 1024 * 1024;
+        var source = new ClipMetadata(90.218, "h264", [], 3840, 1080, 60);
+        var estimate = DiscordEstimate.Calculate(source, 32 * mb, 15, false, 20 * mb, "H.264", true)!.Value;
+        Assert.Equal((2716, 764), (estimate.Width, estimate.Height));
+        var args = CaptureArguments.Fit("in", "out", EncoderKind.Nvenc, estimate.VideoBits, [0], 30, 45);
+        Assert.Equal("30.000", Option(args, "-ss"));
+        Assert.Equal("15.000", Option(args, "-t"));
+
+        // Run the actual scaler without requiring an NVIDIA device.
+        var ff = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
+        if (!File.Exists(ff)) return;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var output = Path.Combine(folder.FullName, "test.mp4");
+            FfmpegRun.Run(ff, ["-v", "error", "-f", "lavfi", "-i", "color=size=3840x1080:rate=2:duration=15",
+                "-vf", Option(args, "-vf"), "-c:v", "mpeg4", output]);
+            var info = AudioTracks.Inspect(ff, FfmpegLocator.ProbeBeside(ff), output);
+            Assert.Equal((estimate.Width, estimate.Height), (info.Width, info.Height));
+            Assert.Equal(15, info.Duration, 2);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(624, 624, 624)]
+    [InlineData(0, 0, 0)]
+    [InlineData(624, 0, 0)]
+    [InlineData(624, 702, 0)]
+    [InlineData(1920, 1920, 0)]
+    public void OnlySymmetricBlackEdgesAreRemoved(int left, int right, int expected)
+    {
+        const int width = 3840;
+        var sample = new byte[width * SideBars.Rows];
+        for (int y = 0; y < SideBars.Rows; y++)
+            Array.Fill(sample, (byte)80, y * width + left, width - left - right);
+        sample[1] = 255;
+        Assert.Equal(expected, SideBars.Measure(sample, width));
+    }
+
+    [Fact]
+    public void CroppedVideoCannotBypassFiltersEvenWhenItFits()
+    {
+        var args = CaptureArguments.Fit("in", "out", EncoderKind.Nvenc, 25_000_000,
+            copyVideo: true, gpuDecode: true, sideCrop: 624);
+        Assert.Equal("crop=iw-1248:ih:624:0", Option(args, "-vf"));
+        Assert.Equal("h264_nvenc", Option(args, "-c:v"));
+        Assert.DoesNotContain("-hwaccel", args);
+        var request = new DiscordRequest("in", new FileStamp(100, 1), 15, 0, 15,
+            "H.264", 200, 100, null, true, SideCrop: 624);
+        Assert.False(request.Direct);
+    }
+
+    [Fact]
+    public void SideBarsAreMeasuredBeforeScalingAndNeverUpscaled()
+    {
+        var ff = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
+        if (!File.Exists(ff)) return;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(folder.FullName, "wide.mp4");
+            var output = Path.Combine(folder.FullName, "crop.mp4");
+            FfmpegRun.Run(ff, ["-v", "error", "-f", "lavfi", "-i", "color=white:size=1296x540:rate=5:duration=3",
+                "-vf", "pad=1920:540:312:0:black", "-c:v", "mpeg4", file]);
+            var probe = FfmpegLocator.ProbeBeside(ff);
+            var info = AudioTracks.Inspect(ff, probe, file);
+            var edge = SideBars.Detect(ff, file, info, default);
+            Assert.Equal(312, edge);
+            var args = CaptureArguments.Fit(file, output, EncoderKind.Nvenc, 10_000_000, sideCrop: edge);
+            FfmpegRun.Run(ff, ["-v", "error", "-i", file, "-vf", Option(args, "-vf"), "-c:v", "mpeg4", output]);
+            var cropped = AudioTracks.Inspect(ff, probe, output);
+            Assert.Equal((1296, 540), (cropped.Width, cropped.Height));
+            Assert.Equal(3, cropped.Duration, 2);
+        }
+        finally { folder.Delete(true); }
     }
 
     private static string Option(IReadOnlyList<string> args, string name)

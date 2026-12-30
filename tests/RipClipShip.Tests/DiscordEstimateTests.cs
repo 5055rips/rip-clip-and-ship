@@ -11,11 +11,11 @@ public class DiscordEstimateTests
 
     [Theory]
     [InlineData(30, 3440, 1440, 60, 12734, "Excellent")]
-    [InlineData(60, 1920, 804, 60, 6303, "High")]
-    [InlineData(96.516, 1920, 804, 60, 3870, "Moderate")]
-    [InlineData(120, 1280, 536, 60, 3087, "Moderate")]
-    [InlineData(180, 1280, 536, 60, 2015, "Low")]
-    [InlineData(300, 960, 402, 30, 1158, "VeryLow")]
+    [InlineData(60, 2226, 932, 60, 6303, "High")]
+    [InlineData(96.516, 2226, 932, 60, 3870, "Moderate")]
+    [InlineData(120, 1484, 622, 60, 3087, "Moderate")]
+    [InlineData(180, 1484, 622, 60, 2015, "Low")]
+    [InlineData(300, 1112, 466, 30, 1158, "VeryLow")]
     public void SameLimitShowsChangesInBitrateAndQuality(double seconds, int width, int height, int fps, int kbps, string quality)
     {
         var estimate = DiscordEstimate.Calculate(Wide, (long)(seconds * 2 * MB), seconds, seconds == 300, 50 * MB, "AV1", true);
@@ -61,10 +61,10 @@ public class DiscordEstimateTests
     {
         var h264 = DiscordEstimate.Calculate(Wide, 199 * MB, 96.516, false, 50 * MB, "H.264", true);
         Assert.NotNull(h264);
-        Assert.Equal((1280, 536), (h264.Value.Width, h264.Value.Height));
+        Assert.Equal((1484, 622), (h264.Value.Width, h264.Value.Height));
         var portrait = Wide with { Width = 1080, Height = 1920 };
         var rotated = DiscordEstimate.Calculate(portrait, 199 * MB, 96.516, false, 50 * MB, "H.264", true);
         Assert.NotNull(rotated);
-        Assert.Equal((404, 720), (rotated.Value.Width, rotated.Value.Height));
+        Assert.Equal((406, 720), (rotated.Value.Width, rotated.Value.Height));
     }
 }

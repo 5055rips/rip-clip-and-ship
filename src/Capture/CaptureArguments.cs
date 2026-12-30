@@ -16,7 +16,7 @@ public static class CaptureArguments
         if (direct && (settings.Codec != "H.264" || encoder != EncoderKind.Nvenc))
             throw new ArgumentException("Direct encoding requires H.264 NVENC.");
         var fps = settings.FrameRate;
-        var kbps = Bitrate.MbpsForHeight(settings, height) * 1000;
+        var kbps = Bitrate.MbpsForHeight(settings, height, width) * 1000;
         // One raw frame is larger than a tiny probe. FFmpeg then misses the frame
         // rate and the encoder budgets bits as if the clip were a million fps.
         var probe = direct ? 262144 : Math.Max(1, width) * Math.Max(1, height) * 3 / 2 * 8 + 65536;
@@ -213,7 +213,7 @@ public static class CaptureArguments
         double startSeconds = 0,
         double endSeconds = 0,
         string codec = "H.264",
-        bool copyVideo = false, bool verifiedCut = false, bool gpuDecode = false)
+        bool copyVideo = false, bool verifiedCut = false, bool gpuDecode = false, int sideCrop = 0)
     {
         var args = new List<string>
         {
@@ -222,8 +222,8 @@ public static class CaptureArguments
         // The full-size path needs no CPU filters. Keep scaled exports on the
         // existing quality preset, and never initialize a decoder for stream copy.
         // A partial stream copy needs an independently verified random-access point.
-        copyVideo &= verifiedCut || (startSeconds == 0 && endSeconds == 0);
-        var fast = !copyVideo && encoder != EncoderKind.None &&
+        copyVideo &= sideCrop == 0 && (verifiedCut || (startSeconds == 0 && endSeconds == 0));
+        var fast = sideCrop == 0 && !copyVideo && encoder != EncoderKind.None &&
             Bitrate.DiscordPicture(videoBitsPerSecond, codec == "AV1").MaxHeight == 0;
         gpuDecode &= fast;
         if (gpuDecode)
@@ -263,16 +263,20 @@ public static class CaptureArguments
         else
         {
             var av1 = codec == "AV1";
+            var crop = $"crop=iw-{2 * sideCrop}:ih:{sideCrop}:0";
             var (height, fps) = Bitrate.DiscordPicture(videoBitsPerSecond, av1);
             if (height > 0)
             {
-                // Limit both axes for ultrawide gameplay. Drop excess frames before
-                // scaling, and never raise the cadence of an already slower recording.
-                var width = height * 16 / 9;
+                // Keep the tier's pixel budget on ultrawides. Match DiscordEstimate.FitPicture.
+                var pixels = height * 16 / 9 * height;
+                var scale = $"min(1,min({height}/ih,min({FrameSize.EncoderLimit(codec)}/iw,sqrt({pixels}/(iw*ih)))))";
+                string Dimension(string axis) => $"max(2,2*round({axis}*{scale}/2))";
                 args.Add("-vf");
                 args.Add($"fps='if(gt(source_fps,0),min(source_fps,{fps}),{fps})'," +
-                    $"scale=w='min(iw,{width})':h='min(ih,{height})':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos");
+                    (sideCrop > 0 ? crop + "," : "") +
+                    $"scale=w='{Dimension("iw")}':h='{Dimension("ih")}':flags=lanczos");
             }
+            else if (sideCrop > 0) args.AddRange(["-vf", crop]);
             args.AddRange(VideoEncoder(encoder, Math.Max(Bitrate.MinimumVideoBits, videoBitsPerSecond) / 1000, discord: true, av1, fast));
             args.AddRange(ColorMetadata(av1));
             if (!gpuDecode) args.AddRange(["-pix_fmt", encoder == EncoderKind.Qsv ? "nv12" : "yuv420p"]);

@@ -77,12 +77,12 @@ public sealed partial class WindowCapture : IDisposable
         _scratch = [];
     }
 
-    public static WindowCapture Start(IntPtr hwnd, int maxHeight, int fps = 60)
+    public static WindowCapture Start(IntPtr hwnd, int maxHeight, int fps = 60, string codec = "H.264")
     {
         if (hwnd == IntPtr.Zero)
             throw new InvalidOperationException("The game window is not open.");
         return StartWindow(hwnd, maxHeight, fps,
-            Environment.GetEnvironmentVariable("RIPCLIPSHIP_ASYNC_READBACK") == "1");
+            Environment.GetEnvironmentVariable("RIPCLIPSHIP_ASYNC_READBACK") == "1", codec);
     }
 
     // Explicit display diagnostic only. No HWND or route from game capture.
@@ -120,13 +120,13 @@ public sealed partial class WindowCapture : IDisposable
         }
     }
 
-    internal static WindowCapture StartWindow(IntPtr hwnd, int maxHeight, int fps, bool pipeline)
+    internal static WindowCapture StartWindow(IntPtr hwnd, int maxHeight, int fps, bool pipeline, string codec = "H.264")
     {
         var item = CreateItem(hwnd);
         var size = item.Size;
         if (size.Width < 64 || size.Height < 64)
             throw new InvalidOperationException("The game window is not ready.");
-        if (!FrameSize.TryFit(size.Width, size.Height, maxHeight, out var width, out var height))
+        if (!FrameSize.TryFit(size.Width, size.Height, maxHeight, out var width, out var height, FrameSize.EncoderLimit(codec)))
             throw new InvalidOperationException("Could not size the capture.");
 
         var capture = new WindowCapture(width, height, fps);

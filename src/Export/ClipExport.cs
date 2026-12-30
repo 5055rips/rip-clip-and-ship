@@ -76,7 +76,7 @@ public static class ClipExport
         return dest;
     }
 
-    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0, double sourceDurationSeconds = 0, CancellationToken cancel = default, Action<int, int>? progress = null, bool gpuDecode = false, Action<string>? diagnostics = null)
+    public static string Fit(string ffmpeg, EncoderKind encoder, string source, string dest, long targetBytes, double durationSeconds, IReadOnlyList<int>? audioTracks = null, double startSeconds = 0, double endSeconds = 0, string codec = "H.264", long selectionBytes = 0, double sourceDurationSeconds = 0, CancellationToken cancel = default, Action<int, int>? progress = null, bool gpuDecode = false, Action<string>? diagnostics = null, int sideCrop = 0)
     {
         cancel.ThrowIfCancellationRequested();
         const string tooLarge = "This clip won't fit the Discord limit. Shorten the selection or raise the size limit.";
@@ -90,7 +90,7 @@ public static class ClipExport
         dest = Path.GetFullPath(dest);
         var full = startSeconds == 0 && (endSeconds == 0 || (sourceDurationSeconds > 0 && endSeconds >= sourceDurationSeconds));
         var master = new FileInfo(source);
-        var copyVideo = full && master.Exists && master.Length <= targetBytes && CompatibleVideo(ffmpeg, source, codec);
+        var copyVideo = sideCrop == 0 && full && master.Exists && master.Length <= targetBytes && CompatibleVideo(ffmpeg, source, codec);
         var seconds = endSeconds > 0 ? endSeconds - startSeconds : durationSeconds;
         var (canEncode, bits, audioBits) = Bitrate.DiscordBudget(targetBytes, selectionBytes, seconds, audioTracks is not { Count: 0 });
         if (!copyVideo && !canEncode)
@@ -104,7 +104,7 @@ public static class ClipExport
         using (File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
         try
         {
-            if (!full && endSeconds > startSeconds && selectionBytes > 0 && selectionBytes <= targetBytes &&
+            if (sideCrop == 0 && !full && endSeconds > startSeconds && selectionBytes > 0 && selectionBytes <= targetBytes &&
                 CompatibleVideo(ffmpeg, source, codec) &&
                 DiscordTrim.TryCopy(ffmpeg, source, temp, encoder, audioTracks, startSeconds, endSeconds, targetBytes, cancel))
                 return PublishExport(temp, dest);
@@ -124,11 +124,11 @@ public static class ClipExport
                 Action<long>? report = progress == null ? null : us => progress(pass, (int)Math.Clamp(us / (seconds * 10_000), 0, 99));
                 var requestedGpu = gpuDecode;
                 gpuDecode = RunEncodePass(gpuDecode, cancel,
-                    enabled => CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec, gpuDecode: enabled),
+                    enabled => CaptureArguments.Fit(source, temp, encoder, bits, audioTracks, startSeconds, endSeconds, codec, gpuDecode: enabled, sideCrop: sideCrop),
                     args =>
                     {
                         var hardware = args.Contains("-hwaccel");
-                        if (requestedGpu && !hardware && Bitrate.DiscordPicture(bits, codec == "AV1").MaxHeight == 0 &&
+                        if (sideCrop == 0 && requestedGpu && !hardware && Bitrate.DiscordPicture(bits, codec == "AV1").MaxHeight == 0 &&
                             encoder != EncoderKind.None)
                             usedFallback = true;
                         diagnostics?.Invoke(DescribeExport(encoder, codec, hardware, usedFallback));

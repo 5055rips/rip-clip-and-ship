@@ -10,10 +10,10 @@ internal readonly record struct FileStamp(long Bytes, long Modified)
 }
 
 internal sealed record DiscordRequest(string Source, FileStamp Stamp, double Duration, double Start, double End,
-    string Codec, long Cap, long Piece, string? Audio, bool PlainMp4, bool CanDecodeOnGpu = false)
+    string Codec, long Cap, long Piece, string? Audio, bool PlainMp4, bool CanDecodeOnGpu = false, int SideCrop = 0)
 {
     internal bool Whole => Start == 0 && End == Duration;
-    internal bool Direct => Whole && PlainMp4 && Stamp.Bytes > 0 && Stamp.Bytes <= Cap;
+    internal bool Direct => SideCrop == 0 && Whole && PlainMp4 && Stamp.Bytes > 0 && Stamp.Bytes <= Cap;
     internal int[]? Tracks => Audio?.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();
 
     internal static bool Unchanged(ClipMetadata info, string codec, int[]? tracks) =>
@@ -91,7 +91,7 @@ internal sealed class DiscordPreparation(DiscordRequest request, string ffmpeg, 
                     path = ClipExport.Fit(ffmpeg, encoder, request.Source, _stage, request.Cap,
                         request.End - request.Start, request.Tracks, request.Start, request.End,
                         request.Codec, request.Piece, request.Duration, token, Report, request.CanDecodeOnGpu,
-                        details => ExportDetails = details);
+                        details => ExportDetails = details, request.SideCrop);
                 }
                 catch (FfmpegException ex) when (Attempts > 0 && !token.IsCancellationRequested)
                 {

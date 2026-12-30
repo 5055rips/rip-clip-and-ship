@@ -7,10 +7,10 @@ internal enum ExportQuality { VeryLow = 1, Low, Moderate, High, Excellent, Origi
 internal readonly record struct DiscordEstimate(int Width, int Height, double Fps, long VideoBits, ExportQuality Quality)
 {
     internal static DiscordEstimate? Calculate(ClipMetadata source, long selectionBytes, double seconds,
-        bool fullClip, long capBytes, string codec, bool hasAudio)
+        bool fullClip, long capBytes, string codec, bool hasAudio, int sideCrop = 0)
     {
         var compatible = codec == "AV1" ? source.IsAv1 : source.VideoCodec == "h264";
-        if (fullClip && compatible && selectionBytes > 0 && selectionBytes <= capBytes)
+        if (sideCrop == 0 && fullClip && compatible && selectionBytes > 0 && selectionBytes <= capBytes)
             return new(source.Width, source.Height, source.FrameRate, source.VideoBits, ExportQuality.Original);
 
         var (canEncode, bits, _) = Bitrate.DiscordBudget(capBytes, selectionBytes, seconds, hasAudio);
@@ -19,20 +19,21 @@ internal readonly record struct DiscordEstimate(int Width, int Height, double Fp
 
         var av1 = codec == "AV1";
         var (maxHeight, maxFps) = Bitrate.DiscordPicture(bits, av1);
-        var (width, height) = FitPicture(source.Width, source.Height, maxHeight);
+        var (width, height) = FitPicture(source.Width - 2 * sideCrop, source.Height, maxHeight, FrameSize.EncoderLimit(codec));
         var fps = maxFps == 0 ? source.FrameRate : source.FrameRate > 0 ? Math.Min(source.FrameRate, maxFps) : maxFps;
         var quality = EstimateQuality(Bitrate.EquivalentH264Bits(bits, av1), width, height, fps, source);
         return new(width, height, fps, bits, quality);
     }
 
-    private static (int Width, int Height) FitPicture(int width, int height, int maxHeight)
+    private static (int Width, int Height) FitPicture(int width, int height, int maxHeight, int limit)
     {
         if (maxHeight == 0 || width <= 0 || height <= 0)
             return (width, height);
 
-        // Match FFmpeg's force_original_aspect_ratio=decrease, then force_divisible_by=2.
-        var scale = Math.Min(1, Math.Min((maxHeight * 16 / 9) / (double)width, maxHeight / (double)height));
-        int Even(int pixels) => Math.Max(2, (int)Math.Round(pixels * scale, MidpointRounding.AwayFromZero) & ~1);
+        var pixels = maxHeight * 16 / 9 * maxHeight;
+        var scale = Math.Min(1, Math.Min((double)maxHeight / height,
+            Math.Min((double)limit / width, Math.Sqrt(pixels / ((double)width * height)))));
+        int Even(int edge) => Math.Max(2, 2 * (int)Math.Round(edge * scale / 2, MidpointRounding.AwayFromZero));
         return (Even(width), Even(height));
     }
 

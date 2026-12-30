@@ -108,12 +108,16 @@ public static class Bitrate
         return cap <= 0 ? screen : Math.Min(cap, screen);
     }
 
-    public static int MbpsForHeight(AppSettings settings, int encodedHeight) =>
+    // Match a wide frame to the 16:9 preset with comparable pixel count.
+    private static string RecordingTier(int width, int height) =>
+        TierForHeight(Math.Max(height, (int)Math.Sqrt((double)width * height * 9 / 16)));
+
+    public static int MbpsForHeight(AppSettings settings, int encodedHeight, int width = 0) =>
         new AppSettings
         {
             Quality = settings.Quality,
             Codec = settings.Codec,
-            Resolution = TierForHeight(encodedHeight),
+            Resolution = RecordingTier(width, encodedHeight),
             FrameRate = settings.FrameRate,
         }.EffectiveMbps;
 
@@ -190,8 +194,8 @@ public static class Bitrate
         };
         var fps = frameRate >= 120 ? 120 : frameRate <= 30 ? 30 : 60;
         var seconds = Math.Clamp(bufferSeconds, 30, 300);
-        FrameSize.TryFit(screenWidth, screenHeight, AskedHeight(resolution), out var width, out var height);
-        var tier = obs ? resolution : TierForHeight(height);
+        FrameSize.TryFit(screenWidth, screenHeight, AskedHeight(resolution), out var width, out var height, FrameSize.EncoderLimit(codec));
+        var tier = obs ? resolution : RecordingTier(width, height);
         var rate = Rate(quality, codec, tier, frameRate);
         var bits = rate * 1_000_000L;
         var audio = Math.Clamp(tracks, 1, 3) * RecordAudioBits;
@@ -200,8 +204,8 @@ public static class Bitrate
         var line = $"{quality} at {label}, {codec}, {fps} fps. Estimated output for {screenWidth}×{screenHeight}: {width}×{height} at {rate} Mbps ({Aspect(width, height)}).";
         line += $"\nAbout {minute} per minute saved. A full {seconds} second replay holds about {replay} of compressed video and audio.";
         line += " Total RAM use is higher during capture and editing.";
-        if (codec == "H.264" && width > 4096)
-            line += " Some H.264 encoders may need a lower resolution. Try 1080p if recording fails.";
+        if (codec == "H.264" && screenWidth > width && width == FrameSize.EncoderLimit(codec))
+            line += " Scaled to fit the H.264 encoder limit.";
         return line;
     }
 

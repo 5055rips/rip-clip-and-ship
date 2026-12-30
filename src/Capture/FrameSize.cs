@@ -73,13 +73,21 @@ public static class FrameSize
         public int dmDisplayFrequency;
     }
 
-    public static bool TryFit(int screenWidth, int screenHeight, int maxHeight, out int width, out int height)
+    internal static int EncoderLimit(string codec) => codec == "AV1" ? 8192 : 4096;
+
+    public static bool TryFit(int screenWidth, int screenHeight, int maxHeight, out int width, out int height, int limit = int.MaxValue)
     {
         width = screenWidth;
         height = screenHeight;
         if (screenWidth < 2 || screenHeight < 2)
             return false;
-        if (maxHeight > 0 && height > maxHeight)
+        maxHeight = maxHeight > 0 ? Math.Min(limit, maxHeight) : limit;
+        if (width > limit && (long)limit * height <= (long)maxHeight * width)
+        {
+            height = (int)((long)height * limit / width);
+            width = limit;
+        }
+        else if (height > maxHeight)
         {
             width = screenWidth * maxHeight / screenHeight;
             height = maxHeight;
