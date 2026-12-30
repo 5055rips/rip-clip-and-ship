@@ -31,7 +31,7 @@
 
 **Prefer to edit later?** In **Settings → General**, turn off **Open the clip editor automatically**. Hotkey and death clips still save. Choose **Clips** in the tray menu when you're ready.
 
-**Updates** are checked on launch and every six hours. An orange dot on the tray icon means a release is available. Choose **Review update** to see the version and decide whether to install it. **Later** hides that release for 24 hours.
+**Updates** are checked silently on launch and every six hours. Only a manual check or review can show an update notification or dialog. An orange dot on the tray icon means a release is available. Choose **Review update** to see the version and decide whether to install it. **Later** hides that release for 24 hours.
 
 **Editing on a busy GPU?** In Settings > General, enable **Use a lower-resolution preview** to cap the editor at 960 x 540. This does not change recordings or exports. On compatible NVIDIA systems the editor keeps a video decoder open across seeks. If unavailable, it uses the existing FFmpeg preview.
 

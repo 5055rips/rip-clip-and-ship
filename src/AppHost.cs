@@ -36,19 +36,6 @@ public sealed class AppHost : IDisposable
     private readonly TrayUpdateFeedback _trayFeedback = new();
     private bool _updateOpen;
     private UpdateReminder? _shownUpdate;
-    private bool _releaseChecked;
-    private string? _balloonRelease;
-
-    private void NotifyAvailableUpdate()
-    {
-        if (!_releaseChecked || _shownUpdate is not { Notified: false } reminder ||
-            _tray == null || _closing || _updateOpen || _open != null || _save.Active ||
-            _games?.IsInFront() == true) return;
-        _balloonRelease = reminder.Version;
-        _tray.ShowBalloonTip(10000, StackInfo.Product, $"Version {reminder.Version} is available. Click to review the update.", Forms.ToolTipIcon.Info);
-        _shownUpdate = _settings.Reminder = reminder with { Notified = true };
-        SaveStatus();
-    }
     private bool _focused;
     private bool _exitAfterSave;
     private Forms.ToolStripItem? _updateItem;
@@ -276,12 +263,6 @@ public sealed class AppHost : IDisposable
             Text = StackInfo.Product,
             Visible = true,
             ContextMenuStrip = menu,
-        };
-        _tray.BalloonTipClicked += (_, _) =>
-        {
-            if (_balloonRelease != null && _balloonRelease == _shownUpdate?.Version && !_closing)
-                _ = CheckForUpdate(UpdateSourceUi.Tray);
-            _balloonRelease = null;
         };
         _tray.MouseClick += (_, e) =>
         {
@@ -516,7 +497,6 @@ public sealed class AppHost : IDisposable
         // Return control to the shell so the tray menu closes before the notification.
         System.Windows.Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
-            _balloonRelease = null;
             if (!_closing)
                 _tray?.ShowBalloonTip(8000, StackInfo.Product, message,
                     error ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
@@ -570,14 +550,13 @@ public sealed class AppHost : IDisposable
             _updateTimer.Interval = UpdateCheck.Interval;
             _updateTimer.Start();
             _settings.Reminder = UpdateReminder.FromRelease(info, StackInfo.Version, _settings.Reminder);
-            _releaseChecked = true;
             manual |= _trayFeedback.Pending;
             viewRequested |= _trayFeedback.ReviewRequested;
             if (manual && _settings.Reminder is { } available)
             {
                 // An explicit check can reveal a previously snoozed release.
                 _settings.IgnoredUpdate = "";
-                _settings.Reminder = available with { SnoozedUntilUtc = null, Notified = true };
+                _settings.Reminder = available with { SnoozedUntilUtc = null };
             }
             SaveStatus();
             RefreshReminder();
@@ -1173,7 +1152,6 @@ public sealed class AppHost : IDisposable
         if (_tray == null)
             return;
         RefreshReminder();
-        NotifyAvailableUpdate();
         RevealEditor();
         if (_exitReplay?.Available(Environment.TickCount64) == false ||
             (_finishingObs && _exitReplay != null && (_games?.RunningId(requireWindow: true) ?? 0) != 0))
@@ -1264,7 +1242,6 @@ public sealed class AppHost : IDisposable
     {
         var show = new Action(() =>
         {
-            _balloonRelease = null;
             _tray?.ShowBalloonTip(3000, StackInfo.Product, text, Forms.ToolTipIcon.None);
         });
         var app = System.Windows.Application.Current;

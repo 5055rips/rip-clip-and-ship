@@ -748,11 +748,7 @@ public class UpdateTests
         };
         var settings = new AppSettings { Reminder = UpdateReminder.FromRelease(Release("1.1"), "1.0", null)!.Snooze(now) };
         var json = System.Text.Json.JsonSerializer.Serialize(settings);
-        var saved = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json)!.Reminder;
-        var notified = saved! with { Notified = true };
-        Assert.True(UpdateReminder.FromRelease(Release("1.1"), "1.0", notified)!.Notified);
-        Assert.False(UpdateReminder.FromRelease(Release("1.2"), "1.0", notified)!.Notified);
-        Assert.False(notified.Snooze(now).Notified);
+        var saved = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json.Replace("\"Reminder\":{", "\"Reminder\":{\"Notified\":true,"))!.Reminder;
         var same = UpdateReminder.FromRelease(Release("1.1"), "1.0", saved)!;
         Assert.Equal("Short summary.", same.Summary);
         Assert.False(same.Visible("1.0", "", now.AddHours(24).AddSeconds(-1)));
