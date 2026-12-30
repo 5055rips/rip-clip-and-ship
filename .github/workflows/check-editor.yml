@@ -2,6 +2,7 @@ name: Check editor and Windows startup
 on:
   push:
     paths:
+      - 'tools/fetch-ffmpeg.ps1'
       - 'src/DesktopShortcut.cs'
       - 'src/Ui/EditorWindow*'
       - 'src/Ui/SettingsWindow.xaml.cs'
