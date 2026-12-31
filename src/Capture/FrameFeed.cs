@@ -39,7 +39,7 @@ public sealed partial class FrameFeed : IDisposable
         _capture = capture;
         _fps = Math.Clamp(fps, 1, 240);
         Direct = encoder != null;
-        _mux = new NutMux(capture.Width, capture.Height, _fps, Direct);
+        _mux = new NutMux(capture.Width, capture.Height, _fps, encoder is { Av1: false }, encoder is { Av1: true } ? encoder.Header : null);
         var delay = Math.Clamp(_fps * WindowCapture.JitterMilliseconds / 1000, 3, 30);
         // The first tick of the delay belongs to the asynchronous GPU readback.
         _slots = new byte[Direct ? 0 : delay - 1][];
@@ -99,7 +99,16 @@ public sealed partial class FrameFeed : IDisposable
             bool fromCapture = false;
             var writer = new Thread(() =>
             {
-                try { backlog.Drain((bytes, time) => _mux.WriteFrame(_pipe, bytes, time)); }
+                try
+                {
+                    backlog.Drain((bytes, time) =>
+                    {
+                        Health?.Pipeline.Age.Add(Math.Max(0, ElapsedSeconds * 1000 - time / 1000d), 1000d / _fps);
+                        var startWrite = Stopwatch.GetTimestamp();
+                        _mux.WriteFrame(_pipe, bytes, time);
+                        Health?.Pipeline.Pipe.Add(Stopwatch.GetElapsedTime(startWrite).TotalMilliseconds, 1000d / _fps);
+                    });
+                }
                 catch (Exception) { _cancel.Cancel(); } // Broken pipe or shutdown wakes a blocked producer.
             }) { IsBackground = true, Name = "RipClipShip encoder input" };
             writer.Start();
@@ -116,7 +125,9 @@ public sealed partial class FrameFeed : IDisposable
                     (picture, _slots[slot]) = (_slots[slot], picture ?? backlog.RentSlot());
                     fromCapture = true;
                 }
+                var sampleAt = Stopwatch.GetTimestamp();
                 changed[slot] = _capture.TryTakeFrame(ref _slots[slot], out var requested);
+                Health?.Pipeline.Sample.Add(Stopwatch.GetElapsedTime(sampleAt).TotalMilliseconds, 1000d / _fps);
                 seen |= changed[slot] || requested;
                 slot = (slot + 1) % _slots.Length;
 
@@ -145,7 +156,7 @@ public sealed partial class FrameFeed : IDisposable
                 var pts = Math.Max(lastPts + 1, (now - start) * 1_000_000 / Stopwatch.Frequency);
                 var depth = backlog.Post(picture, pts);
                 picture = null;
-                Health?.Record(pts, fromCapture, (int)Stopwatch.GetElapsedTime(now).TotalMilliseconds, depth);
+                Health?.Record(pts, fromCapture, (int)Stopwatch.GetElapsedTime(now).TotalMilliseconds, depth, backlog.Dropped);
                 fromCapture = false;
                 lastPts = pts;
 

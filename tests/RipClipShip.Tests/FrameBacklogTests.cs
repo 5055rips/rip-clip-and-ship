@@ -6,6 +6,44 @@ namespace RipClipShip.Tests;
 public class FrameBacklogTests
 {
     [Fact]
+    public async Task FullQueueDoesNotWaitForWriterOrRecycleItsActivePicture()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var entered = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        var queue = new FrameBacklog(8, 4, stop.Token);
+        var active = queue.RentSlot();
+        queue.Post(active, 0);
+        var seen = new List<(byte, long)>();
+        var writer = Task.Run(() => queue.Drain((picture, pts) =>
+        {
+            entered.Set();
+            resume.Wait(stop.Token);
+            seen.Add((picture[0], pts));
+        }));
+        entered.Wait(stop.Token);
+        try
+        {
+            for (byte i = 1; i <= 100; i++)
+            {
+                var picture = queue.RentSlot();
+                Assert.NotSame(active, picture);
+                picture[0] = i;
+                queue.Post(picture, i * 1000);
+            }
+            queue.Post(null, 101000);
+            queue.Post(null, 102000);
+        }
+        finally
+        {
+            queue.Finish();
+            resume.Set();
+        }
+        await writer;
+        Assert.Equal(new (byte, long)[] { (0, 0), (100, 101000), (100, 102000) }, seen);
+    }
+
+    [Fact]
     public async Task NextTickReusesRetiredFrameButNeverTheCurrentPicture()
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -56,69 +94,23 @@ public class FrameBacklogTests
         Assert.Equal(new (byte, long)[] { (1, 0), (2, 16_668), (2, 33_333), (3, 51_000) }, frames);
     }
 
-    [Theory]
-    [InlineData(3440, 1440, 60)]
-    [InlineData(3840, 2160, 60)]
-    [InlineData(3840, 2160, 120)]
-    public void BurstsRespectMemoryAndTimeLimits(int width, int height, int fps)
-    {
-        var bytes = width * height * 3 / 2;
-        var normal = FrameBacklog.Capacity(bytes, fps);
-        Assert.Equal(normal, FrameBacklog.BurstCapacity(bytes, fps, 0));
-        Assert.Equal(normal, FrameBacklog.BurstCapacity(bytes, fps, 3L << 30));
-        var modest = FrameBacklog.BurstCapacity(bytes, fps, 8L << 30);
-        Assert.True((modest + 2L) * bytes <= 384L << 20);
-        var large = FrameBacklog.BurstCapacity(bytes, fps, 48L << 30);
-        Assert.InRange(large, 90, fps * 8 / 5);
-        Assert.True((large + 2L) * bytes <= 1200L << 20);
-    }
-
     [Fact]
-    public async Task TemporaryBacklogPreservesContentAndReleasesExcessAfterRecovery()
+    public void SaturationKeepsLatestTimestampAndCarriesPictureAcrossRepeats()
     {
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        using var written = new AutoResetEvent(false);
-        var queue = new FrameBacklog(16, 60, stop.Token, () => 8L << 30);
-        byte[] picture;
-        for (int n = 0; n < 90; n++)
-        {
-            picture = queue.RentSlot();
-            picture[0] = (byte)n;
-            Assert.Equal(n + 1, queue.Post(picture, n));
-        }
-        var results = new List<(byte, long)>();
-        var writer = Task.Run(() => queue.Drain((frame, pts) =>
-        {
-            results.Add((frame[0], pts));
-            if (pts >= 89) written.Set();
-        }));
-        Assert.True(written.WaitOne(3000));
-        for (int n = 90; n < 280; n++)
-        {
-            picture = queue.RentSlot();
-            picture[0] = (byte)n;
-            queue.Post(picture, n);
-            Assert.True(written.WaitOne(3000));
-        }
+        var queue = new FrameBacklog(8, 2, default);
+        var first = queue.RentSlot();
+        queue.Post(first, 0);
+        queue.Post(null, 10);
+        Assert.True(queue.Dropped);
+        var latest = queue.RentSlot();
+        Assert.NotSame(first, latest);
+        queue.Post(latest, 20);
+        Assert.Same(first, queue.RentSlot());
+        queue.Post(null, 30);
         queue.Finish();
-        await writer;
-        Assert.Equal(Enumerable.Range(0, 280).Select(n => ((byte)n, (long)n)), results);
-        Assert.InRange(queue.RetainedSpareCount, 0, 3);
-    }
-
-    [Fact]
-    public async Task LowMemorySaturationNeverEvictsAndCanStop()
-    {
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        using var saturated = new ManualResetEventSlim();
-        var queue = new FrameBacklog(8, 2, stop.Token, () => { saturated.Set(); return 0; });
-        byte[] picture = new byte[8];
-        queue.Post(picture, 0);
-        var blocked = Task.Run(() => queue.Post(queue.RentSlot(), 1));
-        Assert.True(saturated.Wait(2000));
-        Assert.False(blocked.IsCompleted);
-        stop.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
+        var seen = new List<(byte[], long)>();
+        queue.Drain((p, t) => seen.Add((p, t)));
+        Assert.Equal(new[] { (latest, 30L) }, seen);
     }
 
     [Fact]

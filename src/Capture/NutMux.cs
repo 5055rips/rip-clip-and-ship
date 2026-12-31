@@ -18,11 +18,14 @@ public sealed class NutMux
     private readonly MemoryStream _prefix = new();
     private bool _started;
 
-    private readonly bool _h264;
+    private readonly bool _encoded;
 
-    public NutMux(int width, int height, int fps, bool h264 = false)
+    private readonly byte[]? _av1Header;
+
+    public NutMux(int width, int height, int fps, bool h264 = false, byte[]? av1Header = null)
     {
-        _h264 = h264;
+        _av1Header = av1Header;
+        _encoded = h264 || av1Header != null;
         _width = width;
         _height = height;
         _fps = Math.Clamp(fps, 1, 240);
@@ -70,7 +73,7 @@ public sealed class NutMux
         }
         var headerAt = (int)_prefix.Position;
         _prefix.WriteByte(FrameCode);
-        if (_h264) PutV(_prefix, key ? 1UL : 0UL);
+        if (_encoded) PutV(_prefix, key ? 1UL : 0UL);
         PutV(_prefix, (ulong)pts + (1UL << PtsShift));
         PutV(_prefix, (ulong)size);
         AppendCrc(_prefix.GetBuffer().AsSpan(headerAt, (int)_prefix.Position - headerAt));
@@ -89,7 +92,7 @@ public sealed class NutMux
         // Code 0 and the unused codes stay invalid. Code 1 carries the time and size.
         PutV(body, 8192);
         PutV(body, 0);
-        PutV(body, (_h264 ? 4096UL : 1UL) | 8 | 32 | 64);
+        PutV(body, (_encoded ? 4096UL : 1UL) | 8 | 32 | 64);
         PutV(body, 4);
         PutV(body, 0);
         PutV(body, 1);
@@ -112,13 +115,14 @@ public sealed class NutMux
         PutV(body, 0);
         PutV(body, 0);
         PutV(body, 4);
-        body.Write(_h264 ? "H264"u8 : "NV12"u8);
+        body.Write(_av1Header != null ? "AV01"u8 : _encoded ? "H264"u8 : "NV12"u8);
         PutV(body, 0);
         PutV(body, PtsShift);
         PutV(body, 1_000_000);
         PutV(body, 0);
         PutV(body, 0);
-        PutV(body, 0);
+        PutV(body, (ulong)(_av1Header?.Length ?? 0));
+        if (_av1Header != null) body.Write(_av1Header);
         PutV(body, (ulong)_width);
         PutV(body, (ulong)_height);
         PutV(body, 1);

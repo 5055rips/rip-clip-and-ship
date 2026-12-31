@@ -32,7 +32,7 @@ public sealed partial class WindowCapture
 {
     private bool _directWaiting;
 
-    internal DirectEncoder? TryDirect(string ffmpeg, int bits, out GpuPlan plan)
+    internal DirectEncoder? TryDirect(string ffmpeg, int bits, bool av1, out GpuPlan plan)
     {
         plan = default;
         if (UsesDisplay || _readbacks != null || _device == null) return null;
@@ -46,8 +46,8 @@ public sealed partial class WindowCapture
         var v = local.QueryVideoMemoryInfo(0, MemorySegmentGroup.Local);
         plan = GpuPlan.Choose(Width, Height, _fps, (long)v.Budget, (long)v.CurrentUsage, FrameBacklog.AvailableMemory());
         if (plan.QueueFrames == 0) return null;
-        var encoder = new DirectEncoder(_device, Width, Height, _fps, bits, dir);
-        Transfers.Mode = $"direct NVENC, up to {plan.QueueFrames} queued frames, {plan.BudgetBytes >> 20} MiB initial GPU headroom";
+        var encoder = new DirectEncoder(_device, Width, Height, _fps, bits, dir, av1);
+        Transfers.Mode = $"direct NVENC {(av1 ? "AV1" : "H.264")}, up to {plan.QueueFrames} queued frames, {plan.BudgetBytes >> 20} MiB initial GPU headroom";
         return encoder;
     }
 

@@ -97,7 +97,8 @@ public class BitrateTests
         settings.Codec = "AV1";
         var av1 = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1920, 1080, @"\\.\pipe\frame", null, @"\\.\pipe\game", null);
         Assert.Contains(av1, arg => arg.Contains("av1_nvenc", StringComparison.Ordinal));
-        Assert.Contains("frag_every_frame+empty_moov+default_base_moof", av1);
+        Assert.Contains("delay_moov+default_base_moof", av1);
+        Assert.Contains("-frag_duration", av1);
         Assert.Contains("-flush_packets", av1);
         Assert.Contains("-delay", av1);
         Assert.Contains("7000k", av1);

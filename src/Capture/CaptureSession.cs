@@ -133,7 +133,8 @@ public sealed class CaptureSession : IDisposable
             var ring = Ring;
             _grab = source;
             // A read from the previous process may finish after a restart.
-            Task.Run(() => PumpStdout(process, ring, token));
+            var feed = _frames!;
+            Task.Run(() => PumpStdout(process, ring, feed, settings.FrameRate, token));
             Task.Run(() => PumpStderr(process, token));
             return true;
         }
@@ -143,13 +144,13 @@ public sealed class CaptureSession : IDisposable
     {
         var plan = default(GpuPlan);
         DirectEncoder? direct = null;
-        if (!_directDisabled && encoder == EncoderKind.Nvenc && settings.Codec == "H.264" &&
+        if (!_directDisabled && encoder == EncoderKind.Nvenc && settings.Codec is ("H.264" or "AV1") &&
             Environment.GetEnvironmentVariable("RIPCLIPSHIP_DIRECT_GPU") != "off")
         {
             try
             {
                 int bits = checked(Bitrate.MbpsForHeight(settings, window.Height, window.Width) * 1_000_000);
-                direct = window.TryDirect(ffmpeg, bits, out plan);
+                direct = window.TryDirect(ffmpeg, bits, settings.Codec == "AV1", out plan);
             }
             catch (Exception ex)
             {
@@ -161,7 +162,7 @@ public sealed class CaptureSession : IDisposable
         try
         {
             var health = new FrameHealth(settings.FrameRate, settings.BufferSeconds, window.Width,
-                window.Height, encoder, settings.Codec == "AV1") { Transfers = window.Transfers };
+                window.Height, encoder, settings.Codec == "AV1") { Transfers = window.Transfers, Pipeline = new() { Direct = direct != null, Readback = window.Readback } };
             return new FrameFeed(window, settings.FrameRate, direct, plan.QueueFrames) { Health = health };
         }
         catch
@@ -308,10 +309,11 @@ public sealed class CaptureSession : IDisposable
         return true;
     }
 
-    private void PumpStdout(Process process, IClipBuffer ring, CancellationToken token)
+    private void PumpStdout(Process process, IClipBuffer ring, FrameFeed feed, int fps, CancellationToken token)
     {
         try
         {
+            double latest = 0;
             var stream = process.StandardOutput.BaseStream;
             var buffer = new byte[64 * 1024];
             while (!token.IsCancellationRequested)
@@ -320,6 +322,12 @@ public sealed class CaptureSession : IDisposable
                 if (read <= 0)
                     break;
                 ring.Append(buffer.AsSpan(0, read));
+                var end = ring.LatestSeconds;
+                if (end > latest)
+                {
+                    latest = end;
+                    feed.Health?.Pipeline.Output.Add(Math.Max(0, feed.ElapsedSeconds - end) * 1000, 1000d / fps);
+                }
             }
         }
         catch (Exception ex)

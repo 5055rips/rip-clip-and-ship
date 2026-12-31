@@ -9,6 +9,20 @@ namespace RipClipShip.Tests;
 public class RecordingHealthTests
 {
     [Fact]
+    public void EvictionsFollowClipWindowAndStageTimingsSurviveSaving()
+    {
+        var health = new FrameHealth(120, 30, 3440, 1440, EncoderKind.Nvenc, true);
+        health.Record(0, true, 0, 14, true);
+        health.Record(1_500_000, true, 0, 15, true);
+        health.Pipeline.Pipe.Add(2, 8);
+        health.Pipeline.Pipe.Add(30, 8);
+        var stats = health.Read(2, 1, 0);
+        Assert.Equal(1, stats.Dropped);
+        Assert.Contains("Raw FFmpeg pipe: 16.00/30.00 ms | over budget: 1/2", stats.ToString());
+        Assert.Equal(stats, JsonSerializer.Deserialize<CaptureStats>(JsonSerializer.Serialize(stats)));
+    }
+
+    [Fact]
     public void SavedReplayCountsOnlyItsOwnFramesAndGaps()
     {
         var timing = new FrameHealth(60, 300, 3440, 1440, EncoderKind.Nvenc, true);

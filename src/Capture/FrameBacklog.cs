@@ -1,40 +1,123 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace RipClipShip.Capture;
 
-// A single producer trades frames with a single pipe writer. Never allocate
-// the emergency capacity up front or reuse a frame before the writer lets go.
+// Single producer and consumer. Only pending pictures can be evicted.
+// Ownership of a picture passes to its first surviving repeat.
+internal sealed class PendingFrames<T>(int capacity, Func<T, bool> present, Action<T> release)
+{
+    private readonly (T Picture, long Pts)[] _items = new (T, long)[capacity];
+    private int _head, _count;
+    private bool _finished;
+    internal int Depth { get { lock (_items) return _count; } }
+    internal bool Dropped { get; private set; }
+
+    internal int Post(T picture, long pts, CancellationToken token)
+    {
+        lock (_items)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_finished) throw new InvalidOperationException("Frame queue closed.");
+            Dropped = _count == capacity;
+            if (Dropped)
+            {
+                var old = Take().Picture;
+                if (present(old))
+                {
+                    if (_count > 0 && !present(_items[_head].Picture))
+                        _items[_head].Picture = old;
+                    else if (_count == 0 && !present(picture))
+                        picture = old;
+                    else release(old);
+                }
+            }
+            _items[(_head + _count) % capacity] = (picture, pts);
+            if (++_count == 1) Monitor.Pulse(_items);
+            return _count;
+        }
+    }
+
+    private (T Picture, long Pts) Take()
+    {
+        var item = _items[_head];
+        _items[_head] = default;
+        _head = (_head + 1) % capacity;
+        _count--;
+        return item;
+    }
+
+    internal void Finish()
+    {
+        lock (_items)
+        {
+            _finished = true;
+            Monitor.PulseAll(_items);
+        }
+    }
+
+    internal void Drain(Action<T, long> write, CancellationToken stop)
+    {
+        using var wake = stop.Register(Finish);
+        T last = default!;
+        try
+        {
+            while (true)
+            {
+                (T Picture, long Pts) item;
+                lock (_items)
+                {
+                    while (_count == 0 && !_finished) Monitor.Wait(_items);
+                    stop.ThrowIfCancellationRequested();
+                    if (_count == 0) return;
+                    item = Take();
+                }
+                if (present(item.Picture))
+                {
+                    if (present(last)) release(last);
+                    last = item.Picture;
+                }
+                if (!present(last)) throw new InvalidOperationException("Missing initial frame.");
+                write(last, item.Pts);
+            }
+        }
+        finally { if (present(last)) release(last); }
+    }
+
+    // Called after both threads have stopped.
+    internal void Clear()
+    {
+        while (_count > 0)
+        {
+            var picture = Take().Picture;
+            if (present(picture)) release(picture);
+        }
+    }
+}
+
 internal sealed class FrameBacklog
 {
-    private readonly Queue<(byte[]? Picture, long Pts)> _pending = new();
-    private readonly Queue<byte[]> _returned = new();
+    private readonly ConcurrentQueue<byte[]> _returned = new();
+    private readonly PendingFrames<byte[]?> _pending;
     private readonly CancellationToken _stop;
-    private readonly int _normal, _frameBytes, _fps;
-    private readonly Func<long> _available;
-    private int _limit, _quiet;
-    internal int RetainedSpareCount { get { lock (_pending) return _returned.Count; } }
-    private bool _finished;
+    private readonly int _frameBytes;
 
-    public FrameBacklog(int frameBytes, int fps, CancellationToken stop, Func<long>? available = null)
+    public FrameBacklog(int frameBytes, int fps, CancellationToken stop)
     {
         _frameBytes = frameBytes;
-        _fps = fps;
         _stop = stop;
-        _available = available ?? AvailableMemory;
-        _limit = _normal = Capacity(frameBytes, fps);
+        _pending = new(Capacity(frameBytes, fps), p => p != null, p => _returned.Enqueue(p!));
     }
+
+    internal bool Dropped => _pending.Dropped;
+    internal byte[] RentSlot() => _returned.TryDequeue(out var spare)
+        ? spare : GC.AllocateUninitializedArray<byte>(_frameBytes);
+    internal int Post(byte[]? picture, long pts) => _pending.Post(picture, pts, _stop);
+    internal void Finish() => _pending.Finish();
+    internal void Drain(Action<byte[], long> write) => _pending.Drain((p, t) => write(p!, t), _stop);
 
     internal static int Capacity(int frameBytes, int fps) =>
         Math.Clamp((128 << 20) / frameBytes - 2, 1, Math.Max(1, fps / 2));
-
-    // Only consulted on saturation. Leave at least 2 GiB free and never
-    // budget more than 1/16 of available RAM or commit for the raw queue.
-    internal static int BurstCapacity(int frameBytes, int fps, long available)
-    {
-        var budget = Math.Min(1200L << 20, Math.Max(0, available - (2L << 30)) / 16);
-        var frames = Math.Min((int)(budget / frameBytes) - 2, fps * 8 / 5);
-        return Math.Max(Capacity(frameBytes, fps), frames);
-    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MemoryStatus
@@ -50,82 +133,5 @@ internal sealed class FrameBacklog
     {
         var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
         return GlobalMemoryStatusEx(ref memory) ? (long)Math.Min(memory.FreePhysical, memory.FreeCommit) : 0;
-    }
-
-    // Wait until the next fresh picture needs a slot. By then the writer
-    // usually returned its previous frame. Never wait for a busy writer.
-    internal byte[] RentSlot()
-    {
-        lock (_pending)
-        {
-            if (_returned.TryDequeue(out var spare)) return spare;
-        }
-        return GC.AllocateUninitializedArray<byte>(_frameBytes);
-    }
-
-    // Ownership moves to the writer. Null repeats its last picture.
-    internal int Post(byte[]? picture, long pts)
-    {
-        int depth;
-        lock (_pending)
-        {
-            _stop.ThrowIfCancellationRequested();
-            if (_pending.Count >= _limit && _limit == _normal)
-                _limit = BurstCapacity(_frameBytes, _fps, _available());
-            while (_pending.Count >= _limit && !_finished)
-            {
-                // Periodic cancellation check also covers a writer that failed to start.
-                Monitor.Wait(_pending, 50);
-                _stop.ThrowIfCancellationRequested();
-            }
-            if (_finished) throw new InvalidOperationException("Frame queue closed.");
-            _pending.Enqueue((picture, pts));
-            depth = _pending.Count;
-            if (depth > 2) _quiet = 0;
-            else if (_quiet < _fps * 3 && ++_quiet == _fps * 3)
-            {
-                _limit = _normal;
-                // Release burst-sized buffers after recovery. No forced collection
-                // on the capture thread, and no changes to encoded replay pages.
-                while (_returned.Count > 2) _returned.Dequeue();
-            }
-            if (depth == 1) Monitor.Pulse(_pending);
-        }
-        return depth;
-    }
-
-    internal void Finish()
-    {
-        lock (_pending)
-        {
-            _finished = true;
-            Monitor.PulseAll(_pending);
-        }
-    }
-
-    internal void Drain(Action<byte[], long> write)
-    {
-        using var wake = _stop.Register(Finish);
-        byte[]? last = null;
-        while (true)
-        {
-            long pts;
-            lock (_pending)
-            {
-                while (_pending.Count == 0 && !_finished) Monitor.Wait(_pending);
-                _stop.ThrowIfCancellationRequested();
-                if (_pending.Count == 0) return;
-                var frame = _pending.Dequeue();
-                pts = frame.Pts;
-                if (frame.Picture != null)
-                {
-                    if (last != null) _returned.Enqueue(last);
-                    last = frame.Picture;
-                }
-                while (_returned.Count > _limit) _returned.Dequeue();
-                if (_pending.Count == _limit - 1) Monitor.Pulse(_pending);
-            }
-            write(last ?? throw new InvalidOperationException("Missing initial frame."), pts);
-        }
     }
 }

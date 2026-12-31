@@ -13,8 +13,8 @@ public static class CaptureArguments
         string? discordPipe = null,
         bool d3dUpload = false, bool direct = false)
     {
-        if (direct && (settings.Codec != "H.264" || encoder != EncoderKind.Nvenc))
-            throw new ArgumentException("Direct encoding requires H.264 NVENC.");
+        if (direct && (settings.Codec is not ("H.264" or "AV1") || encoder != EncoderKind.Nvenc))
+            throw new ArgumentException("Direct encoding requires H.264 or AV1 NVENC.");
         var fps = settings.FrameRate;
         var kbps = Bitrate.MbpsForHeight(settings, height, width) * 1000;
         // One raw frame is larger than a tiny probe. FFmpeg then misses the frame
@@ -122,7 +122,10 @@ public static class CaptureArguments
             args.Add("-f");
             args.Add("mp4");
             args.Add("-movflags");
-            args.Add("frag_every_frame+empty_moov+default_base_moof");
+            // Flush on the next timestamp. With interleaved AAC, frag_every_frame
+            // can shift video timestamps and duplicate the final DTS on FFmpeg 8.
+            args.Add("delay_moov+default_base_moof");
+            args.AddRange(["-frag_duration", "1"]);
         }
         else
         {

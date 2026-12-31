@@ -36,6 +36,7 @@ public sealed partial class WindowCapture : IDisposable
     private ID3D11Texture2D? _staging;
     private ID3D11Texture2D? _second;
     private ReadbackQueue? _readbacks;
+    internal PipelineTiming.Stage Readback { get; } = new();
     internal ReadbackMetrics Transfers { get; } = new();
     private ID3D11DeviceContext3? _completionContext;
     private AutoResetEvent? _copyComplete;
@@ -667,6 +668,7 @@ public sealed partial class WindowCapture : IDisposable
             _fault = ex.Message;
             queue.Drain();
         }
+        finally { Readback.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds, 1000d / _fps); }
         var stalled = Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 2000d / _fps;
         if (stalled) Transfers.Timeout();
         queue.Retire(stalled);
@@ -693,6 +695,7 @@ public sealed partial class WindowCapture : IDisposable
 
     private void Draw(ID3D11Texture2D texture, bool keepBlank)
     {
+        var drawAt = Stopwatch.GetTimestamp();
         ConvertTexture(texture);
         var queue = _readbacks;
         var slot = queue?.Next ?? 0;
@@ -718,6 +721,7 @@ public sealed partial class WindowCapture : IDisposable
             }
         }
         ReadPixels(target, keepBlank);
+        Readback.Add(Stopwatch.GetElapsedTime(drawAt).TotalMilliseconds, 1000d / _fps);
     }
 
     private void ReadPixels(ID3D11Texture2D target, bool keepBlank)

@@ -26,7 +26,7 @@ public class DirectGpuTests
     }
 
     [Fact]
-    public void StreamCopyIsLimitedToDirectH264()
+    public void StreamCopySupportsBothDirectNvencCodecs()
     {
         var settings = new AppSettings { Codec = "H.264" };
         var args = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1920, 1080, "video", "mic", "game", "discord", true, true);
@@ -36,7 +36,10 @@ public class DirectGpuTests
         Assert.Contains("title=Discord", args);
         Assert.Throws<ArgumentException>(() => CaptureArguments.Record(settings, EncoderKind.Amf, 1920, 1080, "v", null, direct: true));
         settings.Codec = "AV1";
-        Assert.Throws<ArgumentException>(() => CaptureArguments.Record(settings, EncoderKind.Nvenc, 1920, 1080, "v", null, direct: true));
+        var av1 = CaptureArguments.Record(settings, EncoderKind.Nvenc, 1920, 1080, "v", null, direct: true);
+        Assert.Contains("copy", av1);
+        Assert.Contains("mp4", av1);
+        Assert.DoesNotContain("av1_nvenc", av1);
     }
 
     [Fact]
@@ -61,7 +64,10 @@ public class DirectGpuTests
         }
         queue.Complete();
         await writer;
-        Assert.Equal(expected, seen);
+        Assert.NotEmpty(seen);
+        Assert.Equal(expected[^1], seen[^1]);
+        Assert.True(seen.Zip(seen.Skip(1)).All(pair => pair.First.Item2 < pair.Second.Item2));
+        foreach (var item in seen) Assert.Equal(expected[(int)((item.Item2 * 60 + 59) / 1000000)], item);
         Assert.Equal(Enumerable.Range(1, 108000).Where(i => i % 701 != 0), freed.Order());
     }
 
@@ -92,11 +98,31 @@ public class DirectGpuTests
         finally { root.Delete(true); }
     }
 
-    private static async Task Compare(string folder, string exe, int fps)
+    [NvencFact]
+    public async Task DirectAv1SavesThreeTracksAndDecodes()
     {
-        const int w = 320, h = 192;
+        var root = Directory.CreateTempSubdirectory("av1-check-");
+        try
+        {
+            foreach (int fps in new[] { 30, 60, 120 })
+                await Compare(root.FullName, NvencFactAttribute.Ffmpeg, fps, true);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [NvencFact]
+    public async Task DirectAv1Ultrawide120()
+    {
+        var root = Directory.CreateTempSubdirectory("av1-wide-");
+        try { await Compare(root.FullName, NvencFactAttribute.Ffmpeg, 120, true, true); }
+        finally { root.Delete(true); }
+    }
+
+    private static async Task Compare(string folder, string exe, int fps, bool av1 = false, bool wide = false)
+    {
+        int w = wide ? 3440 : 640, h = wide ? 1440 : 360;
         int frames = fps * 3;
-        var settings = new AppSettings { Codec = "H.264", FrameRate = fps, Quality = "High" };
+        var settings = new AppSettings { Codec = av1 ? "AV1" : "H.264", FrameRate = fps, Quality = "High" };
         string FileAt(string name) => Path.Combine(folder, name);
         var silence = FileAt("silence.pcm");
         File.WriteAllBytes(silence, new byte[3 * 48000 * 4]);
@@ -109,13 +135,13 @@ public class DirectGpuTests
         using (var mt = device.QueryInterface<ID3D11Multithread>())
         {
             mt.SetMultithreadProtected(true);
-            using var encoder = new DirectEncoder(device, w, h, fps, Bitrate.MbpsForHeight(settings, h) * 1000000, Path.GetDirectoryName(exe)!);
-            using var tex = device.CreateTexture2D(new Texture2DDescription { Width = w, Height = h, Format = Format.NV12, ArraySize = 1, MipLevels = 1, SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Default, BindFlags = BindFlags.RenderTarget });
-            using var queue = new DirectQueue(12, DirectEncoder.Release);
+            using var encoder = new DirectEncoder(device, w, h, fps, Bitrate.MbpsForHeight(settings, h, w) * 1000000, Path.GetDirectoryName(exe)!, av1);
+            using var tex = device.CreateTexture2D(new Texture2DDescription { Width = (uint)w, Height = (uint)h, Format = Format.NV12, ArraySize = 1, MipLevels = 1, SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Default, BindFlags = BindFlags.RenderTarget });
+            using var queue = new DirectQueue(wide ? 60 : frames, DirectEncoder.Release);
             using var raw = File.Create(FileAt("raw.nut"));
             using var direct = File.Create(FileAt("direct.nut"));
             var original = new NutMux(w, h, fps);
-            var mux = new NutMux(w, h, fps, true);
+            var mux = new NutMux(w, h, fps, !av1, av1 ? encoder.Header : null);
             original.WriteHeader(raw);
             mux.WriteHeader(direct);
             var writer = Task.Run(() =>
@@ -135,19 +161,21 @@ public class DirectGpuTests
                     if (!repeat)
                     {
                         Array.Fill(b, (byte)(16 + i % 210), i * 113 % (w * h - w * 12), w * 12);
-                        context.UpdateSubresource(tex, 0, null, pinned.AddrOfPinnedObject(), w, 0);
+                        context.UpdateSubresource(tex, 0, null, pinned.AddrOfPinnedObject(), (uint)w, 0);
                     }
-                    original.WriteFrame(raw, b, pts);
+                    if (!wide) original.WriteFrame(raw, b, pts);
                     queue.Post(repeat ? 0 : encoder.Copy(context, tex), pts, token);
-                    Thread.Sleep(5);
+                    Assert.False(queue.Dropped);
+                    Thread.Sleep(wide ? 9 : 5);
                 }
             }
             finally { pinned.Free(); queue.Complete(); await writer; }
         }
-        foreach (var name in new[] { "raw", "direct" })
+        double[]? reference = null;
+        foreach (var name in wide ? new[] { "direct" } : new[] { "direct", "raw" })
         {
             var args = CaptureArguments.Record(settings, EncoderKind.Nvenc, w, h, FileAt(name + ".nut"), silence, silence, silence, d3dUpload: name == "raw", direct: name == "direct").ToList();
-            args[^1] = FileAt(name + ".ts");
+            args[^1] = FileAt(name + (av1 ? ".fmp4" : ".ts"));
             args.Insert(0, "-y");
             if (name == "direct")
             {
@@ -174,14 +202,14 @@ public class DirectGpuTests
                 }
             }
             else FfmpegRun.Run(exe, args, token);
-            var ts = new TsRing(10, 32L << 20);
+            IClipBuffer ts = av1 ? new Mp4Ring(10, 32L << 20) : new TsRing(10, 32L << 20);
             var bytes = File.ReadAllBytes(args[^1]);
             for (int start = 0; start < bytes.Length; start += 8191)
                 ts.Append(bytes.AsSpan(start, Math.Min(bytes.Length - start, 8191)));
             var early = ts.Snapshot(1.25);
             Assert.InRange(early.VideoFrames, fps, fps * 2);
             var snapshot = ts.Snapshot();
-            Assert.Equal(frames - 1, snapshot.VideoFrames);
+            Assert.Equal(av1 ? frames : frames - 1, snapshot.VideoFrames);
             using (var output = File.Create(FileAt("save.ts"))) snapshot.WriteTo(output);
             var file = FileAt(name + ".mp4");
             FfmpegRun.Run(exe, CaptureArguments.Remux(FileAt("save.ts"), file, ["Game", "Microphone", "Discord"]), token);
@@ -195,15 +223,19 @@ public class DirectGpuTests
                     .Split(['\r','\n'], StringSplitOptions.RemoveEmptyEntries)
                     .Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
                 await timing.WaitForExitAsync(token);
-                Assert.Equal(frames - 1, pts.Length);
+                Assert.Equal(av1 ? frames : frames - 1, pts.Length);
                 for (int i = 1; i < pts.Length; i++)
                     Assert.InRange(Math.Abs(pts[i] - pts[0] - (double)i / fps), 0, 0.0001);
+                if (reference != null)
+                    for (int i = 0; i < pts.Length; i++)
+                        Assert.InRange(Math.Abs(pts[i] - reference[i]), 0, .0001);
+                reference = pts;
             }
             using var probe = FfmpegRun.Start(FfmpegLocator.ProbeBeside(exe)!, ["-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file], true);
             string streams = await probe.StandardOutput.ReadToEndAsync(token);
             await probe.WaitForExitAsync(token);
-            Assert.Equal(new[] { "h264", "aac", "aac", "aac" }, streams.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+            Assert.Equal(new[] { av1 ? "av1" : "h264", "aac", "aac", "aac" }, streams.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
         }
-        Assert.Equal(File.ReadAllText(FileAt("raw.hash")), File.ReadAllText(FileAt("direct.hash")));
+        if (!av1) Assert.Equal(File.ReadAllText(FileAt("raw.hash")), File.ReadAllText(FileAt("direct.hash")));
     }
 }
